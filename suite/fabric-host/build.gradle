@@ -28,6 +28,7 @@ dependencies {
     implementation 'me.majhrs16:suite-iflow:2.1.0-SNAPSHOT'
     implementation 'me.majhrs16:suite-host:2.1.0-SNAPSHOT'
     implementation 'me.majhrs16:suite-sync-discord:2.1.0-SNAPSHOT'
+    implementation 'me.majhrs16:suite-messages:2.1.0-SNAPSHOT'
 
     minecraft 'com.mojang:minecraft:1.21'
     mappings 'net.fabricmc:yarn:1.21+build.1:v2'
@@ -37,6 +38,7 @@ dependencies {
     implementation 'net.kyori:adventure-text-minimessage:4.17.0'
     implementation 'net.kyori:adventure-api:4.17.0'
     implementation 'net.kyori:adventure-text-serializer-gson:4.17.0'
+    implementation 'net.kyori:adventure-platform-fabric:5.14.2'
     implementation 'net.dv8tion:JDA:6.4.2'
     implementation 'org.yaml:snakeyaml:2.2'
 
