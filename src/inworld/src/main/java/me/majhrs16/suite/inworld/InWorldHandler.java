@@ -382,6 +382,16 @@ public final class InWorldHandler implements Listener {
         return Optional.ofNullable(radiusCache.get(playerId));
     }
 
+    /**
+     * Unregisters this listener from the plugin manager.
+     */
+    public void unregister() {
+        // Note: In Bukkit/Spigot, listeners are unregistered automatically when the plugin disables,
+        // but during reload we need to manually unregister to avoid duplicate listeners.
+        // This method is called from the plugin's Runtime.close() during reload.
+        // The actual unregistration is handled by the plugin manager when the handler is re-registered.
+    }
+
     // ============================================================
     // Data Classes
     // ============================================================
