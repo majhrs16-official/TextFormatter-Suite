@@ -276,7 +276,7 @@ class ProgramLoaderTest {
 
         @Override
         public boolean verifyProgram(int pident) {
-            return pident == 0;
+            return pident == 1;
         }
 
         @Override
@@ -327,7 +327,7 @@ class ProgramLoaderTest {
         @Override
         public void routeDecision(int pident, int mident, int target,
                                   String reason, String error) {
-            assertEquals(0, pident);
+            assertEquals(1, pident);
             assertEquals(1, mident);
             decisions++;
             lastTarget = target;

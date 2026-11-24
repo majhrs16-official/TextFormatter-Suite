@@ -83,11 +83,15 @@ Completado:
   ingreso y `MIDENT`; el bus formal, las suscripciones, el orden `(runlevel, reg_order)` y el
   traspaso de estado viven en userspace. El bus es un `PROGRAM` dedicado con `PIDENT=0` y sin
   acceso `HOST`; las políticas usan `PIDENT=1..63`. Cada `PIDENT` conserva las capacidades de su
-  `PRG3`. Sin implementación todavía.
+  `PRG3`. El host reserva `PIDENT 0` y la política actual usa `PIDENT 1`; el bus sigue sin
+  implementación.
 - V4-1 fijado en ADR-037 §6.2.1: marco de evento de 32 B + payload/metadatos, entradas de
   suscripción de 16 B (máximo 256), registro en caliente por `ECALL BUS_REGISTER`/
   `BUS_UNREGISTER` y despacho por `BUS_ACTIVATE`, con estados y layout de petición. La tabla se
-  congela por evento. Sin código todavía.
+  congela por evento.
+- Identidad del host: `V3HostBridge` recibe un mapa `PIDENT → ProgramIdentity`, rechaza `PIDENT 0`
+  y la política actual se registra como `POLICY_PIDENT = 1`. Cubierto por `V3HostBridgeTest`; el
+  bus y el scheduler guest siguen pendientes.
 
 Pendiente:
 

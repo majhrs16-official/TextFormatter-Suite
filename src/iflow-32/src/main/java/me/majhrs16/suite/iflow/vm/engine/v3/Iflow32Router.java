@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -30,6 +31,7 @@ import me.majhrs16.suite.iflow.vm.execution.v3.MachineRuntime;
 import me.majhrs16.suite.iflow.vm.execution.v3.WatchdogConfig;
 import me.majhrs16.suite.iflow.vm.host.v3.HostAbi;
 import me.majhrs16.suite.iflow.vm.host.v3.HostServiceException;
+import me.majhrs16.suite.iflow.vm.host.v3.ProgramIdentity;
 import me.majhrs16.suite.iflow.vm.host.v3.V3HostBridge;
 import me.majhrs16.suite.iflow.vm.isa.v3.CsrFile;
 import me.majhrs16.suite.iflow.vm.isa.v3.VirtualClock;
@@ -48,7 +50,9 @@ import me.majhrs16.suite.iflow.vm.rom.RomParser;
  * the committed journal and maps the ABI target to a {@link PolicyTarget}.</p>
  *
  * <p>Lifecycle of this slice: the guest kernel loads exactly one
- * {@code PROGRAM} during boot and then idles in {@code HALT}. Every message is
+ * {@code PROGRAM} during boot and then idles in {@code HALT}. The policy runs
+ * as {@link #POLICY_PIDENT}; {@code PIDENT 0} is reserved for the event bus and
+ * has no {@code HOST} access. Every message is
  * published through the host mailbox ({@code TYPE_MESSAGE} + IRQ 5); the kernel
  * reads the handle, assigns it as {@code MIDENT}, enters user mode and returns
  * to idle after the program's {@code ECALL}. The router keeps one
@@ -77,6 +81,12 @@ public final class Iflow32Router implements Router, AutoCloseable {
      * so the handle is unambiguous.
      */
     public static final int MESSAGE_HANDLE = 1;
+
+    /**
+     * Policy identity reserved by ADR-037 §6.2. {@code PIDENT 0} belongs to the
+     * event bus and has no {@code HOST} access; the bus itself is pending V4.
+     */
+    public static final int POLICY_PIDENT = 1;
 
     private static final int MAX_SLICES = 4_000;
 
@@ -351,7 +361,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
         MachineMemory memory = MachineMemory.fromRom(new CsrFile(0), rom, RAM_SIZE,
                 clock, syncBus.get() != null, coreCount.coreCount());
         this.bridge = new V3HostBridge(channels, permissions, syncBus,
-                programSha256, capabilities);
+                Map.of(POLICY_PIDENT, new ProgramIdentity(programSha256, capabilities)));
         this.host = new HostAbi(bridge);
         HostAbi abi = this.host;
         this.runtime = new MachineRuntime(memory, clock, rom.header().resetVector(),

@@ -542,8 +542,8 @@ map_store:
     FENCE
     SFENCE.VMA
 
-    ; Identidad del programa y del mensaje de prueba.
-    MOV R1, 0
+    ; Identidad del programa y del mensaje de prueba. PIDENT 0 es el bus.
+    MOV R1, 1
     CSRW PIDENT, R1
     MOV R1, 1
     CSRW MIDENT, R1

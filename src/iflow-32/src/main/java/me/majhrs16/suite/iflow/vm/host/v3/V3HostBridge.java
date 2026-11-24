@@ -39,6 +39,10 @@ import me.majhrs16.suite.api.sync.SyncSurface;
  * implemented by {@link HostContext}; if called directly it fails instead of
  * pretending to store a write. Committed writes arrive through
  * {@link #applyPropertyWrites(List)} and are applied as one batch.</p>
+ *
+ * <p>Only verified policy identities are registered in the {@code PIDENT 1..63}
+ * range. {@code PIDENT 0} is the event bus and never receives a {@code HOST}
+ * capability.</p>
  */
 public final class V3HostBridge implements HostBridge {
 
@@ -62,20 +66,35 @@ public final class V3HostBridge implements HostBridge {
     private final ChannelRegistry channels;
     private final PermissionChecker permissions;
     private final Supplier<SyncBus> syncBus;
-    private final String programSha256;
-    private final Set<String> capabilities;
+    private final Map<Integer, ProgramIdentity> programs;
     private final Map<Integer, Unit> units = new ConcurrentHashMap<>();
 
     public V3HostBridge(ChannelRegistry channels,
                         PermissionChecker permissions,
                         Supplier<SyncBus> syncBus,
-                        String programSha256,
-                        Set<String> capabilities) {
+                        Map<Integer, ProgramIdentity> programs) {
         this.channels = Objects.requireNonNull(channels, "channels");
         this.permissions = Objects.requireNonNull(permissions, "permissions");
         this.syncBus = Objects.requireNonNull(syncBus, "syncBus");
-        this.programSha256 = programSha256;
-        this.capabilities = capabilities == null ? Set.of() : Set.copyOf(capabilities);
+        this.programs = requirePrograms(programs);
+    }
+
+    private static Map<Integer, ProgramIdentity> requirePrograms(
+            Map<Integer, ProgramIdentity> programs) {
+        Objects.requireNonNull(programs, "programs");
+        Map<Integer, ProgramIdentity> copy = new LinkedHashMap<>();
+        for (Map.Entry<Integer, ProgramIdentity> entry : programs.entrySet()) {
+            int pident = Objects.requireNonNull(entry.getKey(), "pident");
+            if (pident == 0) {
+                throw new IllegalArgumentException(
+                        "PIDENT 0 is the event bus and has no HOST identity");
+            }
+            if (pident < 1 || pident > 63) {
+                throw new IllegalArgumentException("PIDENT must be 1..63 for HOST: " + pident);
+            }
+            copy.put(pident, Objects.requireNonNull(entry.getValue(), "identity"));
+        }
+        return Map.copyOf(copy);
     }
 
     /**
@@ -108,7 +127,7 @@ public final class V3HostBridge implements HostBridge {
 
     @Override
     public boolean verifyProgram(int pident) {
-        return pident == 0 && programSha256 != null;
+        return programs.containsKey(pident);
     }
 
     @Override
@@ -118,7 +137,8 @@ public final class V3HostBridge implements HostBridge {
 
     @Override
     public Set<String> capabilities(int pident) {
-        return pident == 0 ? capabilities : Set.of();
+        ProgramIdentity identity = programs.get(pident);
+        return identity == null ? Set.of() : identity.capabilities();
     }
 
     @Override
@@ -229,8 +249,9 @@ public final class V3HostBridge implements HostBridge {
         if (bus == null) {
             return new SyncResult.Unsupported("sync bus is not installed");
         }
-        if (programSha256 == null) {
-            return new SyncResult.Unsupported("the program has no verified SHA-256 identity");
+        ProgramIdentity identity = programs.get(pident);
+        if (identity == null) {
+            return new SyncResult.Unsupported("the program has no verified HOST identity");
         }
         Unit unit = requireUnit(mident);
         Map<String, Object> javaArgs = new LinkedHashMap<>();
@@ -238,9 +259,9 @@ public final class V3HostBridge implements HostBridge {
                 javaArgs.put(key, SyncBridgeCodec.decodeValue(value)));
         SyncCall call;
         try {
-            call = new SyncCall(backend, action, javaArgs, new Principal.Program(programSha256),
+            call = new SyncCall(backend, action, javaArgs, new Principal.Program(identity.sha256()),
                     idempotencyKey == null ? mident + ":" + backend + "." + action : idempotencyKey,
-                    reason == null ? "iflow-32 program " + programSha256 : reason);
+                    reason == null ? "iflow-32 program " + identity.sha256() : reason);
         } catch (IllegalArgumentException failure) {
             return new SyncResult.InvalidArgument(failure.getMessage());
         }

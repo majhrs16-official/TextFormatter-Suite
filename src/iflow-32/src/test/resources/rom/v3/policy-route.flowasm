@@ -629,8 +629,9 @@ map_store:
     FENCE
     SFENCE.VMA
 
-    ; Identidad del programa; el MIDENT se asigna por unidad desde el mailbox.
-    MOV R1, 0
+    ; Identidad del programa; PIDENT 0 queda reservado al bus.
+    ; El MIDENT se asigna por unidad desde el mailbox.
+    MOV R1, 1
     CSRW PIDENT, R1
     MOV R1, 0xFFFFFFFF
     CSRW MIDENT, R1
