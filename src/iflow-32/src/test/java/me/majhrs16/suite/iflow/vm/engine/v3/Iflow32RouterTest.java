@@ -26,15 +26,19 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 /**
  * End-to-end routing tests of the {@code iflow-32} engine.
  *
- * <p>The policy fixture reads {@code message.content} through the v3
+ * <p>The {@code LATE} policy fixture reads {@code message.content} through the v3
  * {@code HOST} ABI and decides from the first byte: a text starting with
  * {@code b} is cancelled, anything else is delivered. The decision therefore
  * cannot come from a constant policy and proves that the guest observed the
  * host message for every unit. The ROM contains the userspace event bus plus
- * the policy; the kernel is booted once and reused, and the bus re-activates
- * the policy for every unit. Before each activation the kernel restores the
- * policy segment and clears its stack, so the fixture's stack marker also
- * proves that no unit inherits RAM from the previous one.</p>
+ * three policies subscribed to the same event at {@code EARLY}, {@code NORMAL}
+ * and {@code LATE}. The {@code EARLY} policy marks {@code cancelled}, the
+ * {@code NORMAL} policy verifies the inherited payload and the {@code LATE}
+ * policy emits the single decision, so the fixture proves the dispatch order,
+ * the frame inheritance and the final decision together. The kernel is booted
+ * once and reused, and the bus re-activates every subscriber for each unit.
+ * Before each activation the kernel restores the policy segment and clears its
+ * stack, so no unit inherits RAM from the previous one.</p>
  */
 class Iflow32RouterTest {
 
@@ -84,12 +88,12 @@ class Iflow32RouterTest {
         Iflow32Router router = newRouter(configDir);
         try {
             assertFalse(router.isAvailable());
-            assertTrue(router.lastError().contains("exactly two PROGRAM"),
+            assertTrue(router.lastError().contains("between two and 64 PROGRAM"),
                     router.lastError());
             RouteOutcome outcome = router.route(
                     message(Actor.unknown("emitter"), "allow"), Actor.unknown("recipient"));
             assertEquals(PolicyTarget.REJECT, outcome.decision().target());
-            assertTrue(outcome.decision().reason().contains("exactly two PROGRAM"),
+            assertTrue(outcome.decision().reason().contains("between two and 64 PROGRAM"),
                     outcome.decision().reason());
         } finally {
             router.close();
@@ -118,7 +122,7 @@ class Iflow32RouterTest {
     void rejectsPolicyWithoutCapabilities() throws IOException {
         Path configDir = Files.createDirectories(temp.resolve("caps"));
         byte[] rom = readResource("/rom/v3/policy-bus.rom");
-        Files.write(configDir.resolve(Iflow32Router.POLICY_FILE), withoutCapabilities(rom, 1));
+        Files.write(configDir.resolve(Iflow32Router.POLICY_FILE), withoutCapabilities(rom, 2));
         Iflow32Router router = newRouter(configDir);
         try {
             assertFalse(router.isAvailable());

@@ -12,6 +12,9 @@ import org.junit.jupiter.api.Test;
 
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
+import me.majhrs16.suite.api.message.Actor;
+import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.iflow.vm.isa.v3.HostStatus;
 
 class V3HostBridgeTest {
 
@@ -38,6 +41,29 @@ class V3HostBridgeTest {
     void rejectsPidentOutsideThePolicyRange() {
         assertThrows(IllegalArgumentException.class, () -> bridge(Map.of(64,
                 new ProgramIdentity("sha256-policy", Set.of()))));
+    }
+
+    @Test
+    void rejectsSecondDecisionForTheSameUnit() throws HostServiceException {
+        V3HostBridge bridge = bridge(Map.of(1,
+                new ProgramIdentity("sha256-policy", Set.of("message_id"))));
+        bridge.open(7, message("allow"), Actor.unknown("emitter"), Actor.unknown("recipient"));
+
+        bridge.routeDecision(1, 7, 0, "first", null);
+
+        HostServiceException conflict = assertThrows(HostServiceException.class,
+                () -> bridge.routeDecision(1, 7, 1, "second", null));
+        assertEquals(HostStatus.CONFLICT, conflict.status());
+        assertTrue(conflict.getMessage().contains("DECISION_CONFLICT"));
+        assertEquals(0, bridge.decision(7).orElseThrow().target());
+    }
+
+    private static Message message(String text) {
+        return Message.builder()
+                .sender(Actor.unknown("emitter"))
+                .channel("chat")
+                .text(text)
+                .build();
     }
 
     private static V3HostBridge bridge(Map<Integer, ProgramIdentity> programs) {

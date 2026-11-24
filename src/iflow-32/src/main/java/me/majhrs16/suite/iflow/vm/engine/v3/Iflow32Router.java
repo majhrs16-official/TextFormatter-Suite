@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -46,23 +47,24 @@ import me.majhrs16.suite.iflow.vm.rom.RomProgram;
  *
  * <p>Loads one validated v3 ROM ({@code policy.flow}) and evaluates each
  * {@code (message × recipient)} pair on a real v3 machine. The ROM contains
- * exactly two {@code PROGRAM} segments in TOC order: the userspace event bus
- * ({@code PIDENT 0}, no {@code HOST} capabilities) and one routing policy
- * ({@link #POLICY_PIDENT}). The host maps the ROM, hands a {@code MIDENT} to
- * the guest and lets the policy call {@code HOST}. The guest returns one
- * {@code ROUTE_DECISION}; the host applies the committed journal and maps the
+ * between two and 64 {@code PROGRAM} segments in TOC order: the userspace event
+ * bus ({@code PIDENT 0}, no {@code HOST} capabilities) followed by one or more
+ * routing policies ({@code PIDENT 1..63}). The host maps the ROM, hands a
+ * {@code MIDENT} to the guest and lets each policy call {@code HOST}. The guest
+ * returns at most one {@code ROUTE_DECISION}; a second decision is rejected with
+ * {@code DECISION_CONFLICT}. The host applies the committed journal and maps the
  * ABI target to a {@link PolicyTarget}.</p>
  *
- * <p>Lifecycle of this slice: the guest kernel loads both programs and, on the
- * first {@code BUS_WAIT}, activates the policy to register its subscription;
- * after that it idles in {@code HALT}. Every message is published through the
- * host mailbox ({@code TYPE_MESSAGE} + IRQ 5); the kernel captures the raw
- * entry, wakes the bus, and the bus activates the subscribed policy. The policy
- * reads the message, emits its decision and returns to the bus with
- * {@code USER_EXIT}; the bus answers the kernel and parks again. The router
- * keeps one {@link MachineRuntime} and boots it once per reload, so the kernel
- * and the bus are reused across messages. Per-unit program isolation of several
- * policies is still pending V4-3 work.</p>
+ * <p>Lifecycle of this slice: the guest kernel loads every program and, on the
+ * first {@code BUS_WAIT}, starts each policy once so it registers its
+ * subscriptions; after that it idles in {@code HALT}. Every message is published
+ * through the host mailbox ({@code TYPE_MESSAGE} + IRQ 5); the kernel captures
+ * the raw entry, wakes the bus, and the bus freezes a subscriber snapshot and
+ * activates them in {@code (runlevel, reg_order)} order. Each policy reads the
+ * message, optionally emits a decision and returns to the bus with
+ * {@code USER_EXIT}; the frame is inherited between subscribers. The router
+ * keeps one {@link MachineRuntime} and boots it once per reload. Parallel
+ * execution of distinct events (V4-3b) is still pending.</p>
  *
  * <p>Failures never degrade to a default success. A faulted guest, an exhausted
  * watchdog, a malformed ROM or a policy without a decision produce
@@ -86,11 +88,14 @@ public final class Iflow32Router implements Router, AutoCloseable {
     public static final int MESSAGE_HANDLE = 1;
 
     /**
-     * Policy identity reserved by ADR-037 §6.2. {@code PIDENT 0} belongs to the
-     * event bus and has no {@code HOST} access; only the policy is registered in
-     * the host bridge.
+     * First policy identity reserved by ADR-037 §6.2. {@code PIDENT 0} belongs
+     * to the event bus and has no {@code HOST} access; policies use
+     * {@code 1..63}.
      */
     public static final int POLICY_PIDENT = 1;
+
+    /** Maximum number of policies loaded in one ROM ({@code PIDENT 1..63}). */
+    public static final int MAX_POLICIES = 63;
 
     private static final int MAX_SLICES = 4_000;
 
@@ -104,7 +109,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
     private Supplier<SyncBus> syncBus = () -> null;
 
     private RomImage rom;
-    private Set<String> capabilities = Set.of();
+    private Map<Integer, ProgramIdentity> identities = Map.of();
     private String programSha256;
     private String lastError = "policy.flow has not been loaded";
     private CoreCountConfig coreCount = CoreCountConfig.defaults();
@@ -337,29 +342,36 @@ public final class Iflow32Router implements Router, AutoCloseable {
         }
         try {
             RomImage image = RomParser.parse(Files.readAllBytes(file));
-            if (image.programs().size() != 2) {
-                unavailable("policy.flow must contain exactly two PROGRAM segments "
-                        + "(bus, policy); found " + image.programs().size());
+            int programs = image.programs().size();
+            if (programs < 2 || programs > MAX_POLICIES + 1) {
+                unavailable("policy.flow must contain between two and 64 PROGRAM "
+                        + "segments (bus, policies); found " + programs);
                 return;
             }
             RomProgram bus = image.programs().get(0);
-            RomProgram policy = image.programs().get(1);
             if (!bus.capabilities().isEmpty()) {
                 unavailable("the first PROGRAM is the event bus and must declare "
                         + "no capabilities; found " + bus.capabilities());
                 return;
             }
-            if (policy.capabilities().isEmpty()) {
-                unavailable("the second PROGRAM is the policy and must declare "
-                        + "at least one capability");
-                return;
+            String sha = sha256(image.bytes());
+            Map<Integer, ProgramIdentity> loaded = new LinkedHashMap<>();
+            for (int index = 1; index < programs; index++) {
+                RomProgram policy = image.programs().get(index);
+                if (policy.capabilities().isEmpty()) {
+                    unavailable("PROGRAM " + index + " (policy " + index
+                            + ") must declare at least one capability");
+                    return;
+                }
+                loaded.put(index,
+                        new ProgramIdentity(sha, Set.copyOf(policy.capabilities())));
             }
             this.rom = image;
-            this.capabilities = Set.copyOf(policy.capabilities());
-            this.programSha256 = sha256(image.bytes());
+            this.identities = Map.copyOf(loaded);
+            this.programSha256 = sha;
             this.lastError = "";
-            logger.info("iFlow-32 bus+policy loaded: {} (sha256 {})",
-                    file, this.programSha256);
+            logger.info("iFlow-32 bus+{} policies loaded: {} (sha256 {})",
+                    programs - 1, file, this.programSha256);
         } catch (IOException | RuntimeException failure) {
             unavailable("invalid " + POLICY_FILE + " in " + configDir + ": "
                     + message(failure));
@@ -376,8 +388,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
         VirtualClock clock = new VirtualClock();
         MachineMemory memory = MachineMemory.fromRom(new CsrFile(0), rom, RAM_SIZE,
                 clock, syncBus.get() != null, coreCount.coreCount());
-        this.bridge = new V3HostBridge(channels, permissions, syncBus,
-                Map.of(POLICY_PIDENT, new ProgramIdentity(programSha256, capabilities)));
+        this.bridge = new V3HostBridge(channels, permissions, syncBus, identities);
         this.host = new HostAbi(bridge);
         HostAbi abi = this.host;
         this.runtime = new MachineRuntime(memory, clock, rom.header().resetVector(),
@@ -430,7 +441,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
 
     private void unavailable(String reason) {
         rom = null;
-        capabilities = Set.of();
+        identities = Map.of();
         programSha256 = null;
         lastError = reason;
         logger.warn("iFlow-32 unavailable: {}", reason);

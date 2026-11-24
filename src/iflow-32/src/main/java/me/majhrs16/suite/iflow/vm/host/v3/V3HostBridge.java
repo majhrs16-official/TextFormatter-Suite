@@ -219,7 +219,13 @@ public final class V3HostBridge implements HostBridge {
         if (target < HostAbi.TARGET_DELIVER || target > HostAbi.TARGET_ERROR) {
             throw HostServiceException.invalidArgument("unknown route target: " + target);
         }
-        unit.decision = new Decision(target, reason, error);
+        synchronized (unit) {
+            if (unit.decision != null) {
+                throw HostServiceException.conflict(
+                        "DECISION_CONFLICT: the unit already has a ROUTE_DECISION");
+            }
+            unit.decision = new Decision(target, reason, error);
+        }
     }
 
     @Override

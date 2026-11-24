@@ -1351,7 +1351,8 @@ es multinúcleo intra-VM; se añaden §1.9, §6.1 y §7.12, y se corrigen §4 (e
 §5.8/§5.9 (IPI y dispositivos), §6.4, §10 y §12. **Enmendada el 2026-11-24:** se añade §6.2
 (bus de eventos formales en userspace) y se deroga §6.7/§9.4 en la propiedad lógica de la cola:
 el kernel conserva la captura IRQ, la cola de ingreso y `MIDENT`; el despacho lógico vive en
-userspace.
+userspace. §6.2.3 fija el despachador secuencial de V4-3a; V4-3b (paralelismo entre eventos)
+queda pendiente.
 **Alcance (ADR-038, 2026-11-15):** este contrato rige el motor `iflow-32`; no prohíbe la línea
 separada `iflow-16`, que se rige por ADR-038 y conserva **un único vCPU por diseño**.
 
@@ -1498,8 +1499,8 @@ allí con `U = 1`, `R/W`, cambia `PTBR`, ejecuta al suscriptor y vuelve al bus c
 `0`; la tabla y la decisión de a quién activar son del bus. Un `frame_va` inválido, un `PIDENT`
 inexistente, un fault o un watchdog devuelven `INVALID`, `NOT_FOUND`, `FAULT` o `WATCHDOG`,
 respectivamente. La salida normal de un programa fuera de un callback usa el mismo `USER_EXIT`;
-V4-3 alinea el kernel y los fixtures con ese número. El mapa concreto de marcos y la selección de
-core se fijan en V4-3.
+V4-3a alinea el kernel y los fixtures con ese número. El mapa concreto de marcos se fija en
+§6.2.3; la selección de core y el paralelismo entre eventos quedan para V4-3b.
 
 **Capacidades.** Cada proceso conserva su `PIDENT` y el conjunto declarado en su `PRG3`. El host
 resuelve la concesión por la identidad SHA-256 de la imagen ROM verificada y la intersección con
@@ -1520,16 +1521,18 @@ registra como máximo un `ROUTE_DECISION` en la unidad; una segunda decisión es
 suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxito falso.
 
 **Entrega V4.** V4-1 queda fijado en §6.2.1 (layout, tabla y `ECALL`); V4-2 define la cola de
-ingreso y el puente kernel → bus; V4-3, el despachador secuencial por evento, el mapa de marcos y
-el paralelismo entre eventos; V4-4, las pruebas de orden, herencia, cancelación, `EVENT_ANY`,
-conflicto de suscripción, `DECISION_CONFLICT` y aislamiento multicore.
+ingreso y el puente kernel → bus; V4-3a fija el despachador secuencial por evento, el mapa de
+marcos y el cargador de 1..63 políticas en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4
+cubre las pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción,
+`DECISION_CONFLICT` y aislamiento multicore.
 
 #### 6.2.2. Puente kernel → bus de V4-2 (fijado 2026-11-24)
 
-**Alcance.** V4-2 entrega el bus y una política. El kernel carga exactamente dos `PROGRAM`
-—bus primero y política después—, arranca el bus, deja que la política se registre y transporta
-cada mensaje del host como entrada cruda. Un ROM con otro número de `PROGRAM` falla con
-`BAD_COUNT`; V4-3 generaliza el cargador hasta 63 políticas y el paralelismo entre eventos.
+**Alcance.** V4-2 fijó el puente kernel → bus con un bus y una política. V4-3a conserva el puente
+y generaliza el cargador a entre dos y 64 `PROGRAM` —bus primero y políticas después—: arranca el
+bus, deja que cada política se registre y transporta cada mensaje del host como entrada cruda. Un
+ROM con menos de dos o más de 64 `PROGRAM` falla con `BAD_COUNT`. El paralelismo entre eventos es
+V4-3b.
 
 **`BUS_WAIT`.** El bus solo cede la CPU con `ECALL BUS_WAIT` (`0x001`, `PIDENT = 0`). El kernel
 aparca su contexto, cambia al llamante o al planificador y lo reanuda cuando hay una entrada cruda
@@ -1566,46 +1569,77 @@ está lleno, el kernel no descarta la entrada: marca `RAW_OVERFLOW` y falla cerr
 reanuda al llamante bloqueado; si no existe, `NOT_FOUND`. El bus continúa y vuelve a `BUS_WAIT`.
 Si el anillo está lleno, `BUS_REGISTER` devuelve `BUSY`; no hay pérdida silenciosa.
 
-**Registro en V4-2.** Solo se acepta `BUS_REGISTER`/`BUS_UNREGISTER` cuando el bus está aparcado en
+**Registro.** Solo se acepta `BUS_REGISTER`/`BUS_UNREGISTER` cuando el bus está aparcado en
 `BUS_WAIT`. Si el bus está despachando o el llamante está dentro de `BUS_ACTIVATE`, el kernel
 devuelve `BUSY`; el llamante decide reintentar. Esto evita el bloqueo mutuo entre un suscriptor y
-el bus que lo espera. La política de ejemplo registra durante su arranque, antes de salir; la
-suscripción vive en la tabla del bus, no en la vida del proceso. V4-3 podrá procesar peticiones
+el bus que lo espera. Cada política de ejemplo registra durante su arranque, antes de salir; la
+suscripción vive en la tabla del bus, no en la vida del proceso. V4-3b podrá procesar peticiones
 mientras otro core despacha.
 
-**`BUS_ACTIVATE`.** El kernel valida que `PIDENT` sea `1` (la única política de V4-2; V4-3
-generaliza a `1..63`), la alineación de `frame_va` a 16 y que sea el marco fijo de V4-2
-(`0x053D0000`); un `PIDENT` inexistente devuelve `NOT_FOUND`. Lee `mident` de la cabecera en el
+**`BUS_ACTIVATE`.** El kernel valida que `PIDENT` esté en `1..63` (V4-3a generaliza la única
+política de V4-2), la alineación de `frame_va` a 16 y que sea el marco fijo (`0x053D0000`); un
+`PIDENT` inexistente devuelve `NOT_FOUND`. Lee `mident` de la cabecera en el
 offset `0x08`, reinicia la imagen y la pila del suscriptor y entra en su `entry` con `R0 = 1`,
 `R1 = mident`, `R2 = frame_va` y `R3 = event_seq`. En el arranque de la política, `R0 = 0`. El
 suscriptor lee o muta el marco y sale con `USER_EXIT`; el kernel restaura el contexto del bus y
 devuelve el estado en `R0`. Hay `FENCE` antes del traspaso. Un `USER_EXIT` fuera de
 `BUS_ACTIVATE` termina al proceso y el kernel vuelve al planificador.
 
-**Mapa de V4-2.** Cada proceso tiene su propia tabla de páginas. El marco de evento usa la misma
-dirección virtual en ambos; código y pila son propios de cada proceso para que las secciones del
-assembler no se solapen. El aislamiento lo impone `PTBR`.
+**Mapa vigente.** El mapa de marcos y de procesos es el de §6.2.3. V4-2 usaba un único par
+bus/política; V4-3a lo generaliza a una L1/L2 por proceso y a 1..63 políticas. El aislamiento lo
+impone `PTBR`; la página compartida sigue siendo exclusiva del bus.
 
-| Rango | Uso |
+**Arranque y ciclo.** BIOS y BOOT no cambian. El kernel valida los `PRG3`, asigna al bus
+`PIDENT 0`, copia cada segmento a frames separados, construye las tablas y arranca el bus. El bus
+inicializa su tabla y llama a `BUS_WAIT`; el kernel arranca cada política una vez, en orden de
+`PIDENT`, para que registre y salga. A partir de ahí, cada IRQ 5 del mailbox se normaliza a un
+descriptor crudo, despierta al bus, el bus construye el evento y activa a los suscriptores en
+orden; al salir el último, el bus vuelve a `BUS_WAIT` y el kernel queda en `HALT`. No hay despacho
+lógico en el kernel ni éxito si falta el bus o una política.
+
+#### 6.2.3. Despachador secuencial de V4-3a (fijado 2026-11-24)
+
+**Alcance.** V4-3a generaliza el cargador a un bus y de una a 63 políticas y ejecuta el despachador
+secuencial por evento. El bus construye una instantánea inmutable de hasta 256 suscriptores activos
+que coinciden por tipo exacto o `EVENT_ANY`, la ordena por `(runlevel, reg_order)` y activa a cada
+uno una sola vez. La tabla se congela al empezar el evento: una alta o baja no altera el evento en
+curso. El marco es el mismo para toda la cadena; las mutaciones, `cancelled`
+y el payload se heredan y hay `FENCE` antes de cada traspaso. `cancelled` es cooperativo: el bus no
+corta la cadena ni lo limpia. Un suscriptor que no decide no es un error; si ningún suscriptor
+emite `ROUTE_DECISION`, el host falla cerrado. La segunda decisión de la misma unidad devuelve
+`DECISION_CONFLICT` y no se aplica.
+
+**Orden y arranque.** Cada política se ejecuta una vez durante el arranque para que registre sus
+suscripciones con `BUS_REGISTER`; el kernel las arranca en orden de `PIDENT` (`1..policy_count`) y
+el bus responde cada petición antes de continuar. Al terminar el arranque el kernel queda en `HALT`
+y el bus en `BUS_WAIT`. Cada mensaje se captura por la IRQ 5, se normaliza en la entrada cruda y
+despierta al bus; el bus despacha y vuelve a `BUS_WAIT`. No hay despacho lógico en el kernel. El
+orden es `(runlevel, reg_order)`, con `EARLY = 0`, `NORMAL = 1`, `LATE = 2` y `MONITOR = 3`;
+`reg_order` es monotónico y no se reutiliza.
+
+**Mapa de V4-3a.** El bus conserva `PIDENT 0`, sin `HOST`; las políticas usan `PIDENT 1..63`. Cada
+proceso tiene L1/L2 propias. El bus usa su L2 y mapea además la página compartida y el marco; cada
+política apunta el índice 20 de su L1 a la L2 compartida del marco.
+
+| Rango virtual | Uso |
 |---|---|
-| `0x052C0000` | `BUS_SHARED_VA`, una página, solo bus. |
+| `0x052C0000` | Página compartida, solo bus. |
 | `0x052EE000..0x052EEFFF` | Pila del bus; `SP = 0x052EF000`. |
 | `0x052F0000..0x052FFFFF` | Código, datos y bss del bus; hasta 64 KiB. |
-| `0x053D0000..0x053DFFFF` | Marco de evento, 64 KiB; mismas páginas físicas en bus y política. |
-| `0x053EE000..0x053EEFFF` | Pila de la política; `SP = 0x053EF000`. |
-| `0x053F0000..0x053FFFFF` | Código, datos y bss de la política; hasta 64 KiB. |
+| `0x053D0000..0x053DFFFF` | Marco de evento, 64 KiB; mismas páginas físicas en bus y políticas. |
+| `0x06000000 + (p-1)*0x20000` | Código, datos y bss de la política `p`; hasta 64 KiB. |
+| `... + 0x10000` | Pila de la política `p`; `SP = ... + 0x11000`. |
 
-El cargador crea una L1 por proceso copiando la raíz del kernel y apuntando el índice 20 a la L2
-propia. La L2 del bus mapea su pila, su código, el marco de evento y la página compartida; la de la
-política mapea su pila, su código y el mismo marco físico en `0x053D0000`. El kernel rellena el
-marco y lo entrega. La política no ve la página compartida del bus.
+Físico: `0x028C0000` página compartida, `0x028C1000..0x028D0FFF` marco de 64 KiB, `0x028D1000`
+pila del bus, `0x028D2000` código del bus y `0x028E2000 + (p-1)*0x11000` pila de la política `p`;
+su código empieza en `+0x1000`. El alias del kernel cubre 8 MiB (`0x80400000..0x80BFFFFF` →
+`0x02800000..0x02FFFFFF`). El bus usa L1 `0x02080000` y L2 `0x02081000`; la política `p` usa L1
+`0x02080000 + p*0x2000` y L2 `+0x1000`; la L2 compartida del marco vive en `0x02100000`.
 
-**Arranque y ciclo.** BIOS y BOOT no cambian. El kernel valida los dos `PRG3`, asigna al bus
-`PIDENT 0`, copia ambos segmentos a frames separados, construye las tablas y arranca el bus. El bus
-inicializa su tabla y llama a `BUS_WAIT`; el kernel arranca la política una vez para que registre y
-salga. A partir de ahí, cada IRQ 5 del mailbox se normaliza a un descriptor crudo, despierta al bus,
-el bus construye el evento y activa a la política; al salir, el bus vuelve a `BUS_WAIT` y el kernel
-queda en `HALT`. No hay despacho lógico en el kernel ni éxito si falta el bus o la política.
+**Concurrencia.** V4-3a despacha cada evento en el core 0; los demás cores no participan y quedan
+en `HALT`. V4-3b deberá permitir eventos distintos en paralelo o intercalados en cores distintos,
+con contexto aislado, sin relajar la serialización de un mismo evento. V4-3 no se declara cerrado
+hasta completar V4-3b.
 
 ### 11. Consecuencias
 
@@ -1653,10 +1687,10 @@ queda en `HALT`. No hay despacho lógico en el kernel ni éxito si falta el bus 
 - No conserva compatibilidad v2, no migra `.flow` v2 en runtime y no mantiene dos lectores.
 - No incluye compresión de frames, ASID, páginas grandes, hot-reload de ROM ni verificación
   criptográfica de firmas dentro de la VM.
-- El layout del evento, la tabla y el ABI de suscripción quedan fijados en §6.2.1. No fija la cola
-  de ingreso ni el mapa de marcos hasta V4-2/V4-3. No promete paralelismo entre eventos hasta que
-  V4-3 lo implemente. La identidad del proceso bus queda fijada en §6.2: `PIDENT 0`, primer
-  `PROGRAM`, sin `HOST`.
+- El layout del evento, la tabla y el ABI de suscripción quedan fijados en §6.2.1; la cola de
+  ingreso y el puente, en §6.2.2; el mapa de marcos y el despachador secuencial, en §6.2.3. No
+  promete paralelismo entre eventos hasta que V4-3b lo implemente. La identidad del proceso bus
+  queda fijada en §6.2: `PIDENT 0`, primer `PROGRAM`, sin `HOST`.
 - El multinúcleo intra-VM de `iflow-32` **sí** es contrato desde la enmienda de 2026-11-16; su
   implementación es V3-2 y no se promete en V1/V2. `iflow-16` no implementa multinúcleo.
 - No define benchmarks de «networking empresarial»; se medirán con V6 y no se asumen.

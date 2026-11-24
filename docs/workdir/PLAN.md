@@ -33,9 +33,11 @@ Estado verificado:
   persistente, datos/bss, load addresses arbitrarias, aislamiento por unidad y contrato de bus de
   eventos formales. V4-2 está implementado: bus en userspace (`PIDENT 0`), una política
   (`PIDENT 1`), `BUS_WAIT`, registro por `ECALL`, página compartida, anillos de entrada cruda y
-  peticiones, y activación por evento. V4-3 (despachador secuencial, varias políticas y
-  paralelismo) y V4-4 (pruebas de contrato) siguen pendientes, igual que el scheduler de procesos
-  guest. Su suite y el gate están verdes.
+  peticiones, y activación por evento. V4-3a está implementado: cargador de 2..64 `PROGRAM`
+  (bus + 1..63 políticas), instantánea inmutable por evento ordenada por `(runlevel, reg_order)`,
+  herencia de marco/`cancelled`/payload y una única decisión por unidad. V4-3b (paralelismo e
+  intercalado entre eventos distintos), V4-4 (pruebas de contrato) y el scheduler de procesos
+  guest siguen pendientes. Su suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
@@ -52,7 +54,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 (bus + una política) implementado | Implementar V4-3 (despachador y varias políticas) y V4-4 (pruebas de contrato); aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4; el resto depende del despachador | ADR-037 §6.2/§6.2.1/§6.2.2, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 (bus + una política) implementado; V4-3a (despachador secuencial y 1..63 políticas) implementado | Implementar V4-3b (paralelismo/intercalado entre eventos) y V4-4 (pruebas de contrato); aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4-3a; V4-3b depende del diseño de concurrencia | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -70,45 +72,50 @@ V4 integra la línea de 32 bits en el hub sin despacho dual ni retirada de `iflo
 
 Completado:
 
-- Loader: el kernel guest escanea la TOC, valida `PRG3`, copia el único `PROGRAM` desde su
+- Loader: el kernel guest escanea la TOC, valida `PRG3`, copia cada `PROGRAM` desde su
   `loadAddress`, hace zero-fill hasta `memSize`, mapea con `W^X` y `U = 1`, asigna `PIDENT`/`MIDENT`
-  y entra en modo usuario. Rechaza más de un programa, `loadAddress` no alineada o fuera de rango,
-  `memSize > 64 KiB`, datos/bss que compartan página con el código y agotamiento del pool L2.
+  y entra en modo usuario. Acepta 2..64 `PROGRAM` (bus + 1..63 políticas); rechaza menos de dos o
+  más de 64, `loadAddress` no alineada o fuera de rango, `memSize > 64 KiB`, datos/bss que compartan
+  página con el código y agotamiento del pool L2.
 - Hub/Router: `Iflow32Activator` publica `IflowBackend`/`Router` con nombre `iflow-32`;
   `Iflow32Router` carga `policy.flow`, arranca el kernel una vez por recarga y lo reutiliza por
   mensaje; abre una unidad `(message × recipient)` con `MIDENT`, commitea el journal y traduce
   `ROUTE_DECISION` a `RouteOutcome` (`DELIVER`→`LOG`, `CANCEL_EVENT`→`DROP`, `ERROR`→`REJECT`).
-- Aislamiento por unidad: el kernel recopia el segmento de la política desde la ROM, hace
+- Aislamiento por unidad: el kernel recopia el segmento de cada política desde la ROM, hace
   zero-fill hasta `memSize` y limpia su pila antes de cada activación. La NVRAM persiste; la RAM
-  de la política se reinicia por unidad y la tabla/cola del bus se conserva. Falla cerrado ante
+  de cada política se reinicia por unidad y la tabla/cola del bus se conserva. Falla cerrado ante
   ROM inválida, fault, watchdog o ausencia de decisión.
 - Bus de eventos: contrato adoptado en ADR-037 §6.2. El kernel conserva la captura IRQ, la cola de
   ingreso y `MIDENT`; el bus formal, las suscripciones, el orden `(runlevel, reg_order)` y el
   traspaso de estado viven en userspace. El bus es un `PROGRAM` dedicado con `PIDENT=0` y sin
   acceso `HOST`; las políticas usan `PIDENT=1..63`. Cada `PIDENT` conserva las capacidades de su
-  `PRG3`. El host reserva `PIDENT 0` y la política actual usa `PIDENT 1`.
+  `PRG3`. El host reserva `PIDENT 0` y registra las políticas `1..63` en el mapa de identidades.
 - V4-1 fijado en ADR-037 §6.2.1: marco de evento de 32 B + payload/metadatos, entradas de
   suscripción de 16 B (máximo 256), registro en caliente por `ECALL BUS_REGISTER`/
   `BUS_UNREGISTER` y despacho por `BUS_ACTIVATE`, con estados y layout de petición. La tabla se
   congela por evento.
 - Identidad del host: `V3HostBridge` recibe un mapa `PIDENT → ProgramIdentity`, rechaza `PIDENT 0`
-  y solo la política se registra como `POLICY_PIDENT = 1`. Cubierto por `V3HostBridgeTest`; el
-  scheduler guest sigue pendiente.
-- **V4-2 completado:** el kernel carga exactamente dos `PROGRAM` —bus primero y política después—,
-  captura la IRQ 5 del mailbox, normaliza la entrada cruda en la página compartida
-  (`0x052C0000`), despierta al bus y transporta las peticiones de suscripción. El bus
-  (`PIDENT 0`, sin `HOST`) mantiene su tabla de 256 entradas y activa a la política
-  (`PIDENT 1`) con `BUS_ACTIVATE`; la política se registra al arrancar, lee el mensaje por
-  `HOST` y emite una única `ROUTE_DECISION`. `Iflow32Router` exige ese orden, cero capacidades en
-  el bus y al menos una en la política; `policy-bus.rom` y `Iflow32RouterTest` cubren el flujo
-  completo, incluido el rechazo de una ROM con un solo `PROGRAM`, el orden invertido y una
-  política sin capacidades.
+  y registra solo las políticas `1..63`; `POLICY_PIDENT = 1` es la primera. Cubierto por
+  `V3HostBridgeTest`; el scheduler guest sigue pendiente.
+- **V4-2 completado:** el kernel carga el bus y una política, captura la IRQ 5 del mailbox,
+  normaliza la entrada cruda en la página compartida (`0x052C0000`), despierta al bus y
+  transporta las peticiones de suscripción. El bus (`PIDENT 0`, sin `HOST`) mantiene su tabla de
+  256 entradas y activa a la política (`PIDENT 1`) con `BUS_ACTIVATE`; la política se registra al
+  arrancar, lee el mensaje por `HOST` y emite una única `ROUTE_DECISION`.
+- **V4-3a completado:** el cargador acepta 2..64 `PROGRAM` —bus primero y 1..63 políticas
+  después—. El bus construye una instantánea inmutable de hasta 256 suscriptores por evento,
+  ordena por `(runlevel, reg_order)` y activa a cada uno una vez; el marco, `cancelled` y el
+  payload se heredan entre suscriptores. `Iflow32Router` valida todas las políticas y publica el
+  mapa `PIDENT → ProgramIdentity`; `V3HostBridge` rechaza una segunda decisión con
+  `DECISION_CONFLICT`. `policy-bus.rom`, `Iflow32RouterTest`, `V3HostBridgeTest` e
+  `Iflow32HubIntegrationTest` cubren el flujo, incluido el rechazo de una ROM con un solo
+  `PROGRAM`, el orden invertido y una política sin capacidades.
 
 Pendiente:
 
-- **V4-3 — Despachador.** Serializar un mismo evento, heredar mutaciones con `FENCE`, propagar
-  `cancelled` sin cortar la cadena, generalizar el cargador a hasta 63 políticas y permitir
-  eventos distintos en paralelo o intercalados en cores distintos.
+- **V4-3b — Paralelismo entre eventos.** Permitir eventos distintos en paralelo o intercalados en
+  cores distintos, con contexto aislado, manteniendo la serialización y la herencia de un mismo
+  evento. V4-3 no se declara cerrado hasta completar V4-3b.
 - **V4-4 — Pruebas de contrato.** Orden por `(runlevel, reg_order)`, herencia de mutaciones,
   propagación de `cancelled`, `EVENT_ANY`, rechazo de suscripción solapada, un solo
   `ROUTE_DECISION`, `DECISION_CONFLICT` y aislamiento multicore.
