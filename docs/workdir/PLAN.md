@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-11-23.
+> Última actualización: 2026-11-24.
 
 ## Estado operativo
 
@@ -35,7 +35,9 @@ Estado verificado:
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
-- **Pipeline y sync:** ADR-036 implementado en su alcance; las superficies nativas de
+- **Pipeline y sync:** ADR-036 implementado en su alcance; `outputs`/`outputs-parallel` están
+  implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
+  la precedencia mensaje → suite → default está verificada. Las superficies nativas de
   `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`, `sync-socket`,
   `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas. Quedan slices por backend.
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe;
@@ -328,9 +330,6 @@ declaran solo al cerrar este ciclo.
 
 ## Decisiones abiertas y deuda
 
-- **PL-1/TF-001:** hay una contradicción documental: unas notas dan PL-1/PL-3 por cerrados y otras
-  dicen que la configuración de `outputs` sigue pendiente. Verificar el código real y cerrar la
-  contradicción en la próxima sesión; no se elige una versión en silencio.
 - **PL-2:** la frase «resto de backends pendiente» ya no describe el estado; el detalle por backend
   está en «PL-2 — superficie de acciones sync: resto».
 - **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de

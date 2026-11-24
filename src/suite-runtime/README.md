@@ -78,8 +78,9 @@ existe un lector de la raíz plana ni de `config/manager/`.
 `DefaultConfigInstaller` solo escribe defaults canónicos ausentes; no migra ni
 lee archivos de la raíz plana. Instala también `config/iflow/grants.yml` vacío
 (`grants: {}`), de modo que todo programa queda denegado hasta que el operador
-conceda capacidades. `SuiteRuntime.resolveRouter()` exige el hub `iflow` y no
-acepta un `Router` publicado directamente por un motor.
+conceda capacidades. El hub `iflow` publica `IflowHub`, pero el runtime no exige
+un motor activo: las features son opcionales y una etapa ausente se registra
+`SKIPPED` sin bloquear el pipeline.
 
 `config/suite/config.yml` acepta `outputs` y `outputs-parallel`; `SuiteRuntime`
 los carga en `HostConfig` y el motor resuelve el plan efectivo por mensaje.
