@@ -88,13 +88,14 @@ Completado:
 Pendiente:
 
 - **V4-1 — Evento y bus.** Definir la cabecera del evento (`event_type`, `cancelled` atómico,
-  metadatos y payload), la cola de ingreso, la tabla de suscripciones ordenada por
-  `(runlevel, reg_order)` y el `ECALL` de activación. El bus es el primer `PROGRAM`, con
-  `PIDENT=0` y sin acceso `HOST`; las políticas usan `PIDENT=1..63`. Runlevels canónicos:
-  `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`.
-- **V4-2 — Puente kernel IRQ → bus.** Normalizar la entrada cruda del mailbox/IRQ en el kernel y
-  publicarla en la cola de userspace sin exponer la IRQ ni permitir carreras por el registro de
-  interrupción.
+  metadatos y payload), la tabla de suscripciones ordenada por `(runlevel, reg_order)` y el ABI de
+  `ECALL BUS_REGISTER`, `ECALL BUS_UNREGISTER` y `ECALL BUS_ACTIVATE`. El registro es en caliente:
+  el kernel transporta la petición y el bus valida y asigna `reg_order`; la tabla se congela por
+  evento. El bus es el primer `PROGRAM`, con `PIDENT=0` y sin acceso `HOST`; las políticas usan
+  `PIDENT=1..63`. Runlevels canónicos: `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`.
+- **V4-2 — Puente kernel IRQ → bus.** Definir la cola de ingreso, normalizar la entrada cruda del
+  mailbox/IRQ en el kernel y publicarla en la cola de userspace sin exponer la IRQ ni permitir
+  carreras por el registro de interrupción.
 - **V4-3 — Despachador.** Serializar un mismo evento, heredar mutaciones con `FENCE`, propagar
   `cancelled` sin cortar la cadena y permitir eventos distintos en paralelo o intercalados en cores
   distintos.

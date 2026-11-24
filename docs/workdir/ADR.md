@@ -1394,9 +1394,10 @@ el traspaso de estado en userspace. El host no interpreta reglas del bus.
 
 **Proceso del bus.** El bus es un `PROGRAM` dedicado, primero en la TOC, con `PIDENT = 0`, sin
 acceso `HOST` y sin capacidades de política. Los `PROGRAM` de política reciben `PIDENT 1..63`; el
-máximo es 63 políticas. El bus posee su cola, tabla y pila; el kernel le entrega descriptores y
-activa a cada suscriptor con `ECALL`/`ERET`. Esta enmienda sustituye §9.3/§9.4 en el límite de
-programas y en la identidad del bus. Cualquier llamada `HOST` desde `PIDENT 0` se deniega.
+máximo es 63 políticas. El bus posee su cola, tabla y pila; el kernel le entrega descriptores,
+transporta las peticiones de suscripción y activa a cada suscriptor con `ECALL`/`ERET`. Esta
+enmienda sustituye §9.3/§9.4 en el límite de programas y en la identidad del bus. Cualquier llamada
+`HOST` desde `PIDENT 0` se deniega.
 
 **Evento.** Todo evento es tipado y tiene ciclo de vida. La cabecera mínima es `event_type`
 (`u16`), `cancelled` (`u32` atómico alineado, `0`/`1`, operado con `AMO*`), metadatos y payload.
@@ -1405,12 +1406,18 @@ conserva un único `MIDENT` y una única unidad de journal: todos los suscriptor
 operan sobre esa unidad y nunca abren otra.
 
 **Suscripción.** Cada proceso registra su `PIDENT`, `event_type`, `runlevel` y `reg_order`
-(`u32` monotónico sin wrap). Se invoca solo al tipo exacto o a `EVENT_ANY`; el filtrado fino es
-del suscriptor. Los runlevels canónicos son `EARLY = 0`, `NORMAL = 1`, `LATE = 2` y
-`MONITOR = 3`; `LOWEST` y `HIGH` no son alias válidos. El orden es `(runlevel, reg_order)`. La
-tabla se congela por evento: altas y bajas aplican al siguiente. Una suscripción exacta y una
-`EVENT_ANY` del mismo `PIDENT` que puedan coincidir en el mismo evento son un conflicto de
-registro y se rechazan; no hay doble invocación. Agotar `reg_order` falla explícitamente.
+(`u32` monotónico sin wrap). El alta y la baja usan exclusivamente `ECALL BUS_REGISTER` y
+`ECALL BUS_UNREGISTER`: el kernel transporta la petición, el bus valida, asigna `reg_order` y
+responde. Un programa nunca escribe la tabla directamente. Se invoca solo al tipo exacto o a
+`EVENT_ANY`; el filtrado fino es del suscriptor. Los runlevels canónicos son `EARLY = 0`,
+`NORMAL = 1`, `LATE = 2` y `MONITOR = 3`; `LOWEST` y `HIGH` no son alias válidos. El orden es
+`(runlevel, reg_order)`. La tabla se congela por evento: altas y bajas confirmadas aplican al
+siguiente, nunca al que ya empezó. Una suscripción exacta y una `EVENT_ANY` del mismo `PIDENT` que
+puedan coincidir en el mismo evento son un conflicto de registro y se rechazan; no hay doble
+invocación. Agotar `reg_order` falla explícitamente. `BUS_REGISTER` devuelve `reg_order` en `R1`
+con `R0 = 0`; un rechazo devuelve solo el estado en `R0`. `BUS_ACTIVATE` es la única vía por la que
+el bus cede la CPU a un suscriptor y el kernel vuelve al bus tras el `ECALL` de salida. Los números
+de servicio, el estado de retorno y el layout de petición/respuesta se fijan en V4-1.
 
 **Capacidades.** Cada proceso conserva su `PIDENT` y el conjunto declarado en su `PRG3`. El host
 resuelve la concesión por la identidad SHA-256 de la imagen ROM verificada y la intersección con
@@ -1460,7 +1467,9 @@ pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción
   Un mismo mensaje se serializa por evento; varios mensajes pueden usar cores distintos. La
   cancelación es cooperativa y no interrumpe la cadena. El bus no concede capacidades: cada
   `PIDENT` conserva las de su `PRG3` y el host las interseca con la concesión SHA-256 de la ROM.
-  El bus ocupa `PIDENT 0`; el límite baja de 64 a 63 políticas.
+  El bus ocupa `PIDENT 0`; el límite baja de 64 a 63 políticas. Las suscripciones se registran por
+  `ECALL`; ningún programa escribe la tabla directamente y un alta o baja nunca altera el evento
+  en curso.
 - El contrato de política de ADR-031 se conserva: default deny, `DELIVER` explícito, una sola
   decisión, `CANCEL_EVENT` separado, TLV, read-your-writes, sin `REDIRECT`/`RATE_LIMIT`. El cambio
   de canal sigue siendo `textformatter.channel.set` por `SYNC_INVOKE`, no un import dedicado.
@@ -1479,8 +1488,9 @@ pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción
 - No conserva compatibilidad v2, no migra `.flow` v2 en runtime y no mantiene dos lectores.
 - No incluye compresión de frames, ASID, páginas grandes, hot-reload de ROM ni verificación
   criptográfica de firmas dentro de la VM.
-- No fija el layout binario del evento, la cola, la identidad del proceso bus ni el ABI de
-  suscripción; eso es V4-1. No promete paralelismo entre eventos hasta que V4-3 lo implemente.
+- No fija el layout binario del evento, la cola ni el ABI de suscripción; eso es V4-1. La identidad
+  del proceso bus sí queda fijada en §6.2: `PIDENT 0`, primer `PROGRAM`, sin `HOST`. No promete
+  paralelismo entre eventos hasta que V4-3 lo implemente.
 - El multinúcleo intra-VM de `iflow-32` **sí** es contrato desde la enmienda de 2026-11-16; su
   implementación es V3-2 y no se promete en V1/V2. `iflow-16` no implementa multinúcleo.
 - No define benchmarks de «networking empresarial»; se medirán con V6 y no se asumen.
