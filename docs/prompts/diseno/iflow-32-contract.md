@@ -188,8 +188,9 @@ CSR de v3.0: `STATUS` 0x100, `EPC` 0x101, `CAUSE` 0x102, `BADVADDR` 0x103, `TVEC
 `ILLEGAL_INSTRUCTION`. En `CSR*`, `rd = 0` significa «no leer» y `rs = 0` significa «no escribir»;
 por eso `CSRR`/`CSRW` son alias puros y R0 no se usa como operando en estas instrucciones. Los 20
 bits altos del inmediato CSR deben ser cero; un número de CSR no definido o un valor con bits
-reservados no cero es `ILLEGAL_INSTRUCTION`. `PIDENT` acepta 0–63 o 0xFFFF_FFFF; `MIDENT` acepta un
-handle válido o 0xFFFF_FFFF. `FLAGS` solo escribe los bits 0–3.
+reservados no cero es `ILLEGAL_INSTRUCTION`. `PIDENT` es un contador de 32 bits: `0` es el bus,
+`1..0xFFFF_FFFE` son procesos y `0xFFFF_FFFF` se rechaza. `MIDENT` acepta un handle válido o
+`0xFFFF_FFFF`. `FLAGS` solo escribe los bits 0–3.
 
 ## 5. Memoria, MMU y MMIO
 
@@ -478,9 +479,9 @@ handle válido o 0xFFFF_FFFF. `FLAGS` solo escribe los bits 0–3.
 9. `HOST` requiere `PIDENT` válido para cualquier servicio de política y `MIDENT` válido para los
    servicios que operan sobre el mensaje (`PROPERTY_*`, `PERMISSION_CHECK`, `ROUTE_DECISION`,
    `TRANSFORM_APPLY`, `MESSAGE_ID`, `SYNC_INVOKE`); `SYNC_SURFACE` solo exige `PIDENT`. `PIDENT`
-   es el índice del programa en la tabla del loader (0–63); `MIDENT` es el handle del mensaje
-   actual; ambos son CSR de supervisor (0x107 y 0x108) y `U` no puede escribirlos. El host resuelve
-   el SHA-256 y las capacidades desde su tabla, no desde el guest. Sin identidad verificada,
+   es el PID de 32 bits del programa (`0` bus, `1..0xFFFF_FFFE` procesos); `MIDENT` es el handle del
+   mensaje actual; ambos son CSR de supervisor (0x107 y 0x108) y `U` no puede escribirlos. El host
+   resuelve el SHA-256 y las capacidades desde su tabla, no desde el guest. Sin identidad verificada,
    `DENIED` o `NOT_READY`. `Principal.Official` no ejecuta `HOST`.
 10. Capacidades baseline (`iflow.property.read`, `iflow.property.write`, `iflow.permission.check`,
     `iflow.route.decision`, `iflow.transform.apply`, `iflow.message.id`) se conceden a todo
@@ -558,7 +559,8 @@ handle válido o 0xFFFF_FFFF. `FLAGS` solo escribe los bits 0–3.
 
 4. Límites y validación: `headerSize = 80`, `tocEntrySize = 64`, `hashAlgorithm = 1`;
    `romSize <= 16 MiB`; `tocOffset >= 80` y alineado a 8; `tocCount <= 256`; hay exactamente un
-   segmento BIOS, uno BOOT y uno KERNEL, y como máximo 64 PROGRAM;
+   segmento BIOS, uno BOOT y uno KERNEL; el número de `PROGRAM` lo limita `tocCount` y la RAM, sin
+   un tope separado de 64;
    `tocOffset + tocCount*64 <= romSize`; sin desbordamiento de 32 bits; cada `loadAddress` está
    alineado a 4 KiB y cada segmento cumple
    `offset >= 80 + tocCount*64`, `offset + size <= romSize` y no solapa cabecera, TOC ni firma;
@@ -615,7 +617,8 @@ handle válido o 0xFFFF_FFFF. `FLAGS` solo escribe los bits 0–3.
    No hace POST, no reconstruye page tables, no cambia el stack ni enciende interrupciones.
 3. El kernel inicializa el scheduler, la cola, las syscalls y los timers; carga los segmentos
    `PROGRAM` por TOC directa, sin filesystem, verificando hash y `PRG3`, y crea un proceso por
-   programa. El máximo es 64 programas. Los programas no son relocalizables en v3.0: el linker fija
+   programa. El número de programas lo limitan `tocCount` (máximo 256 entradas de TOC) y la RAM; no
+   hay un tope separado de 64. Los programas no son relocalizables en v3.0: el linker fija
    `loadAddress`; el kernel mapea el rango de código R/X y el de datos/bss R/W, ambos con `U = 1` y
    `W^X`, y zero-fill desde `max(dataEnd, codeEnd)` hasta `memSize`. Los datos de programa no se
    cargan como segmentos DATA separados.
@@ -634,8 +637,8 @@ handle válido o 0xFFFF_FFFF. `FLAGS` solo escribe los bits 0–3.
 | RAM por VM | 64 MiB | 16 MiB–1 GiB configurable; 4 GiB máximo arquitectónico |
 | ROM | 16 MiB | fijo por mapa |
 | Frames | 4 KiB | asignación dispersa bajo demanda |
-| TOC | 256 entradas | 64 bytes por entrada |
-| Programas | 64 | `PIDENT` 0–63 |
+| TOC | 256 entradas | 64 bytes por entrada; límite de formato |
+| Programas | ≤ 253 | TOC 256 − BIOS/BOOT/KERNEL; `PIDENT` 0..0xFFFF_FFFE; el límite real es la RAM |
 | Núcleos por VM | 1..64 | configurable (`CORE_COUNT`); `iflow-16` = 1 por diseño; `>1` exige V3-2 |
 | TLV por buffer | 1 MiB | validado en un único punto |
 | Payload sync | 64 KiB | configurable; exceso `DENIED` |

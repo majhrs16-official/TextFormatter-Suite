@@ -1374,7 +1374,8 @@ conserva v2, lectores dobles ni migración en runtime. Little-endian único; die
 `S`/`U`; MMU de dos niveles de 4 KiB; MMIO antes de la MMU; timer, IRQ y reloj virtual;
 `CORE_COUNT` configurable de 1 a 64; scheduler en el kernel guest; sin fuel, con quantum y
 watchdog de host; ABI TLV; ROM v3 con cabecera de 80 B, TOC de 64 B y subcabecera `PRG3`; arranque
-BIOS → BOOT → KERNEL → hasta 64 procesos, con el bus en `PIDENT 0` y hasta 63 políticas.
+BIOS → BOOT → KERNEL → procesos limitados por la RAM, con el bus en `PIDENT 0` y políticas en
+`PIDENT 1..0xFFFFFFFE`.
 
 **Detalle normativo.** Las secciones §1–§10.1 (modelo, ISA, MMU/MMIO, tiempo/scheduler,
 multinúcleo, ABI, ROM, arranque, límites y cierre de §8.8) y los criterios de validación §13 viven
@@ -1395,11 +1396,13 @@ mantiene su propia cola de eventos, la tabla de suscripciones, el orden `(runlev
 el traspaso de estado en userspace. El host no interpreta reglas del bus.
 
 **Proceso del bus.** El bus es un `PROGRAM` dedicado, primero en la TOC, con `PIDENT = 0`, sin
-acceso `HOST` y sin capacidades de política. Los `PROGRAM` de política reciben `PIDENT 1..63`; el
-máximo es 63 políticas. El bus posee su cola, tabla y pila; el kernel le entrega descriptores,
-transporta las peticiones de suscripción y activa a cada suscriptor con `ECALL`/`ERET`. Esta
-enmienda sustituye §9.3/§9.4 en el límite de programas y en la identidad del bus. Cualquier llamada
-`HOST` desde `PIDENT 0` se deniega.
+acceso `HOST` y sin capacidades de política. `PIDENT` es un contador de 32 bits: las políticas
+reciben `PIDENT 1..0xFFFFFFFE` y `0xFFFFFFFF` es inválido. No hay un tope fijo de 64 programas ni de
+63 políticas: el número real lo limitan la RAM física, las tablas de páginas, la tabla de
+suscripciones, el TOC v3 y el espacio de direcciones de 32 bits. El bus posee su cola, tabla y
+pila; el kernel le entrega descriptores, transporta las peticiones de suscripción y activa a cada
+suscriptor con `ECALL`/`ERET`. Esta enmienda sustituye §9.3/§9.4 en el límite de programas y en la
+identidad del bus. Cualquier llamada `HOST` desde `PIDENT 0` se deniega.
 
 **Evento.** Todo evento es tipado y tiene ciclo de vida. La cabecera mínima es `event_type`
 (`u16`), `cancelled` (`u32` atómico alineado, `0`/`1`, operado con `AMO*`), metadatos y payload.
@@ -1425,8 +1428,9 @@ números de servicio, el estado de retorno y el layout de petición/respuesta qu
 #### 6.2.1. Layout y ABI de V4-1 (cerrado 2026-11-24)
 
 **Marco de evento.** El evento vive en un marco de hasta 64 KiB, alineado a 16 bytes. Los campos
-numéricos son little-endian. Estos límites amplían §10 del contrato: `EVENT_FRAME_MAX = 64 KiB` y
-`SUBSCRIPTION_MAX = 256`; no se mantiene una copia alternativa.
+numéricos son little-endian. Estos límites amplían §10 del contrato: `EVENT_FRAME_MAX = 64 KiB`; la
+tabla de suscripciones no tiene un máximo fijo de 256 y crece mientras haya memoria. No se mantiene
+una copia alternativa.
 
 | Offset | Campo | Tipo | Regla |
 |---:|---|---|---|
@@ -1444,33 +1448,36 @@ Los offsets no vacíos son `>= 32`, múltiplos de 4, no se solapan y el marco co
 64 KiB. Un marco malformado se rechaza; no se trunca. El bus publica la cabecera y los suscriptores
 solo mutan `cancelled`, el payload y los metadatos.
 
-**Entrada de suscripción.** La tabla es un array de 16 bytes por entrada, con un máximo de 256.
+**Entrada de suscripción.** La tabla es un array de 16 bytes por entrada, con capacidad dinámica;
+no tiene un máximo contractual de 256.
 
 | Offset | Campo | Tipo | Regla |
 |---:|---|---|---|
-| `0x00` | `pident` | `u16` | `1..63`; `0` es el bus y no se suscribe. |
-| `0x02` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY` (`0xFFFF`). |
-| `0x04` | `runlevel` | `u8` | `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`. |
-| `0x05` | reserved | `u8[3]` | Cero. |
+| `0x00` | `pid` | `u32` | `1..0xFFFFFFFE`; `0` es el bus y no se suscribe; `0xFFFFFFFF` es inválido. |
+| `0x04` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY` (`0xFFFF`). |
+| `0x06` | `runlevel` | `u8` | `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`. |
+| `0x07` | `state` | `u8` | `0 = libre`, `1 = activa`. |
 | `0x08` | `reg_order` | `u32` | `1..0xFFFFFFFF`; monotónico, nunca se reutiliza ni hace wrap; agotarlo devuelve `FULL`. |
-| `0x0C` | `state` | `u32` | `0 = libre`, `1 = activa`. |
+| `0x0C` | reserved | `u32` | Cero. |
 
 La tabla vive en RAM del bus y ningún programa la escribe directamente. El bus mantiene una
 instantánea inmutable por evento, con las entradas activas que coinciden por tipo exacto o
-`EVENT_ANY`, ordenada por `(runlevel, reg_order)`. Un `PIDENT` no puede tener dos entradas que
-coincidan en el mismo evento; el registro falla con `CONFLICT`. La tabla llena falla con `FULL`.
+`EVENT_ANY`, ordenada por `(runlevel, reg_order)` y dimensionada por el número de coincidencias, no
+por un máximo fijo de 256. Un `PIDENT` no puede tener dos entradas que coincidan en el mismo evento;
+el registro falla con `CONFLICT`. Si la tabla no puede asignar una entrada, el registro falla con
+`FULL`; no se descarta ni se reutiliza una entrada en silencio.
 
 **ABI `ECALL`.** `R0` lleva el servicio, `R1`–`R6` los argumentos y `R0` el estado. Solo
 `BUS_REGISTER` devuelve además `R1 = reg_order` con `R0 = 0`.
 
 | `R0` | Servicio | `PIDENT` permitido | Argumentos | Retorno |
 |---:|---|---|---|---|
-| `0x000` | `USER_EXIT` | `1..63` | Ninguno. | Fuera de `BUS_ACTIVATE` termina el proceso; dentro vuelve al bus y queda suspendido. |
+| `0x000` | `USER_EXIT` | `1..0xFFFFFFFE` | Ninguno. | Fuera de `BUS_ACTIVATE` termina el proceso; dentro vuelve al bus y queda suspendido. |
 | `0x001` | `BUS_WAIT` | `0` | Ninguno. | `R0 = 0`; el bus queda aparcado hasta que el kernel lo reanuda y lee la página compartida. |
-| `0x010` | `BUS_REGISTER` | `1..63` | `R1 = event_type`, `R2 = runlevel`. | `R0 = status`, `R1 = reg_order` si `OK`. |
-| `0x011` | `BUS_UNREGISTER` | `1..63` | `R1 = reg_order`. | `R0 = status`. |
+| `0x010` | `BUS_REGISTER` | `1..0xFFFFFFFE` | `R1 = event_type`, `R2 = runlevel`. | `R0 = status`, `R1 = reg_order` si `OK`. |
+| `0x011` | `BUS_UNREGISTER` | `1..0xFFFFFFFE` | `R1 = reg_order`. | `R0 = status`. |
 | `0x012` | `BUS_REPLY` | `0` | `R1 = request_id`. | `R0 = status`; el bus continúa. |
-| `0x013` | `BUS_ACTIVATE` | `0` | `R1 = pident`, `R2 = frame_va`, `R3 = event_seq`. | `R0 = status` al volver el suscriptor. |
+| `0x013` | `BUS_ACTIVATE` | `0` | `R1 = pid`, `R2 = frame_va`, `R3 = event_seq`. | `R0 = status` al volver el suscriptor. |
 
 Estados: `0 OK`, `1 INVALID`, `2 DENIED`, `3 CONFLICT`, `4 FULL`, `5 NOT_FOUND`,
 `6 BUSY`, `7 RESTART_REQUIRED`, `8 FAULT`, `9 WATCHDOG`. Un servicio desconocido devuelve
@@ -1480,17 +1487,18 @@ llamante hasta que el bus responde con `BUS_REPLY`; un fallo o watchdog del bus 
 kernel lo ejecuta dentro de `BUS_ACTIVATE`: devuelve `BUSY`. Si el bus está ocupado con otro evento,
 la espera o el `BUSY` se fijan en V4-2; la cadena en curso nunca se bloquea.
 
-**Petición de registro.** El kernel y el bus comparten una ranura de 16 bytes por petición:
+**Petición de registro.** El kernel y el bus comparten una ranura de 20 bytes por petición:
 
 | Offset | Campo | Tipo | Regla |
 |---:|---|---|---|
 | `0x00` | `request_id` | `u32` | Asignado por el kernel; monotónico, sin wrap; agotarlo es error. |
-| `0x04` | `pident` | `u16` | Copiado del CSR por el kernel. |
-| `0x06` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY`. |
-| `0x08` | `runlevel` | `u8` | `0..3`. |
-| `0x09` | `op` | `u8` | `1 = register`, `2 = unregister`. |
-| `0x0A` | `status` | `u16` | Lo escribe el bus con los estados de arriba. |
-| `0x0C` | `reg_order` | `u32` | Entrada para `unregister`; salida para `register`. |
+| `0x04` | `pid` | `u32` | Copiado del CSR por el kernel. |
+| `0x08` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY`. |
+| `0x0A` | `runlevel` | `u8` | `0..3`. |
+| `0x0B` | `op` | `u8` | `1 = register`, `2 = unregister`. |
+| `0x0C` | `status` | `u16` | Lo escribe el bus con los estados de arriba. |
+| `0x0E` | reserved | `u16` | Cero. |
+| `0x10` | `reg_order` | `u32` | Entrada para `unregister`; salida para `register`. |
 
 La cola de peticiones, su número de ranuras y el reparto entre cores se fijan en V4-2. El
 `frame_va` de `BUS_ACTIVATE` es una dirección de usuario alineada a 16; el kernel mapea el marco
@@ -1521,18 +1529,19 @@ registra como máximo un `ROUTE_DECISION` en la unidad; una segunda decisión es
 suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxito falso.
 
 **Entrega V4.** V4-1 queda fijado en §6.2.1 (layout, tabla y `ECALL`); V4-2 define la cola de
-ingreso y el puente kernel → bus; V4-3a fija el despachador secuencial por evento, el mapa de
-marcos y el cargador de 1..63 políticas en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4
-cubre las pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción,
-`DECISION_CONFLICT` y aislamiento multicore.
+ingreso y el puente kernel → bus; V4-3a fija el despachador secuencial por evento y el mapa de
+marcos en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4 cubre las pruebas de orden,
+herencia, cancelación, `EVENT_ANY`, conflicto de suscripción, `DECISION_CONFLICT` y aislamiento
+multicore. La corrección V4-3a.1 elimina los topes provisionales de 16 bits/63/256 y generaliza el
+cargador a un número de políticas limitado por la RAM.
 
 #### 6.2.2. Puente kernel → bus de V4-2 (fijado 2026-11-24)
 
 **Alcance.** V4-2 fijó el puente kernel → bus con un bus y una política. V4-3a conserva el puente
-y generaliza el cargador a entre dos y 64 `PROGRAM` —bus primero y políticas después—: arranca el
-bus, deja que cada política se registre y transporta cada mensaje del host como entrada cruda. Un
-ROM con menos de dos o más de 64 `PROGRAM` falla con `BAD_COUNT`. El paralelismo entre eventos es
-V4-3b.
+y generaliza el cargador a un bus y un número de políticas limitado por la RAM —bus primero y
+políticas después—: arranca el bus, deja que cada política se registre y transporta cada mensaje del
+host como entrada cruda. Un ROM con menos de dos `PROGRAM` falla con `BAD_COUNT`. El paralelismo
+entre eventos es V4-3b.
 
 **`BUS_WAIT`.** El bus solo cede la CPU con `ECALL BUS_WAIT` (`0x001`, `PIDENT = 0`). El kernel
 aparca su contexto, cambia al llamante o al planificador y lo reanuda cuando hay una entrada cruda
@@ -1555,7 +1564,7 @@ por su alias supervisor; el bus la lee y escribe los índices de consumo.
 | `0x14` | `next_request_id` | `u32` | `1..0xFFFFFFFF`; sin wrap; agotarlo es error. |
 | `0x18` | reserved | `u32[10]` | Cero. |
 | `0x40` | `raw[16]` | 16 B × 16 | Anillo de entrada cruda. |
-| `0x140` | `request[16]` | 16 B × 16 | Anillo de peticiones de §6.2.1. |
+| `0x140` | `request[16]` | 20 B × 16 | Anillo de peticiones de §6.2.1. |
 
 **Entrada cruda.** El descriptor de 16 B tiene `source` (`1 = mailbox del host`), `mident`, `kind`
 (`1 = MSG_RECEIVED`; `0` reservado) y `reserved = 0`. El kernel lo escribe en `raw[raw_head]`,
@@ -1563,11 +1572,13 @@ avanza `raw_head` y activa `wake_kind |= 1`. El bus lo consume, construye el eve
 marco y avanza `raw_tail`. El kernel no decide `event_type` lógico ni suscriptores. Si el anillo
 está lleno, el kernel no descarta la entrada: marca `RAW_OVERFLOW` y falla cerrado.
 
-**Peticiones.** El kernel encola la petición de 16 B en `request[request_head]`, asigna
+**Peticiones.** El kernel encola la petición de 20 B en `request[request_head]`, asigna
 `request_id`, avanza `request_head` y activa `wake_kind |= 2`. El bus drena, valida, escribe
 `status`/`reg_order` en la misma ranura y llama a `BUS_REPLY` con el `request_id`. El kernel
 reanuda al llamante bloqueado; si no existe, `NOT_FOUND`. El bus continúa y vuelve a `BUS_WAIT`.
-Si el anillo está lleno, `BUS_REGISTER` devuelve `BUSY`; no hay pérdida silenciosa.
+Si el anillo está lleno, `BUS_REGISTER` devuelve `BUSY`; no hay pérdida silenciosa. El tamaño del
+anillo es un parámetro de implementación; un anillo lleno no descarta peticiones ni reduce el
+máximo de suscripciones.
 
 **Registro.** Solo se acepta `BUS_REGISTER`/`BUS_UNREGISTER` cuando el bus está aparcado en
 `BUS_WAIT`. Si el bus está despachando o el llamante está dentro de `BUS_ACTIVATE`, el kernel
@@ -1576,9 +1587,9 @@ el bus que lo espera. Cada política de ejemplo registra durante su arranque, an
 suscripción vive en la tabla del bus, no en la vida del proceso. V4-3b podrá procesar peticiones
 mientras otro core despacha.
 
-**`BUS_ACTIVATE`.** El kernel valida que `PIDENT` esté en `1..63` (V4-3a generaliza la única
-política de V4-2), la alineación de `frame_va` a 16 y que sea el marco fijo (`0x053D0000`); un
-`PIDENT` inexistente devuelve `NOT_FOUND`. Lee `mident` de la cabecera en el
+**`BUS_ACTIVATE`.** El kernel valida que `PIDENT` esté en `1..0xFFFFFFFE` (V4-3a generaliza la
+única política de V4-2), la alineación de `frame_va` a 16 y que sea el marco fijo
+(`0x053D0000`); un `PIDENT` inexistente devuelve `NOT_FOUND`. Lee `mident` de la cabecera en el
 offset `0x08`, reinicia la imagen y la pila del suscriptor y entra en su `entry` con `R0 = 1`,
 `R1 = mident`, `R2 = frame_va` y `R3 = event_seq`. En el arranque de la política, `R0 = 0`. El
 suscriptor lee o muta el marco y sale con `USER_EXIT`; el kernel restaura el contexto del bus y
@@ -1586,8 +1597,9 @@ devuelve el estado en `R0`. Hay `FENCE` antes del traspaso. Un `USER_EXIT` fuera
 `BUS_ACTIVATE` termina al proceso y el kernel vuelve al planificador.
 
 **Mapa vigente.** El mapa de marcos y de procesos es el de §6.2.3. V4-2 usaba un único par
-bus/política; V4-3a lo generaliza a una L1/L2 por proceso y a 1..63 políticas. El aislamiento lo
-impone `PTBR`; la página compartida sigue siendo exclusiva del bus.
+bus/política; V4-3a lo generaliza a una L1/L2 por proceso y a un número de políticas limitado por
+la RAM, no por un tope de 63. El aislamiento lo impone `PTBR`; la página compartida sigue siendo
+exclusiva del bus.
 
 **Arranque y ciclo.** BIOS y BOOT no cambian. El kernel valida los `PRG3`, asigna al bus
 `PIDENT 0`, copia cada segmento a frames separados, construye las tablas y arranca el bus. El bus
@@ -1599,15 +1611,16 @@ lógico en el kernel ni éxito si falta el bus o una política.
 
 #### 6.2.3. Despachador secuencial de V4-3a (fijado 2026-11-24)
 
-**Alcance.** V4-3a generaliza el cargador a un bus y de una a 63 políticas y ejecuta el despachador
-secuencial por evento. El bus construye una instantánea inmutable de hasta 256 suscriptores activos
-que coinciden por tipo exacto o `EVENT_ANY`, la ordena por `(runlevel, reg_order)` y activa a cada
-uno una sola vez. La tabla se congela al empezar el evento: una alta o baja no altera el evento en
-curso. El marco es el mismo para toda la cadena; las mutaciones, `cancelled`
-y el payload se heredan y hay `FENCE` antes de cada traspaso. `cancelled` es cooperativo: el bus no
-corta la cadena ni lo limpia. Un suscriptor que no decide no es un error; si ningún suscriptor
-emite `ROUTE_DECISION`, el host falla cerrado. La segunda decisión de la misma unidad devuelve
-`DECISION_CONFLICT` y no se aplica.
+**Alcance.** V4-3a generaliza el cargador de un único par bus/política a un bus y un número de
+políticas limitado por la RAM, y ejecuta el despachador secuencial por evento. El bus construye una
+instantánea inmutable de todas las suscripciones activas que coinciden por tipo exacto o
+`EVENT_ANY`, la ordena por `(runlevel, reg_order)` y activa a cada una una sola vez. La tabla se
+congela al empezar el evento:
+una alta o baja no altera el evento en curso. El marco es el mismo para toda la cadena; las
+mutaciones, `cancelled` y el payload se heredan y hay `FENCE` antes de cada traspaso. `cancelled` es
+cooperativo: el bus no corta la cadena ni lo limpia. Un suscriptor que no decide no es un error; si
+ningún suscriptor emite `ROUTE_DECISION`, el host falla cerrado. La segunda decisión de la misma
+unidad devuelve `DECISION_CONFLICT` y no se aplica.
 
 **Orden y arranque.** Cada política se ejecuta una vez durante el arranque para que registre sus
 suscripciones con `BUS_REGISTER`; el kernel las arranca en orden de `PIDENT` (`1..policy_count`) y
@@ -1617,9 +1630,9 @@ despierta al bus; el bus despacha y vuelve a `BUS_WAIT`. No hay despacho lógico
 orden es `(runlevel, reg_order)`, con `EARLY = 0`, `NORMAL = 1`, `LATE = 2` y `MONITOR = 3`;
 `reg_order` es monotónico y no se reutiliza.
 
-**Mapa de V4-3a.** El bus conserva `PIDENT 0`, sin `HOST`; las políticas usan `PIDENT 1..63`. Cada
-proceso tiene L1/L2 propias. El bus usa su L2 y mapea además la página compartida y el marco; cada
-política apunta el índice 20 de su L1 a la L2 compartida del marco.
+**Mapa de V4-3a.** El bus conserva `PIDENT 0`, sin `HOST`; las políticas usan
+`PIDENT 1..0xFFFFFFFE`. Cada proceso tiene L1/L2 propias. El bus usa su L2 y mapea además la página
+compartida y el marco; cada política apunta el índice 20 de su L1 a la L2 compartida del marco.
 
 | Rango virtual | Uso |
 |---|---|
@@ -1634,7 +1647,10 @@ Físico: `0x028C0000` página compartida, `0x028C1000..0x028D0FFF` marco de 64 K
 pila del bus, `0x028D2000` código del bus y `0x028E2000 + (p-1)*0x11000` pila de la política `p`;
 su código empieza en `+0x1000`. El alias del kernel cubre 8 MiB (`0x80400000..0x80BFFFFF` →
 `0x02800000..0x02FFFFFF`). El bus usa L1 `0x02080000` y L2 `0x02081000`; la política `p` usa L1
-`0x02080000 + p*0x2000` y L2 `+0x1000`; la L2 compartida del marco vive en `0x02100000`.
+`0x02080000 + p*0x2000` y L2 `+0x1000`; la L2 compartida del marco vive en `0x02100000`. Este mapa
+fijo es la implementación provisional de V4-3a: el stride físico y el pool L2 agotan el espacio
+antes de la RAM. La corrección V4-3a.1 debe asignar frames y tablas dinámicamente para que el
+número de políticas lo limite la memoria disponible, no el stride.
 
 **Concurrencia.** V4-3a despacha cada evento en el core 0; los demás cores no participan y quedan
 en `HALT`. V4-3b deberá permitir eventos distintos en paralelo o intercalados en cores distintos,
@@ -1666,9 +1682,9 @@ hasta completar V4-3b.
   Un mismo mensaje se serializa por evento; varios mensajes pueden usar cores distintos. La
   cancelación es cooperativa y no interrumpe la cadena. El bus no concede capacidades: cada
   `PIDENT` conserva las de su `PRG3` y el host las interseca con la concesión SHA-256 de la ROM.
-  El bus ocupa `PIDENT 0`; el límite baja de 64 a 63 políticas. Las suscripciones se registran por
-  `ECALL`; ningún programa escribe la tabla directamente y un alta o baja nunca altera el evento
-  en curso.
+  El bus ocupa `PIDENT 0`; las políticas usan `PIDENT 1..0xFFFFFFFE` y su número lo limita la RAM,
+  no un tope de 64. Las suscripciones se registran por `ECALL`; ningún programa escribe la tabla
+  directamente y un alta o baja nunca altera el evento en curso.
 - El contrato de política de ADR-031 se conserva: default deny, `DELIVER` explícito, una sola
   decisión, `CANCEL_EVENT` separado, TLV, read-your-writes, sin `REDIRECT`/`RATE_LIMIT`. El cambio
   de canal sigue siendo `textformatter.channel.set` por `SYNC_INVOKE`, no un import dedicado.

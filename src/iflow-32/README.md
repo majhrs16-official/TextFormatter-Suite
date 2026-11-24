@@ -11,18 +11,19 @@
 > `.flow` real decide por `message.content` y el hub obtiene un `RouteOutcome`); V4-2 completado
 > (bus de eventos en userspace, `PIDENT 0`, página compartida, anillos de entrada cruda y
 > peticiones, `BUS_WAIT`/`BUS_REGISTER`/`BUS_UNREGISTER`/`BUS_REPLY`/`BUS_ACTIVATE`, política
-> `PIDENT 1` registrada al arrancar y reactivada por evento); V4-3a completado (cargador de 2..64
-> `PROGRAM`, bus + 1..63 políticas, instantánea inmutable por evento ordenada por
-> `(runlevel, reg_order)`, herencia de marco/`cancelled`/payload y una única decisión por unidad);
+> `PIDENT 1` registrada al arrancar y reactivada por evento); V4-3a implementado con límites
+> provisionales (cargador de 2..64 `PROGRAM`, bus + 1..63 políticas, `PIDENT` de 16 bits y tabla de
+> 256 suscripciones, instantánea inmutable por evento ordenada por `(runlevel, reg_order)`,
+> herencia de marco/`cancelled`/payload y una única decisión por unidad);
 > kernel persistente completado (arranque único, mailbox `TYPE_MESSAGE` + IRQ 5, `MIDENT` por
 > unidad y retorno a `HALT` tras el `ECALL`); aislamiento por unidad completado (el kernel recopia
 > el segmento de cada política, hace zero-fill hasta `memSize` y limpia su página de pila antes de
 > cada activación); datos/bss reales completados (el ensamblador v3 emite `.data`/`.bss` en `PRG3`
 > y la política verifica que los datos vuelven de la ROM y el bss se zeroa en cada unidad); load
 > addresses arbitrarias completadas; identidad V4 reservada (`V3HostBridge` rechaza `PIDENT 0` y
-> registra solo las políticas `1..63`). Falta V4-3b (paralelismo e intercalado entre eventos
-> distintos) y V4-4 (pruebas de orden, herencia, cancelación y aislamiento multicore), además del
-> scheduler de procesos guest.
+> registra solo las políticas `1..63`). Faltan V4-3a.1 (PID de 32 bits y capacidad dinámica),
+> V4-3b (paralelismo e intercalado entre eventos distintos) y V4-4 (pruebas de orden, herencia,
+> cancelación y aislamiento multicore), además del scheduler de procesos guest.
 >
 > Este módulo implementa el contrato de ADR-037: ISA v3 de 32 bits, MMU paginada, bus MMIO,
 > dispositivos, PIC/timer y ABI `HOST` v3. No comparte núcleo, decoder, MMU, formato ROM ni ABI con
@@ -180,4 +181,6 @@ defecto ni ROM embebida.
   el guest revalida los rangos que consume. Un número de programas fuera de 2..64, el orden
   invertido, capacidades incorrectas, `loadAddress` no alineada o fuera del rango, `memSize` mayor
   o datos que compartan página con código fallan con un marcador `BADxxxxxx` explícito, sin
-  relocación ni fallback. V4-3b (paralelismo entre eventos) sigue pendiente.
+  relocación ni fallback. Estos topes de 16 bits/63/256 son provisionales: V4-3a.1 los sustituye
+  por PID de 32 bits y capacidad derivada de la RAM. V4-3b (paralelismo entre eventos) sigue
+  pendiente.
