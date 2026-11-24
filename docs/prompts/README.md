@@ -38,6 +38,7 @@ diseno/storage.md                        layout canónico de configuración en d
 diseno/iflow-cpu-design.md               documento histórico de diseño del CPU virtual de iFlow
 diseno/iflow-cpu-implement.md            especificación técnica de referencia v3 de iflow-vm (32 bits)
 diseno/iflow-32-contract.md              contrato de máquina, ISA y ABI HOST v3 de iflow-32 (ADR-037)
+diseno/iflow-32-dispatch-event.md        bus de eventos formales en userspace de iflow-32 (ADR-037 §6.2)
 diseno/pipeline-sync-v1.md               contrato del pipeline y sincronización (ADR-036)
 diseno/logger.md                         diseño del sistema de logging
 diseno/manager-v2.md                     reingeniería del Module Manager (APT/dpkg)

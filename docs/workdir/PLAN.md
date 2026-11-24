@@ -30,7 +30,8 @@ Estado verificado:
   bytes. Los fixtures se regeneraron y el compilador, desensamblador, editor y parser comparten el
   mismo layout. No hay lector big-endian ni migración en runtime.
 - **`iflow-32`:** línea activa de 32 bits. V0–V3 cerrados; V4 tiene loader, hub/Router, kernel
-  persistente, datos/bss, load addresses arbitrarias y aislamiento por unidad. Su suite y el gate
+  persistente, datos/bss, load addresses arbitrarias, aislamiento por unidad y contrato de bus de
+  eventos formales. El bus y el scheduler guest siguen sin implementación. Su suite y el gate
   están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
@@ -48,7 +49,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router y aislamiento por unidad cerrados | Varios programas y scheduler de procesos guest; aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4; el resto depende del scheduler | ADR-037, ADR-038 |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus de eventos cerrados | Implementar V4-1…V4-4; aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4; el resto depende del bus | ADR-037 §6.2, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -78,12 +79,28 @@ Completado:
   hasta `memSize` y limpia la página de pila antes de entrar en U. La NVRAM persiste; la RAM del
   programa se reinicia por unidad. Falla cerrado ante ROM inválida, fault, watchdog o ausencia de
   decisión.
+- Bus de eventos: contrato adoptado en ADR-037 §6.2. El kernel conserva la captura IRQ, la cola de
+  ingreso y `MIDENT`; el bus formal, las suscripciones, el orden `(runlevel, reg_order)` y el
+  traspaso de estado viven en userspace. El bus es un `PROGRAM` dedicado con `PIDENT=0` y sin
+  acceso `HOST`; las políticas usan `PIDENT=1..63`. Cada `PIDENT` conserva las capacidades de su
+  `PRG3`. Sin implementación todavía.
 
 Pendiente:
 
-- **Varios programas y scheduler de procesos guest.** Falta decidir en ADR-037 cómo se elige el
-  programa por mensaje y cómo se reparten capacidades por `PIDENT`. Sin esa decisión no se implementa
-  el scheduler.
+- **V4-1 — Evento y bus.** Definir la cabecera del evento (`event_type`, `cancelled` atómico,
+  metadatos y payload), la cola de ingreso, la tabla de suscripciones ordenada por
+  `(runlevel, reg_order)` y el `ECALL` de activación. El bus es el primer `PROGRAM`, con
+  `PIDENT=0` y sin acceso `HOST`; las políticas usan `PIDENT=1..63`. Runlevels canónicos:
+  `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`.
+- **V4-2 — Puente kernel IRQ → bus.** Normalizar la entrada cruda del mailbox/IRQ en el kernel y
+  publicarla en la cola de userspace sin exponer la IRQ ni permitir carreras por el registro de
+  interrupción.
+- **V4-3 — Despachador.** Serializar un mismo evento, heredar mutaciones con `FENCE`, propagar
+  `cancelled` sin cortar la cadena y permitir eventos distintos en paralelo o intercalados en cores
+  distintos.
+- **V4-4 — Pruebas de contrato.** Orden por `(runlevel, reg_order)`, herencia de mutaciones,
+  propagación de `cancelled`, `EVENT_ANY`, rechazo de suscripción solapada, un solo
+  `ROUTE_DECISION`, `DECISION_CONFLICT` y aislamiento multicore.
 - **Aceptación de V4:** un mensaje real atraviesa el pipeline con una política `.flow` v3; `iflow-16`
   sigue soportada y seleccionable; no hay despacho dual ni fallback entre líneas.
 

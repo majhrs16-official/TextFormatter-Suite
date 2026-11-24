@@ -15,8 +15,8 @@
 > reales completados (el ensamblador v3 emite `.data`/`.bss` en `PRG3` y la política verifica
 > que los datos vuelven de la ROM y el bss se zeroa en cada unidad); load addresses arbitrarias
 > completadas (un solo `PROGRAM` en cualquier dirección 4 KiB alineada, pool dinámico de tablas
-> L2 y fixture que cruza la frontera de 4 MiB). Falta el resto de V4: varios programas y el
-> scheduler de procesos guest.
+> L2 y fixture que cruza la frontera de 4 MiB). Falta el resto de V4: bus de eventos formales en
+> userspace (ADR-037 §6.2), varios programas y el scheduler de procesos guest.
 >
 > Este módulo implementa el contrato de ADR-037: ISA v3 de 32 bits, MMU paginada, bus MMIO,
 > dispositivos, PIC/timer y ABI `HOST` v3. No comparte núcleo, decoder, MMU, formato ROM ni ABI con

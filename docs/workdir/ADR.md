@@ -1,6 +1,6 @@
 # ADR — TextFormatter Suite v1.0 (pre-release)
 
-Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-23
+Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-24
 
 > **Documento vivo:** se actualiza en el mismo cambio que introduce una decisión de arquitectura.
 > Solo conserva decisiones vigentes; el historial cerrado, las fases y el estado operativo viven en
@@ -1348,7 +1348,10 @@ contradicción, prevalece este ADR.
 
 **Estado:** Aceptada y congelada (2026-11-14). **Enmendada el 2026-11-16:** `iflow-32`
 es multinúcleo intra-VM; se añaden §1.9, §6.1 y §7.12, y se corrigen §4 (extensión atómica),
-§5.8/§5.9 (IPI y dispositivos), §6.4, §10 y §12.
+§5.8/§5.9 (IPI y dispositivos), §6.4, §10 y §12. **Enmendada el 2026-11-24:** se añade §6.2
+(bus de eventos formales en userspace) y se deroga §6.7/§9.4 en la propiedad lógica de la cola:
+el kernel conserva la captura IRQ, la cola de ingreso y `MIDENT`; el despacho lógico vive en
+userspace.
 **Alcance (ADR-038, 2026-11-15):** este contrato rige el motor `iflow-32`; no prohíbe la línea
 separada `iflow-16`, que se rige por ADR-038 y conserva **un único vCPU por diseño**.
 
@@ -1370,13 +1373,67 @@ conserva v2, lectores dobles ni migración en runtime. Little-endian único; die
 `S`/`U`; MMU de dos niveles de 4 KiB; MMIO antes de la MMU; timer, IRQ y reloj virtual;
 `CORE_COUNT` configurable de 1 a 64; scheduler en el kernel guest; sin fuel, con quantum y
 watchdog de host; ABI TLV; ROM v3 con cabecera de 80 B, TOC de 64 B y subcabecera `PRG3`; arranque
-BIOS → BOOT → KERNEL → hasta 64 programas.
+BIOS → BOOT → KERNEL → hasta 64 procesos, con el bus en `PIDENT 0` y hasta 63 políticas.
 
 **Detalle normativo.** Las secciones §1–§10.1 (modelo, ISA, MMU/MMIO, tiempo/scheduler,
 multinúcleo, ABI, ROM, arranque, límites y cierre de §8.8) y los criterios de validación §13 viven
 en `docs/prompts/diseno/iflow-32-contract.md`. Ese documento es el detalle vinculante de este ADR;
 las referencias `ADR-037 §N` se resuelven en su sección §N. Si hay contradicción, prevalece este
-ADR.
+ADR. La enmienda §6.2 se detalla en `docs/prompts/diseno/iflow-32-dispatch-event.md`; sus
+apartados 1–5 son vinculantes para el bus y derogan §6.7/§9.4 del contrato en lo relativo al
+despacho lógico.
+
+### 6.2. Bus de eventos formales en userspace (enmienda 2026-11-24)
+
+**Frontera.** El kernel captura la IRQ o entrada cruda del host, la normaliza y publica un
+descriptor en una cola de ingreso cruda. El kernel no enruta eventos lógicos, no expone la
+mecánica de IRQ y no permite que varios procesos compitan por el registro de interrupción.
+Conserva la cola de mensajes del host y la asignación de `MIDENT` de §6.7/§9.4. El bus formal
+mantiene su propia cola de eventos, la tabla de suscripciones, el orden `(runlevel, reg_order)` y
+el traspaso de estado en userspace. El host no interpreta reglas del bus.
+
+**Proceso del bus.** El bus es un `PROGRAM` dedicado, primero en la TOC, con `PIDENT = 0`, sin
+acceso `HOST` y sin capacidades de política. Los `PROGRAM` de política reciben `PIDENT 1..63`; el
+máximo es 63 políticas. El bus posee su cola, tabla y pila; el kernel le entrega descriptores y
+activa a cada suscriptor con `ECALL`/`ERET`. Esta enmienda sustituye §9.3/§9.4 en el límite de
+programas y en la identidad del bus. Cualquier llamada `HOST` desde `PIDENT 0` se deniega.
+
+**Evento.** Todo evento es tipado y tiene ciclo de vida. La cabecera mínima es `event_type`
+(`u16`), `cancelled` (`u32` atómico alineado, `0`/`1`, operado con `AMO*`), metadatos y payload.
+`EVENT_ANY = 0xFFFF`. El layout exacto, la cola y el ABI del bus se fijan en V4-1. El evento
+conserva un único `MIDENT` y una única unidad de journal: todos los suscriptores de la cadena
+operan sobre esa unidad y nunca abren otra.
+
+**Suscripción.** Cada proceso registra su `PIDENT`, `event_type`, `runlevel` y `reg_order`
+(`u32` monotónico sin wrap). Se invoca solo al tipo exacto o a `EVENT_ANY`; el filtrado fino es
+del suscriptor. Los runlevels canónicos son `EARLY = 0`, `NORMAL = 1`, `LATE = 2` y
+`MONITOR = 3`; `LOWEST` y `HIGH` no son alias válidos. El orden es `(runlevel, reg_order)`. La
+tabla se congela por evento: altas y bajas aplican al siguiente. Una suscripción exacta y una
+`EVENT_ANY` del mismo `PIDENT` que puedan coincidir en el mismo evento son un conflicto de
+registro y se rechazan; no hay doble invocación. Agotar `reg_order` falla explícitamente.
+
+**Capacidades.** Cada proceso conserva su `PIDENT` y el conjunto declarado en su `PRG3`. El host
+resuelve la concesión por la identidad SHA-256 de la imagen ROM verificada y la intersección con
+las capacidades del `PRG3`; autoriza cada llamada `HOST` con el `PIDENT` del suscriptor. Compartir
+`MIDENT` no comparte capacidades: un suscriptor sin la capacidad requerida falla cerrado y no muta
+el evento.
+
+**Concurrencia y cancelación.** Un mismo evento nunca se despacha en paralelo: los suscriptores
+se ejecutan en serie, heredan el estado mutado y hay `FENCE` antes del traspaso. Eventos distintos
+pueden ejecutarse en paralelo o intercalarse en cores distintos, con contexto aislado.
+`cancelled` empieza en `0`, es atómico y no interrumpe la cadena; el bus no oculta el evento ni lo
+limpia. Cada suscriptor debe leerlo al inicio y decidir si aborta. `MONITOR` no muta ni cancela.
+Un suscriptor que ignore `cancelled` incumple el contrato; el bus no lo corrige.
+
+**Routing.** El bus no decide negocio ni routing. El suscriptor de política llama a `HOST` y
+registra como máximo un `ROUTE_DECISION` en la unidad; una segunda decisión es
+`DECISION_CONFLICT` y no se entrega. `cancelled` es independiente de `CANCEL_EVENT`. Sin
+suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxito falso.
+
+**Entrega V4.** V4-1 define el layout, la tabla y el contrato de `ECALL` del bus; V4-2, el puente
+kernel → bus; V4-3, el despachador secuencial por evento y paralelo entre eventos; V4-4, las
+pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción,
+`DECISION_CONFLICT` y aislamiento multicore.
 
 ### 11. Consecuencias
 
@@ -1398,6 +1455,12 @@ ADR.
   una colección de VMs. Exige estado por core, atómicas, IPI, TLB shootdown, MMIO/PIC seguro,
   scheduler de guest, watchdog por core y journal concurrente; V3-2 entrega esas piezas y habilita
   `CORE_COUNT > 1`. `iflow-16` conserva un único vCPU por diseño y no hereda esta decisión.
+- La enmienda del bus reduce el kernel a captura, normalización y cola de ingreso. El orden de
+  suscripción deja de depender de la IRQ y pasa a ser determinista por `(runlevel, reg_order)`.
+  Un mismo mensaje se serializa por evento; varios mensajes pueden usar cores distintos. La
+  cancelación es cooperativa y no interrumpe la cadena. El bus no concede capacidades: cada
+  `PIDENT` conserva las de su `PRG3` y el host las interseca con la concesión SHA-256 de la ROM.
+  El bus ocupa `PIDENT 0`; el límite baja de 64 a 63 políticas.
 - El contrato de política de ADR-031 se conserva: default deny, `DELIVER` explícito, una sola
   decisión, `CANCEL_EVENT` separado, TLV, read-your-writes, sin `REDIRECT`/`RATE_LIMIT`. El cambio
   de canal sigue siendo `textformatter.channel.set` por `SYNC_INVOKE`, no un import dedicado.
@@ -1416,6 +1479,8 @@ ADR.
 - No conserva compatibilidad v2, no migra `.flow` v2 en runtime y no mantiene dos lectores.
 - No incluye compresión de frames, ASID, páginas grandes, hot-reload de ROM ni verificación
   criptográfica de firmas dentro de la VM.
+- No fija el layout binario del evento, la cola, la identidad del proceso bus ni el ABI de
+  suscripción; eso es V4-1. No promete paralelismo entre eventos hasta que V4-3 lo implemente.
 - El multinúcleo intra-VM de `iflow-32` **sí** es contrato desde la enmienda de 2026-11-16; su
   implementación es V3-2 y no se promete en V1/V2. `iflow-16` no implementa multinúcleo.
 - No define benchmarks de «networking empresarial»; se medirán con V6 y no se asumen.
