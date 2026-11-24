@@ -1381,7 +1381,8 @@ en `docs/prompts/diseno/iflow-32-contract.md`. Ese documento es el detalle vincu
 las referencias `ADR-037 §N` se resuelven en su sección §N. Si hay contradicción, prevalece este
 ADR. La enmienda §6.2 se detalla en `docs/prompts/diseno/iflow-32-dispatch-event.md`; sus
 apartados 1–5 son vinculantes para el bus y derogan §6.7/§9.4 del contrato en lo relativo al
-despacho lógico.
+despacho lógico. §6.2.1 fija el layout y el ABI de V4-1 y prevalece sobre el documento delegado si
+hay conflicto.
 
 ### 6.2. Bus de eventos formales en userspace (enmienda 2026-11-24)
 
@@ -1401,9 +1402,9 @@ enmienda sustituye §9.3/§9.4 en el límite de programas y en la identidad del 
 
 **Evento.** Todo evento es tipado y tiene ciclo de vida. La cabecera mínima es `event_type`
 (`u16`), `cancelled` (`u32` atómico alineado, `0`/`1`, operado con `AMO*`), metadatos y payload.
-`EVENT_ANY = 0xFFFF`. El layout exacto, la cola y el ABI del bus se fijan en V4-1. El evento
-conserva un único `MIDENT` y una única unidad de journal: todos los suscriptores de la cadena
-operan sobre esa unidad y nunca abren otra.
+`EVENT_ANY = 0xFFFF`. El layout exacto y el ABI quedan fijados en §6.2.1; la cola de ingreso se
+fija en V4-2. El evento conserva un único `MIDENT` y una única unidad de journal: todos los
+suscriptores de la cadena operan sobre esa unidad y nunca abren otra.
 
 **Suscripción.** Cada proceso registra su `PIDENT`, `event_type`, `runlevel` y `reg_order`
 (`u32` monotónico sin wrap). El alta y la baja usan exclusivamente `ECALL BUS_REGISTER` y
@@ -1416,8 +1417,88 @@ siguiente, nunca al que ya empezó. Una suscripción exacta y una `EVENT_ANY` de
 puedan coincidir en el mismo evento son un conflicto de registro y se rechazan; no hay doble
 invocación. Agotar `reg_order` falla explícitamente. `BUS_REGISTER` devuelve `reg_order` en `R1`
 con `R0 = 0`; un rechazo devuelve solo el estado en `R0`. `BUS_ACTIVATE` es la única vía por la que
-el bus cede la CPU a un suscriptor y el kernel vuelve al bus tras el `ECALL` de salida. Los números
-de servicio, el estado de retorno y el layout de petición/respuesta se fijan en V4-1.
+el bus cede la CPU a un suscriptor y el kernel vuelve al bus tras el `ECALL` de salida. Los
+números de servicio, el estado de retorno y el layout de petición/respuesta quedan fijados en
+§6.2.1.
+
+#### 6.2.1. Layout y ABI de V4-1 (cerrado 2026-11-24)
+
+**Marco de evento.** El evento vive en un marco de hasta 64 KiB, alineado a 16 bytes. Los campos
+numéricos son little-endian. Estos límites amplían §10 del contrato: `EVENT_FRAME_MAX = 64 KiB` y
+`SUBSCRIPTION_MAX = 256`; no se mantiene una copia alternativa.
+
+| Offset | Campo | Tipo | Regla |
+|---:|---|---|---|
+| `0x00` | `event_type` | `u16` | `1 = MSG_RECEIVED`; `0` está reservado; `0xFFFF` es `EVENT_ANY` y no es un tipo de evento válido. |
+| `0x02` | `header_size` | `u16` | Exactamente 32. |
+| `0x04` | `cancelled` | `u32` | Atómico alineado; solo `0` o `1`; único campo mutable de la cabecera. |
+| `0x08` | `mident` | `u32` | Unidad de mensaje compartida por toda la cadena. |
+| `0x0C` | `event_seq` | `u32` | Secuencia global monotónica; sin wrap; agotarla es error explícito. |
+| `0x10` | `metadata_offset` | `u32` | Relativo al marco; `0` si `metadata_len = 0`. |
+| `0x14` | `metadata_len` | `u32` | Longitud en bytes. |
+| `0x18` | `payload_offset` | `u32` | Relativo al marco; `0` si `payload_len = 0`. |
+| `0x1C` | `payload_len` | `u32` | Longitud en bytes. |
+
+Los offsets no vacíos son `>= 32`, múltiplos de 4, no se solapan y el marco completo no supera
+64 KiB. Un marco malformado se rechaza; no se trunca. El bus publica la cabecera y los suscriptores
+solo mutan `cancelled`, el payload y los metadatos.
+
+**Entrada de suscripción.** La tabla es un array de 16 bytes por entrada, con un máximo de 256.
+
+| Offset | Campo | Tipo | Regla |
+|---:|---|---|---|
+| `0x00` | `pident` | `u16` | `1..63`; `0` es el bus y no se suscribe. |
+| `0x02` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY` (`0xFFFF`). |
+| `0x04` | `runlevel` | `u8` | `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`. |
+| `0x05` | reserved | `u8[3]` | Cero. |
+| `0x08` | `reg_order` | `u32` | `1..0xFFFFFFFF`; monotónico, nunca se reutiliza ni hace wrap; agotarlo devuelve `FULL`. |
+| `0x0C` | `state` | `u32` | `0 = libre`, `1 = activa`. |
+
+La tabla vive en RAM del bus y ningún programa la escribe directamente. El bus mantiene una
+instantánea inmutable por evento, con las entradas activas que coinciden por tipo exacto o
+`EVENT_ANY`, ordenada por `(runlevel, reg_order)`. Un `PIDENT` no puede tener dos entradas que
+coincidan en el mismo evento; el registro falla con `CONFLICT`. La tabla llena falla con `FULL`.
+
+**ABI `ECALL`.** `R0` lleva el servicio, `R1`–`R6` los argumentos y `R0` el estado. Solo
+`BUS_REGISTER` devuelve además `R1 = reg_order` con `R0 = 0`.
+
+| `R0` | Servicio | `PIDENT` permitido | Argumentos | Retorno |
+|---:|---|---|---|---|
+| `0x000` | `USER_EXIT` | `1..63` | Ninguno. | Fuera de `BUS_ACTIVATE` termina el proceso; dentro vuelve al bus y queda suspendido. |
+| `0x010` | `BUS_REGISTER` | `1..63` | `R1 = event_type`, `R2 = runlevel`. | `R0 = status`, `R1 = reg_order` si `OK`. |
+| `0x011` | `BUS_UNREGISTER` | `1..63` | `R1 = reg_order`. | `R0 = status`. |
+| `0x012` | `BUS_REPLY` | `0` | `R1 = request_id`. | `R0 = status`; el bus continúa. |
+| `0x013` | `BUS_ACTIVATE` | `0` | `R1 = pident`, `R2 = frame_va`, `R3 = event_seq`. | `R0 = status` al volver el suscriptor. |
+
+Estados: `0 OK`, `1 INVALID`, `2 DENIED`, `3 CONFLICT`, `4 FULL`, `5 NOT_FOUND`,
+`6 BUSY`, `7 RESTART_REQUIRED`, `8 FAULT`, `9 WATCHDOG`. Un servicio desconocido devuelve
+`INVALID`; un rol incorrecto devuelve `DENIED`. `BUS_REGISTER` y `BUS_UNREGISTER` bloquean al
+llamante hasta que el bus responde con `BUS_REPLY`; un fallo o watchdog del bus devuelve
+`RESTART_REQUIRED`, nunca éxito fingido. Un `PIDENT` no puede registrar ni dar de baja mientras el
+kernel lo ejecuta dentro de `BUS_ACTIVATE`: devuelve `BUSY`. Si el bus está ocupado con otro evento,
+la espera o el `BUSY` se fijan en V4-2; la cadena en curso nunca se bloquea.
+
+**Petición de registro.** El kernel y el bus comparten una ranura de 16 bytes por petición:
+
+| Offset | Campo | Tipo | Regla |
+|---:|---|---|---|
+| `0x00` | `request_id` | `u32` | Asignado por el kernel; monotónico, sin wrap; agotarlo es error. |
+| `0x04` | `pident` | `u16` | Copiado del CSR por el kernel. |
+| `0x06` | `event_type` | `u16` | Tipo exacto o `EVENT_ANY`. |
+| `0x08` | `runlevel` | `u8` | `0..3`. |
+| `0x09` | `op` | `u8` | `1 = register`, `2 = unregister`. |
+| `0x0A` | `status` | `u16` | Lo escribe el bus con los estados de arriba. |
+| `0x0C` | `reg_order` | `u32` | Entrada para `unregister`; salida para `register`. |
+
+La cola de peticiones, su número de ranuras y el reparto entre cores se fijan en V4-2. El
+`frame_va` de `BUS_ACTIVATE` es una dirección de usuario alineada a 16; el kernel mapea el marco
+allí con `U = 1`, `R/W`, cambia `PTBR`, ejecuta al suscriptor y vuelve al bus cuando recibe
+`USER_EXIT`. El kernel no revalida la suscripción: solo comprueba que el `PIDENT` existe y no es
+`0`; la tabla y la decisión de a quién activar son del bus. Un `frame_va` inválido, un `PIDENT`
+inexistente, un fault o un watchdog devuelven `INVALID`, `NOT_FOUND`, `FAULT` o `WATCHDOG`,
+respectivamente. La salida normal de un programa fuera de un callback usa el mismo `USER_EXIT`;
+V4-3 alinea el kernel y los fixtures con ese número. El mapa concreto de marcos y la selección de
+core se fijan en V4-3.
 
 **Capacidades.** Cada proceso conserva su `PIDENT` y el conjunto declarado en su `PRG3`. El host
 resuelve la concesión por la identidad SHA-256 de la imagen ROM verificada y la intersección con
@@ -1437,10 +1518,10 @@ registra como máximo un `ROUTE_DECISION` en la unidad; una segunda decisión es
 `DECISION_CONFLICT` y no se entrega. `cancelled` es independiente de `CANCEL_EVENT`. Sin
 suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxito falso.
 
-**Entrega V4.** V4-1 define el layout, la tabla y el contrato de `ECALL` del bus; V4-2, el puente
-kernel → bus; V4-3, el despachador secuencial por evento y paralelo entre eventos; V4-4, las
-pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción,
-`DECISION_CONFLICT` y aislamiento multicore.
+**Entrega V4.** V4-1 queda fijado en §6.2.1 (layout, tabla y `ECALL`); V4-2 define la cola de
+ingreso y el puente kernel → bus; V4-3, el despachador secuencial por evento, el mapa de marcos y
+el paralelismo entre eventos; V4-4, las pruebas de orden, herencia, cancelación, `EVENT_ANY`,
+conflicto de suscripción, `DECISION_CONFLICT` y aislamiento multicore.
 
 ### 11. Consecuencias
 
@@ -1488,9 +1569,10 @@ pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción
 - No conserva compatibilidad v2, no migra `.flow` v2 en runtime y no mantiene dos lectores.
 - No incluye compresión de frames, ASID, páginas grandes, hot-reload de ROM ni verificación
   criptográfica de firmas dentro de la VM.
-- No fija el layout binario del evento, la cola ni el ABI de suscripción; eso es V4-1. La identidad
-  del proceso bus sí queda fijada en §6.2: `PIDENT 0`, primer `PROGRAM`, sin `HOST`. No promete
-  paralelismo entre eventos hasta que V4-3 lo implemente.
+- El layout del evento, la tabla y el ABI de suscripción quedan fijados en §6.2.1. No fija la cola
+  de ingreso ni el mapa de marcos hasta V4-2/V4-3. No promete paralelismo entre eventos hasta que
+  V4-3 lo implemente. La identidad del proceso bus queda fijada en §6.2: `PIDENT 0`, primer
+  `PROGRAM`, sin `HOST`.
 - El multinúcleo intra-VM de `iflow-32` **sí** es contrato desde la enmienda de 2026-11-16; su
   implementación es V3-2 y no se promete en V1/V2. `iflow-16` no implementa multinúcleo.
 - No define benchmarks de «networking empresarial»; se medirán con V6 y no se asumen.

@@ -49,7 +49,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus de eventos cerrados | Implementar V4-1…V4-4; aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4; el resto depende del bus | ADR-037 §6.2, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado | Implementar V4-2…V4-4; aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno de V4; el resto depende del bus | ADR-037 §6.2/§6.2.1, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -84,15 +84,13 @@ Completado:
   traspaso de estado viven en userspace. El bus es un `PROGRAM` dedicado con `PIDENT=0` y sin
   acceso `HOST`; las políticas usan `PIDENT=1..63`. Cada `PIDENT` conserva las capacidades de su
   `PRG3`. Sin implementación todavía.
+- V4-1 fijado en ADR-037 §6.2.1: marco de evento de 32 B + payload/metadatos, entradas de
+  suscripción de 16 B (máximo 256), registro en caliente por `ECALL BUS_REGISTER`/
+  `BUS_UNREGISTER` y despacho por `BUS_ACTIVATE`, con estados y layout de petición. La tabla se
+  congela por evento. Sin código todavía.
 
 Pendiente:
 
-- **V4-1 — Evento y bus.** Definir la cabecera del evento (`event_type`, `cancelled` atómico,
-  metadatos y payload), la tabla de suscripciones ordenada por `(runlevel, reg_order)` y el ABI de
-  `ECALL BUS_REGISTER`, `ECALL BUS_UNREGISTER` y `ECALL BUS_ACTIVATE`. El registro es en caliente:
-  el kernel transporta la petición y el bus valida y asigna `reg_order`; la tabla se congela por
-  evento. El bus es el primer `PROGRAM`, con `PIDENT=0` y sin acceso `HOST`; las políticas usan
-  `PIDENT=1..63`. Runlevels canónicos: `EARLY=0`, `NORMAL=1`, `LATE=2`, `MONITOR=3`.
 - **V4-2 — Puente kernel IRQ → bus.** Definir la cola de ingreso, normalizar la entrada cruda del
   mailbox/IRQ en el kernel y publicarla en la cola de userspace sin exponer la IRQ ni permitir
   carreras por el registro de interrupción.
