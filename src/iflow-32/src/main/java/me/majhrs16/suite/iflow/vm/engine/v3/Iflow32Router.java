@@ -39,27 +39,30 @@ import me.majhrs16.suite.iflow.vm.memory.v3.HostMailbox;
 import me.majhrs16.suite.iflow.vm.memory.v3.MachineMemory;
 import me.majhrs16.suite.iflow.vm.rom.RomImage;
 import me.majhrs16.suite.iflow.vm.rom.RomParser;
+import me.majhrs16.suite.iflow.vm.rom.RomProgram;
 
 /**
  * Router of the {@code iflow-32} engine.
  *
  * <p>Loads one validated v3 ROM ({@code policy.flow}) and evaluates each
- * {@code (message × recipient)} pair on a real v3 machine. The host maps the
- * ROM, hands a {@code MIDENT} to the guest and lets the guest policy call
- * {@code HOST}. The guest returns one {@code ROUTE_DECISION}; the host applies
- * the committed journal and maps the ABI target to a {@link PolicyTarget}.</p>
+ * {@code (message × recipient)} pair on a real v3 machine. The ROM contains
+ * exactly two {@code PROGRAM} segments in TOC order: the userspace event bus
+ * ({@code PIDENT 0}, no {@code HOST} capabilities) and one routing policy
+ * ({@link #POLICY_PIDENT}). The host maps the ROM, hands a {@code MIDENT} to
+ * the guest and lets the policy call {@code HOST}. The guest returns one
+ * {@code ROUTE_DECISION}; the host applies the committed journal and maps the
+ * ABI target to a {@link PolicyTarget}.</p>
  *
- * <p>Lifecycle of this slice: the guest kernel loads exactly one
- * {@code PROGRAM} during boot and then idles in {@code HALT}. The policy runs
- * as {@link #POLICY_PIDENT}; {@code PIDENT 0} is reserved for the event bus and
- * has no {@code HOST} access. Every message is
- * published through the host mailbox ({@code TYPE_MESSAGE} + IRQ 5); the kernel
- * reads the handle, assigns it as {@code MIDENT}, enters user mode and returns
- * to idle after the program's {@code ECALL}. The router keeps one
- * {@link MachineRuntime} and boots it once per reload, so the kernel is reused
- * across messages. Program RAM, including its data and bss, persists between
- * units; several programs, per-unit program isolation and arbitrary load
- * addresses are still pending V4 work.</p>
+ * <p>Lifecycle of this slice: the guest kernel loads both programs and, on the
+ * first {@code BUS_WAIT}, activates the policy to register its subscription;
+ * after that it idles in {@code HALT}. Every message is published through the
+ * host mailbox ({@code TYPE_MESSAGE} + IRQ 5); the kernel captures the raw
+ * entry, wakes the bus, and the bus activates the subscribed policy. The policy
+ * reads the message, emits its decision and returns to the bus with
+ * {@code USER_EXIT}; the bus answers the kernel and parks again. The router
+ * keeps one {@link MachineRuntime} and boots it once per reload, so the kernel
+ * and the bus are reused across messages. Per-unit program isolation of several
+ * policies is still pending V4-3 work.</p>
  *
  * <p>Failures never degrade to a default success. A faulted guest, an exhausted
  * watchdog, a malformed ROM or a policy without a decision produce
@@ -84,7 +87,8 @@ public final class Iflow32Router implements Router, AutoCloseable {
 
     /**
      * Policy identity reserved by ADR-037 §6.2. {@code PIDENT 0} belongs to the
-     * event bus and has no {@code HOST} access; the bus itself is pending V4.
+     * event bus and has no {@code HOST} access; only the policy is registered in
+     * the host bridge.
      */
     public static final int POLICY_PIDENT = 1;
 
@@ -333,16 +337,28 @@ public final class Iflow32Router implements Router, AutoCloseable {
         }
         try {
             RomImage image = RomParser.parse(Files.readAllBytes(file));
-            if (image.programs().size() != 1) {
-                unavailable("policy.flow must contain exactly one PROGRAM; found "
-                        + image.programs().size());
+            if (image.programs().size() != 2) {
+                unavailable("policy.flow must contain exactly two PROGRAM segments "
+                        + "(bus, policy); found " + image.programs().size());
+                return;
+            }
+            RomProgram bus = image.programs().get(0);
+            RomProgram policy = image.programs().get(1);
+            if (!bus.capabilities().isEmpty()) {
+                unavailable("the first PROGRAM is the event bus and must declare "
+                        + "no capabilities; found " + bus.capabilities());
+                return;
+            }
+            if (policy.capabilities().isEmpty()) {
+                unavailable("the second PROGRAM is the policy and must declare "
+                        + "at least one capability");
                 return;
             }
             this.rom = image;
-            this.capabilities = Set.copyOf(image.programs().get(0).capabilities());
+            this.capabilities = Set.copyOf(policy.capabilities());
             this.programSha256 = sha256(image.bytes());
             this.lastError = "";
-            logger.info("iFlow-32 policy loaded: {} (sha256 {})",
+            logger.info("iFlow-32 bus+policy loaded: {} (sha256 {})",
                     file, this.programSha256);
         } catch (IOException | RuntimeException failure) {
             unavailable("invalid " + POLICY_FILE + " in " + configDir + ": "

@@ -1465,6 +1465,7 @@ coincidan en el mismo evento; el registro falla con `CONFLICT`. La tabla llena f
 | `R0` | Servicio | `PIDENT` permitido | Argumentos | Retorno |
 |---:|---|---|---|---|
 | `0x000` | `USER_EXIT` | `1..63` | Ninguno. | Fuera de `BUS_ACTIVATE` termina el proceso; dentro vuelve al bus y queda suspendido. |
+| `0x001` | `BUS_WAIT` | `0` | Ninguno. | `R0 = 0`; el bus queda aparcado hasta que el kernel lo reanuda y lee la página compartida. |
 | `0x010` | `BUS_REGISTER` | `1..63` | `R1 = event_type`, `R2 = runlevel`. | `R0 = status`, `R1 = reg_order` si `OK`. |
 | `0x011` | `BUS_UNREGISTER` | `1..63` | `R1 = reg_order`. | `R0 = status`. |
 | `0x012` | `BUS_REPLY` | `0` | `R1 = request_id`. | `R0 = status`; el bus continúa. |
@@ -1522,6 +1523,89 @@ suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxi
 ingreso y el puente kernel → bus; V4-3, el despachador secuencial por evento, el mapa de marcos y
 el paralelismo entre eventos; V4-4, las pruebas de orden, herencia, cancelación, `EVENT_ANY`,
 conflicto de suscripción, `DECISION_CONFLICT` y aislamiento multicore.
+
+#### 6.2.2. Puente kernel → bus de V4-2 (fijado 2026-11-24)
+
+**Alcance.** V4-2 entrega el bus y una política. El kernel carga exactamente dos `PROGRAM`
+—bus primero y política después—, arranca el bus, deja que la política se registre y transporta
+cada mensaje del host como entrada cruda. Un ROM con otro número de `PROGRAM` falla con
+`BAD_COUNT`; V4-3 generaliza el cargador hasta 63 políticas y el paralelismo entre eventos.
+
+**`BUS_WAIT`.** El bus solo cede la CPU con `ECALL BUS_WAIT` (`0x001`, `PIDENT = 0`). El kernel
+aparca su contexto, cambia al llamante o al planificador y lo reanuda cuando hay una entrada cruda
+o una petición de suscripción. La llamada vuelve en la instrucción siguiente con `R0 = 0`; el bus
+lee `wake_kind` de la página compartida y drena la cola indicada. Sin trabajo, el bus permanece
+aparcado. `BUS_WAIT` desde otro `PIDENT` devuelve `DENIED`. `HALT` no se usa como yield: no genera
+trap.
+
+**Página compartida.** El kernel y el bus comparten una página en
+`BUS_SHARED_VA = 0x052C0000`, mapeada `U = 1`, `R/W` solo en la tabla del bus. El kernel la escribe
+por su alias supervisor; el bus la lee y escribe los índices de consumo.
+
+| Offset | Campo | Tipo | Regla |
+|---:|---|---|---|
+| `0x00` | `wake_kind` | `u32` | Bits: `1 = raw`, `2 = request`; el bus limpia los bits que drena. |
+| `0x04` | `raw_head` | `u32` | Productor, módulo 16. Lo escribe el kernel. |
+| `0x08` | `raw_tail` | `u32` | Consumidor, módulo 16. Lo escribe el bus. |
+| `0x0C` | `request_head` | `u32` | Productor, módulo 16. Lo escribe el kernel. |
+| `0x10` | `request_tail` | `u32` | Consumidor, módulo 16. Lo escribe el bus. |
+| `0x14` | `next_request_id` | `u32` | `1..0xFFFFFFFF`; sin wrap; agotarlo es error. |
+| `0x18` | reserved | `u32[10]` | Cero. |
+| `0x40` | `raw[16]` | 16 B × 16 | Anillo de entrada cruda. |
+| `0x140` | `request[16]` | 16 B × 16 | Anillo de peticiones de §6.2.1. |
+
+**Entrada cruda.** El descriptor de 16 B tiene `source` (`1 = mailbox del host`), `mident`, `kind`
+(`1 = MSG_RECEIVED`; `0` reservado) y `reserved = 0`. El kernel lo escribe en `raw[raw_head]`,
+avanza `raw_head` y activa `wake_kind |= 1`. El bus lo consume, construye el evento formal en su
+marco y avanza `raw_tail`. El kernel no decide `event_type` lógico ni suscriptores. Si el anillo
+está lleno, el kernel no descarta la entrada: marca `RAW_OVERFLOW` y falla cerrado.
+
+**Peticiones.** El kernel encola la petición de 16 B en `request[request_head]`, asigna
+`request_id`, avanza `request_head` y activa `wake_kind |= 2`. El bus drena, valida, escribe
+`status`/`reg_order` en la misma ranura y llama a `BUS_REPLY` con el `request_id`. El kernel
+reanuda al llamante bloqueado; si no existe, `NOT_FOUND`. El bus continúa y vuelve a `BUS_WAIT`.
+Si el anillo está lleno, `BUS_REGISTER` devuelve `BUSY`; no hay pérdida silenciosa.
+
+**Registro en V4-2.** Solo se acepta `BUS_REGISTER`/`BUS_UNREGISTER` cuando el bus está aparcado en
+`BUS_WAIT`. Si el bus está despachando o el llamante está dentro de `BUS_ACTIVATE`, el kernel
+devuelve `BUSY`; el llamante decide reintentar. Esto evita el bloqueo mutuo entre un suscriptor y
+el bus que lo espera. La política de ejemplo registra durante su arranque, antes de salir; la
+suscripción vive en la tabla del bus, no en la vida del proceso. V4-3 podrá procesar peticiones
+mientras otro core despacha.
+
+**`BUS_ACTIVATE`.** El kernel valida que `PIDENT` sea `1` (la única política de V4-2; V4-3
+generaliza a `1..63`), la alineación de `frame_va` a 16 y que sea el marco fijo de V4-2
+(`0x053D0000`); un `PIDENT` inexistente devuelve `NOT_FOUND`. Lee `mident` de la cabecera en el
+offset `0x08`, reinicia la imagen y la pila del suscriptor y entra en su `entry` con `R0 = 1`,
+`R1 = mident`, `R2 = frame_va` y `R3 = event_seq`. En el arranque de la política, `R0 = 0`. El
+suscriptor lee o muta el marco y sale con `USER_EXIT`; el kernel restaura el contexto del bus y
+devuelve el estado en `R0`. Hay `FENCE` antes del traspaso. Un `USER_EXIT` fuera de
+`BUS_ACTIVATE` termina al proceso y el kernel vuelve al planificador.
+
+**Mapa de V4-2.** Cada proceso tiene su propia tabla de páginas. El marco de evento usa la misma
+dirección virtual en ambos; código y pila son propios de cada proceso para que las secciones del
+assembler no se solapen. El aislamiento lo impone `PTBR`.
+
+| Rango | Uso |
+|---|---|
+| `0x052C0000` | `BUS_SHARED_VA`, una página, solo bus. |
+| `0x052EE000..0x052EEFFF` | Pila del bus; `SP = 0x052EF000`. |
+| `0x052F0000..0x052FFFFF` | Código, datos y bss del bus; hasta 64 KiB. |
+| `0x053D0000..0x053DFFFF` | Marco de evento, 64 KiB; mismas páginas físicas en bus y política. |
+| `0x053EE000..0x053EEFFF` | Pila de la política; `SP = 0x053EF000`. |
+| `0x053F0000..0x053FFFFF` | Código, datos y bss de la política; hasta 64 KiB. |
+
+El cargador crea una L1 por proceso copiando la raíz del kernel y apuntando el índice 20 a la L2
+propia. La L2 del bus mapea su pila, su código, el marco de evento y la página compartida; la de la
+política mapea su pila, su código y el mismo marco físico en `0x053D0000`. El kernel rellena el
+marco y lo entrega. La política no ve la página compartida del bus.
+
+**Arranque y ciclo.** BIOS y BOOT no cambian. El kernel valida los dos `PRG3`, asigna al bus
+`PIDENT 0`, copia ambos segmentos a frames separados, construye las tablas y arranca el bus. El bus
+inicializa su tabla y llama a `BUS_WAIT`; el kernel arranca la política una vez para que registre y
+salga. A partir de ahí, cada IRQ 5 del mailbox se normaliza a un descriptor crudo, despierta al bus,
+el bus construye el evento y activa a la política; al salir, el bus vuelve a `BUS_WAIT` y el kernel
+queda en `HALT`. No hay despacho lógico en el kernel ni éxito si falta el bus o la política.
 
 ### 11. Consecuencias
 

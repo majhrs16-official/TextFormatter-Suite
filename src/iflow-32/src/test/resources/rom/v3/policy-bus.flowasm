@@ -1,0 +1,1802 @@
+; iflow-32 guest bus + policy fixture (V4-2).
+;
+; BIOS (core 0): POST minimo, escaneo de la TOC, page tables y MMU. Publica
+; boot_ready antes de encender la MMU. Los demas cores se aparcan.
+; BOOT: copia KERNEL de ROM a RAM y salta a su entry point.
+; KERNEL: valida PRG3 de exactamente dos PROGRAM (bus primero, politica
+; despues), copia cada segmento a su frame fisico, zero-fill hasta memSize,
+; construye el mapeo W^X con U=1, asigna PIDENT 0 al bus y PIDENT 1 a la
+; politica, y transporta el mailbox a la cola cruda del bus. El bus mantiene
+; suscripciones y activa a la politica; la politica decide por HOST.
+;
+; El host solo mapea el contenedor ROM en 0x0 y valida hash, TOC y PRG3 con
+; RomParser. El guest revalida la estructura PRG3 que consume (magic, rangos,
+; capacidades) y no recalcula SHA-256 ni interpreta nombres de capacidad: eso
+; es identidad del host.
+;
+; Scratch (RAM fisica; el kernel la accede por el alias 0x9000E000 tras la MMU):
+;   0x0200E000 boot.offset      0x0200E004 boot.size
+;   0x0200E008 boot.entry       0x0200E00C boot.loadAddress
+;   0x0200E010 kernel.offset    0x0200E014 kernel.size
+;   0x0200E018 kernel.entry     0x0200E01C kernel.loadAddress
+;   0x0200E020 kernel.memSize   0x0200E030 boot marker
+;   0x0200E034 trap marker      0x0200E038 trap cause
+;   0x0200E040 boot_ready       0x0200E044 kernel_ready
+;   0x0200E070 program.offset   0x0200E074 program.size
+;   0x0200E078 program.entry    0x0200E07C program.loadAddress
+;   0x0200E080 program.memSize  0x0200E084 program.count
+;   0x0200E088 PRG3.codeOffset  0x0200E08C PRG3.codeEnd
+;   0x0200E090 PRG3.dataOffset  0x0200E094 PRG3.dataEnd
+;   0x0200E098 PRG3.capsOffset  0x0200E09C PRG3.capsLength
+;   0x0200E0A0 program_loaded   0x0200E0A4 program_done
+;   0x0200E0A8 last_host_status 0x0200E0AC last_host_length
+;   0x0200E0B0 program.pages
+;   0x0200E0B8 pool L2 next   0x0200E0BC pool L2 count
+;   0x0200E0C0.. slots {l1, tabla} del mapeo dinamico
+;
+; Page tables:
+;   0x02000000 L1
+;   0x02001000..0x02004000 L2 ROM (16 MiB, identidad R/X supervisor)
+;   0x02005000 L2 RAM (4 MiB; alias kernel en 0x90000000)
+;   0x02006000 L2 kernel (4 MiB, R/X supervisor)
+;   0x02008000 L2 alias fisico (0x80400000 -> 0x02800000, R/W supervisor)
+;   0x0200C000 L2 politica (0x80404000 -> 0x02804000, R/W supervisor)
+;   0x02010000 copia de BOOT (4 KiB)
+;   0x02020000 copia de KERNEL (hasta 4 MiB)
+;
+; Mapa V4-2:
+;   bus:    0x052EE000 pila -> 0x02821000; 0x052F0000 codigo -> 0x02822000
+;   politica: 0x053EE000 pila -> 0x02832000; 0x053F0000 codigo -> 0x02833000
+;   compartida: 0x052C0000 -> 0x02810000 (solo bus)
+;   marco: 0x053D0000..0x053DFFFF -> 0x02811000..0x02820FFF (ambos)
+;
+; El kernel acepta exactamente dos PROGRAM con memSize <= 0x10000, loadAddress
+; alineada y su rango sin tocar la guarda de pila. Fuera de ese contrato falla
+; con un marcador BADxxxxxx explicito; no hay relocacion ni fallback.
+
+.section .bios
+.org 0x00001000
+.entry start
+start:
+    CSRR R1, COREID
+    CMP R1, 0
+    JZ core0
+
+park:
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+    JMP park
+
+core0:
+    MOV R0, 0
+    MOV R9, 0x02000000
+    MOV SP, 0x023FF000
+
+    ; Escanear la TOC: cabecera en ROM fisica 0.
+    MOV R1, [R0 + 28]
+    MOV R2, [R0 + 32]
+    AND R2, 0xFFFF
+    CMP R2, 0
+    JZ toc_empty
+    MOV R3, R1
+scan:
+    MOV.B R4, [R3]
+    CMP R4, 2
+    JNE scan_kernel
+    MOV R5, [R3 + 4]
+    MOV [R9 + 0xE000], R5
+    MOV R5, [R3 + 8]
+    MOV [R9 + 0xE004], R5
+    MOV R5, [R3 + 16]
+    MOV [R9 + 0xE008], R5
+    MOV R5, [R3 + 12]
+    MOV [R9 + 0xE00C], R5
+    JMP scan_next
+scan_kernel:
+    CMP R4, 3
+    JNE scan_program
+    MOV R5, [R3 + 4]
+    MOV [R9 + 0xE010], R5
+    MOV R5, [R3 + 8]
+    MOV [R9 + 0xE014], R5
+    MOV R5, [R3 + 16]
+    MOV [R9 + 0xE018], R5
+    MOV R5, [R3 + 12]
+    MOV [R9 + 0xE01C], R5
+    MOV R5, [R3 + 20]
+    MOV [R9 + 0xE020], R5
+    JMP scan_next
+scan_program:
+    CMP R4, 4
+    JNE scan_next
+    MOV R5, [R9 + 0xE084]
+    ADD R5, 1
+    MOV [R9 + 0xE084], R5
+    MOV R5, [R3 + 4]
+    MOV [R9 + 0xE070], R5
+    MOV R5, [R3 + 8]
+    MOV [R9 + 0xE074], R5
+    MOV R5, [R3 + 16]
+    MOV [R9 + 0xE078], R5
+    MOV R5, [R3 + 12]
+    MOV [R9 + 0xE07C], R5
+    MOV R5, [R3 + 20]
+    MOV [R9 + 0xE080], R5
+scan_next:
+    ADD R3, 64
+    SUB R2, 1
+    JNZ scan
+
+    ; Limites de este slice: BOOT en una pagina, KERNEL en 4 MiB.
+    MOV R1, [R9 + 0xE004]
+    CMP R1, 0x1000
+    JHI boot_too_big
+    MOV R1, [R9 + 0xE020]
+    CMP R1, 0x400000
+    JHI kernel_too_big
+
+    ; L1: ROM 0..16 MiB, kernel y alias; el espacio de usuario queda vacio y el
+    ; kernel accede a la RAM por 0x90000000 (sin identidad en 0x02000000).
+    MOV R1, 0x02000000
+    MOV R11, 0x02001000
+    OR R11, 1
+    MOV [R1 + 0], R11
+    MOV R11, 0x02002000
+    OR R11, 1
+    MOV [R1 + 4], R11
+    MOV R11, 0x02003000
+    OR R11, 1
+    MOV [R1 + 8], R11
+    MOV R11, 0x02004000
+    OR R11, 1
+    MOV [R1 + 12], R11
+
+    ; Vaciar los indices L1 4..511 (todo el espacio de usuario).
+    MOV R1, 0x02000010
+    MOV R2, 0
+    MOV R3, 508
+clear_user_l1:
+    MOV [R1], R2
+    ADD R1, 4
+    SUB R3, 1
+    JNZ clear_user_l1
+
+    MOV R1, 0x02000000
+    MOV R11, 0x02006000
+    OR R11, 1
+    MOV [R1 + 2048], R11
+    MOV R11, 0x02008000
+    OR R11, 1
+    MOV [R1 + 2052], R11
+    MOV R11, 0x02005000
+    OR R11, 1
+    MOV [R1 + 2304], R11
+
+    ; L2 ROM: 4 tablas de 1024 paginas R/X supervisor.
+    MOV R12, 1024
+    MOV R1, 0x02001000
+    MOV R2, 0x00000000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02002000
+    MOV R2, 0x00400000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02003000
+    MOV R2, 0x00800000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02004000
+    MOV R2, 0x00C00000
+    CALL fill_rx
+
+    ; L2 RAM: 1024 paginas R/W supervisor (el kernel no comparte RAM con U).
+    MOV R12, 1024
+    MOV R1, 0x02005000
+    MOV R2, 0x02000000
+    CALL fill_rw_sup
+
+    ; L2 kernel: pagina 0 para BOOT, 1..1023 para KERNEL.
+    MOV R1, 0x02006000
+    MOV R2, 0x02010000
+    MOV R3, R2
+    OR R3, 0x15
+    MOV [R1], R3
+    MOV R12, 1023
+    MOV R1, 0x02006004
+    MOV R2, 0x02020000
+    CALL fill_rx
+
+    ; L2 alias fisico: 0x80400000..0x807FFFFF -> 0x02800000..0x02BFFFFF.
+    MOV R12, 1024
+    MOV R1, 0x02008000
+    MOV R2, 0x02800000
+    CALL fill_rw_sup
+
+    ; Copiar BOOT a RAM, publicar boot_ready y saltar a su direccion virtual.
+    MOV R1, [R9 + 0xE000]
+    MOV R2, 0x02010000
+    MOV R3, [R9 + 0xE004]
+    CALL copy_bytes
+
+    MOV R1, 0x600D0001
+    MOV [R9 + 0xE030], R1
+    MOV R1, 1
+    MOV [R9 + 0xE040], R1
+
+    MOV R1, 0x02000000
+    CSRW PTBR, R1
+    CSRR R1, STATUS
+    OR R1, 0x10
+    CSRW STATUS, R1
+    MOV R9, 0x90000000
+    MOV R5, [R9 + 0xE008]
+    JMP R5
+
+toc_empty:
+    MOV R1, 0xBAD00000
+    MOV [R9 + 0xE030], R1
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+boot_too_big:
+    MOV R1, 0xBAD00001
+    MOV [R9 + 0xE030], R1
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+kernel_too_big:
+    MOV R1, 0xBAD00002
+    MOV [R9 + 0xE030], R1
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+
+; R1 = tabla, R2 = primer frame, R12 = paginas. PTE R/X supervisor.
+fill_rx:
+    MOV R3, R2
+    OR R3, 0x15
+    MOV [R1], R3
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R12, 1
+    JNZ fill_rx
+    RET
+
+; R1 = tabla, R2 = primer frame, R12 = paginas. PTE R/W supervisor.
+fill_rw_sup:
+    MOV R3, R2
+    OR R3, 0x0D
+    MOV [R1], R3
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R12, 1
+    JNZ fill_rw_sup
+    RET
+
+; R1 = origen, R2 = destino, R3 = bytes.
+copy_bytes:
+    MOV.B R4, [R1]
+    MOV.B [R2], R4
+    ADD R1, 1
+    ADD R2, 1
+    SUB R3, 1
+    JNZ copy_bytes
+    RET
+
+.section .boot
+.org 0x80000000
+.entry boot
+boot:
+    MOV R9, 0x90000000
+
+    ; Copiar KERNEL de ROM (identidad) a su frame RAM.
+    MOV R1, [R9 + 0xE010]
+    MOV R2, 0x90020000
+    MOV R3, [R9 + 0xE014]
+boot_copy:
+    MOV.B R4, [R1]
+    MOV.B [R2], R4
+    ADD R1, 1
+    ADD R2, 1
+    SUB R3, 1
+    JNZ boot_copy
+
+    MOV R1, 1
+    MOV [R9 + 0xE044], R1
+
+    SFENCE.VMA
+    MOV R5, [R9 + 0xE018]
+    JMP R5
+
+
+; Kernel V4-2: carga bus (PIDENT 0) + politica (PIDENT 1), captura IRQ 5 y
+; transporta entrada cruda y peticiones de suscripcion. No decide routing.
+.section .kernel
+.org 0x80001000
+.entry kmain
+
+; Cada entrada del vector ocupa 4 bytes. Las libres contienen ECALL para que un
+; trap no manejado encadene doble falta. Los vectores 7 y 21 usan JMP de 7
+; bytes y solapan el slot siguiente, que este slice no usa.
+trap_table:
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    JMP trap_entry
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    ECALL
+    .space 1
+    JMP trap_entry
+    .space 1
+    ECALL
+    .space 1
+
+kmain:
+    MOV R9, 0x90000000
+    MOV SP, 0x903FF000
+    MOV R1, trap_table
+    CSRW TVEC, R1
+
+    ; Desenmascarar solo la IRQ 5 (mailbox) en el banco del core 0.
+    MOV R1, 0x01002004
+    MOV R2, 0xFFFFFFDF
+    MOV [R1], R2
+
+    ; Supervisor + MMU + IE; sin trap pendiente.
+    MOV R1, 0x13
+    CSRW STATUS, R1
+
+    ; Estado global del puente.
+    MOV R1, 0
+    MOV [R9 + 0xE380], R1   ; bus_waiting
+    MOV [R9 + 0xE384], R1   ; startup_started
+    MOV [R9 + 0xE388], R1   ; activation_active
+    MOV [R9 + 0xE38C], R1   ; activation_pident
+    MOV [R9 + 0xE390], R1   ; blocked_ctx
+    MOV [R9 + 0xE394], R1   ; blocked_request_id
+    MOV [R9 + 0xE398], R1   ; blocked_slot
+
+    ; Escanear la TOC desde la cabecera fisica en ROM.
+    MOV R0, 0
+    MOV R1, [R0 + 28]
+    MOV R2, [R0 + 32]
+    AND R2, 0xFFFF
+    MOV R3, R1
+    MOV R4, 0
+    MOV R5, 0x9000E100
+scan_loop:
+    MOV.B R6, [R3]
+    CMP R6, 4
+    JNE scan_skip
+    CMP R4, 2
+    JB bad_count
+    MOV R7, [R3 + 4]
+    MOV [R5 + 0], R7
+    MOV R7, [R3 + 8]
+    MOV [R5 + 4], R7
+    MOV R7, [R3 + 16]
+    MOV [R5 + 8], R7
+    MOV R7, [R3 + 12]
+    MOV [R5 + 12], R7
+    MOV R7, [R3 + 20]
+    MOV [R5 + 16], R7
+    ADD R5, 64
+    ADD R4, 1
+scan_skip:
+    ADD R3, 64
+    SUB R2, 1
+    JNZ scan_loop
+    CMP R4, 2
+    JNE bad_count
+
+    ; V4-2 exige exactamente bus en 0x052F0000 y politica en 0x053F0000.
+    MOV R1, [R9 + 0xE10C]
+    CMP R1, 0x052F0000
+    JNE bad_load
+    MOV R1, [R9 + 0xE14C]
+    CMP R1, 0x053F0000
+    JNE bad_load
+
+    ; L1 del bus y de la politica: copia de la raiz y L2 propia en indice 20.
+    MOV R1, 0x90000000
+    MOV R2, 0x80400000
+    MOV R3, 4096
+    CALL copy_bytes
+    MOV R1, 0x80400000
+    MOV R2, 0x02808000
+    OR R2, 1
+    MOV [R1 + 80], R2
+
+    MOV R1, 0x90000000
+    MOV R2, 0x80404000
+    MOV R3, 4096
+    CALL copy_bytes
+    MOV R1, 0x80404000
+    MOV R2, 0x0280C000
+    OR R2, 1
+    MOV [R1 + 80], R2
+
+    ; Tablas L2, pagina compartida, marco de 64 KiB y pilas limpias.
+    MOV R1, 0x80408000
+    CALL zero_page
+    MOV R1, 0x8040C000
+    CALL zero_page
+    MOV R1, 0x80410000
+    CALL zero_page
+    MOV R11, 0x80410000
+    MOV R1, 1
+    MOV [R11 + 0x14], R1
+    MOV R1, 0x80411000
+    MOV R5, 16
+zero_frame:
+    CALL zero_page
+    SUB R5, 1
+    JNZ zero_frame
+    MOV R1, 0x80421000
+    CALL zero_page
+    MOV R1, 0x80432000
+    CALL zero_page
+
+    ; Bus: codigo 0x052F0000 -> 0x02822000; pila 0x052EE000 -> 0x02821000.
+    MOV R8, 0x9000E100
+    MOV R10, 0x02822000
+    MOV R11, 0x80408000
+    MOV R12, 0x02821000
+    MOV R13, 1
+    CALL load_one
+
+    ; Politica: codigo 0x053F0000 -> 0x02833000; pila 0x053EE000 -> 0x02832000.
+    MOV R8, 0x9000E140
+    MOV R10, 0x02833000
+    MOV R11, 0x8040C000
+    MOV R12, 0x02832000
+    MOV R13, 0
+    CALL load_one
+
+    ; Contexto inicial del bus.
+    MOV R10, 0x9000E200
+    MOV R1, 0x052EF000
+    MOV R2, [R9 + 0xE108]
+    MOV R3, 0
+    MOV R4, 0x02800000
+    MOV R5, 0xFFFFFFFF
+    CALL init_context
+    MOV R1, 0
+    MOV [R10 + 0], R1
+
+    ; Arrancar el bus; toda la planificacion posterior pasa por traps.
+    MOV R10, 0x9000E200
+    JMP restore_context
+
+; R1 = puntero. Pone a cero 4 KiB y deja R1 en la pagina siguiente.
+zero_page:
+    MOV R3, 1024
+    MOV R4, 0
+zero_page_loop:
+    MOV [R1], R4
+    ADD R1, 4
+    SUB R3, 1
+    JNZ zero_page_loop
+    RET
+
+; R10 = contexto, R1 = SP, R2 = entry, R3 = PIDENT, R4 = PTBR, R5 = MIDENT.
+init_context:
+    MOV R6, R10
+    MOV R7, 0
+    MOV R8, 26
+init_context_zero:
+    MOV [R6], R7
+    ADD R6, 4
+    SUB R8, 1
+    JNZ init_context_zero
+    MOV [R10 + 0x40], R1
+    MOV [R10 + 0x44], R2
+    MOV R1, 0x36
+    MOV [R10 + 0x48], R1
+    MOV [R10 + 0x4C], R3
+    MOV [R10 + 0x50], R5
+    MOV [R10 + 0x54], R4
+    MOV R1, 1
+    MOV [R10 + 0x58], R1
+    RET
+
+; R8 = descriptor, R10 = fisico, R11 = L2, R12 = pila fisica, R13 = 1 si bus.
+load_one:
+    MOV R9, 0x90000000
+    MOV R1, [R8 + 0]
+    MOV [R9 + 0xE070], R1
+    MOV R1, [R8 + 4]
+    MOV [R9 + 0xE074], R1
+    MOV R1, [R8 + 8]
+    MOV [R9 + 0xE078], R1
+    MOV R1, [R8 + 12]
+    MOV [R9 + 0xE07C], R1
+    MOV R1, [R8 + 16]
+    MOV [R9 + 0xE080], R1
+    MOV [R9 + 0xE0C0], R10
+    MOV [R9 + 0xE0C4], R11
+    MOV [R9 + 0xE0C8], R12
+    MOV [R9 + 0xE0CC], R8
+    MOV [R9 + 0xE0D0], R13
+    PUSH LR
+    CALL validate_and_load
+    POP LR
+    RET
+
+; Valida el PRG3, copia el segmento, hace zero-fill y mapea codigo/datos.
+validate_and_load:
+    MOV R9, 0x90000000
+    MOV R1, [R9 + 0xE070]
+    MOV R2, [R1]
+    MOV R3, 0x33475250
+    CMP R2, R3
+    JNE bad_magic
+    MOV R2, [R1 + 4]
+    MOV [R9 + 0xE088], R2
+    MOV R3, [R1 + 8]
+    MOV [R9 + 0xE08C], R3
+    MOV R4, [R1 + 12]
+    MOV [R9 + 0xE090], R4
+    MOV R5, [R1 + 16]
+    MOV [R9 + 0xE094], R5
+    MOV R6, [R1 + 20]
+    MOV [R9 + 0xE098], R6
+    MOV R7, [R1 + 24]
+    MOV [R9 + 0xE09C], R7
+    MOV R8, [R1 + 28]
+    CMP R8, 0
+    JNE bad_reserved
+
+    MOV R1, [R9 + 0xE074]
+    CMP R1, 32
+    JAE bad_size
+    MOV R1, [R9 + 0xE080]
+    CMP R1, 0x10000
+    JHI bad_size
+    MOV R1, [R9 + 0xE080]
+    MOV R2, [R9 + 0xE074]
+    CMP R1, R2
+    JAE bad_size
+
+    MOV R1, [R9 + 0xE07C]
+    AND R1, 0xFFF
+    JNZ bad_load
+    MOV R1, [R9 + 0xE07C]
+    MOV R2, 0x02000000
+    CMP R1, R2
+    JAE bad_load
+    MOV R1, [R9 + 0xE07C]
+    MOV R2, [R9 + 0xE080]
+    ADD R1, R2
+    MOV R2, 0x7FFFD000
+    CMP R1, R2
+    JHI bad_load
+
+    MOV R1, [R9 + 0xE078]
+    MOV R2, [R9 + 0xE07C]
+    SUB R1, R2
+    MOV R3, [R9 + 0xE088]
+    CMP R1, R3
+    JAE bad_entry
+    MOV R4, [R9 + 0xE08C]
+    CMP R1, R4
+    JB bad_entry
+
+    MOV R1, [R9 + 0xE088]
+    CMP R1, 32
+    JAE bad_code
+    MOV R1, [R9 + 0xE08C]
+    MOV R2, [R9 + 0xE088]
+    CMP R1, R2
+    JLS bad_code
+    MOV R3, [R9 + 0xE074]
+    CMP R1, R3
+    JHI bad_code
+
+    MOV R1, [R9 + 0xE090]
+    MOV R2, [R9 + 0xE094]
+    CMP R2, R1
+    JAE bad_data
+    CMP R1, 0
+    JNZ data_present
+    CMP R2, 0
+    JNE bad_data
+    JMP data_checked
+data_present:
+    MOV R3, [R9 + 0xE08C]
+    CMP R1, R3
+    JAE bad_data
+    MOV R3, [R9 + 0xE074]
+    CMP R2, R3
+    JHI bad_data
+    MOV R3, [R9 + 0xE080]
+    CMP R3, R2
+    JAE bad_data
+    MOV R3, [R9 + 0xE08C]
+    ADD R3, 0xFFF
+    SHR R3, 12
+    SHL R3, 12
+    CMP R1, R3
+    JAE bad_data
+    MOV R1, [R9 + 0xE080]
+    MOV R2, [R9 + 0xE08C]
+    CMP R1, R2
+    JLS data_checked
+    MOV R3, R2
+    AND R3, 0xFFF
+    JZ data_checked
+    JMP bad_data
+data_checked:
+
+    MOV R6, [R9 + 0xE098]
+    MOV R7, [R9 + 0xE09C]
+    CMP R7, 0
+    JNE caps_present
+    CMP R6, 0
+    JNE bad_caps
+    JMP caps_ok
+caps_present:
+    CMP R6, 32
+    JAE bad_caps
+    MOV R8, [R9 + 0xE08C]
+    MOV R1, [R9 + 0xE094]
+    CMP R1, R8
+    JLS caps_max_done
+    MOV R8, R1
+caps_max_done:
+    CMP R6, R8
+    JAE bad_caps
+    MOV R1, [R9 + 0xE074]
+    SUB R1, R6
+    CMP R7, R1
+    JHI bad_caps
+    CMP R7, 2
+    JAE bad_caps
+    MOV R1, [R9 + 0xE070]
+    ADD R1, R6
+    MOV.B R2, [R1]
+    MOV.B R5, [R1 + 1]
+    SHL R5, 8
+    OR R2, R5
+    ADD R1, 2
+    MOV R3, R1
+    ADD R3, R7
+    SUB R3, 2
+caps_loop:
+    CMP R2, 0
+    JZ caps_ok
+    CMP R1, R3
+    JB bad_caps
+    MOV.B R4, [R1]
+    MOV.B R5, [R1 + 1]
+    SHL R5, 8
+    OR R4, R5
+    CMP R4, 0
+    JZ bad_caps
+    CMP R4, 128
+    JHI bad_caps
+    ADD R1, 2
+    ADD R1, R4
+    CMP R1, R3
+    JHI bad_caps
+    SUB R2, 1
+    JMP caps_loop
+caps_ok:
+
+    ; Copiar el segmento completo a su frame fisico por el alias del kernel.
+    MOV R10, [R9 + 0xE0C0]
+    MOV R7, 0x7DC00000
+    MOV R1, [R9 + 0xE070]
+    MOV R2, R10
+    ADD R2, R7
+    MOV R3, [R9 + 0xE074]
+    PUSH LR
+    CALL copy_bytes
+    POP LR
+
+    ; Zero-fill hasta memSize por el alias del kernel.
+    MOV R1, [R9 + 0xE074]
+    MOV R2, R10
+    ADD R2, R7
+    ADD R2, R1
+    MOV R3, [R9 + 0xE080]
+    SUB R3, R1
+    JZ map_code
+zero_program:
+    MOV R4, 0
+    MOV.B [R2], R4
+    ADD R2, 1
+    SUB R3, 1
+    JNZ zero_program
+
+map_code:
+    MOV R11, [R9 + 0xE0C4]
+    MOV R4, [R9 + 0xE07C]
+    MOV R5, R10
+    MOV R6, [R9 + 0xE080]
+    ADD R6, 0xFFF
+    SHR R6, 12
+    MOV R7, [R9 + 0xE08C]
+    ADD R7, 0xFFF
+    SHR R7, 12
+    MOV R1, R4
+    SHR R1, 12
+    AND R1, 0x3FF
+    SHL R1, 2
+    ADD R1, R11
+map_pages:
+    MOV R2, R5
+    CMP R7, 0
+    JZ map_data
+    OR R2, 0x35
+    SUB R7, 1
+    JMP map_store
+map_data:
+    OR R2, 0x2D
+map_store:
+    MOV [R1], R2
+    ADD R1, 4
+    ADD R5, 0x1000
+    SUB R6, 1
+    JNZ map_pages
+
+    MOV R11, [R9 + 0xE0C4]
+    MOV R12, [R9 + 0xE0C8]
+    MOV R13, [R9 + 0xE0D0]
+    PUSH LR
+    CALL map_fixed
+    POP LR
+    RET
+
+; R11 = L2, R12 = pila fisica, R13 = 1 si el proceso es el bus.
+map_fixed:
+    MOV R1, R11
+    ADD R1, 0xF40
+    MOV R2, 0x02811000
+    MOV R3, 16
+map_frame:
+    MOV R4, R2
+    OR R4, 0x2D
+    MOV [R1], R4
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R3, 1
+    JNZ map_frame
+
+    CMP R13, 0
+    JZ map_policy_stack
+    MOV R1, R11
+    ADD R1, 0xBB8
+    JMP map_stack
+map_policy_stack:
+    MOV R1, R11
+    ADD R1, 0xFB8
+map_stack:
+    MOV R2, R12
+    OR R2, 0x2D
+    MOV [R1], R2
+
+    CMP R13, 0
+    JZ map_fixed_done
+    MOV R1, R11
+    ADD R1, 0xB00
+    MOV R2, 0x02810000
+    OR R2, 0x2D
+    MOV [R1], R2
+map_fixed_done:
+    RET
+
+; Reinicia la politica desde ROM y limpia su pila antes de cada activacion.
+reset_policy:
+    MOV R9, 0x90000000
+    MOV R1, [R9 + 0xE140]
+    MOV R2, 0x80433000
+    MOV R3, [R9 + 0xE144]
+    PUSH LR
+    CALL copy_bytes
+    POP LR
+    MOV R1, [R9 + 0xE144]
+    MOV R2, 0x80433000
+    ADD R2, R1
+    MOV R3, [R9 + 0xE150]
+    SUB R3, R1
+    JZ reset_policy_stack
+reset_policy_zero:
+    MOV R4, 0
+    MOV.B [R2], R4
+    ADD R2, 1
+    SUB R3, 1
+    JNZ reset_policy_zero
+reset_policy_stack:
+    MOV R1, 0x80432000
+    PUSH LR
+    CALL zero_page
+    POP LR
+    RET
+
+; Arranque de la politica: R0 = 0; su unico trabajo es registrar y salir.
+start_policy_startup:
+    MOV R9, 0x90000000
+    CALL reset_policy
+    MOV R10, 0x9000E300
+    MOV R1, 0x053EF000
+    MOV R2, [R9 + 0xE148]
+    MOV R3, 1
+    MOV R4, 0x02804000
+    MOV R5, 0xFFFFFFFF
+    CALL init_context
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    MOV R1, 0
+    MOV [R9 + 0xE388], R1
+    FENCE
+    MOV R10, 0x9000E300
+    JMP restore_context
+
+; Activa la politica. R1 = pident, R2 = frame_va, R3 = event_seq.
+activate_policy:
+    MOV R9, 0x90000000
+    MOV [R9 + 0xE0E0], R1
+    MOV [R9 + 0xE0E4], R2
+    MOV [R9 + 0xE0E8], R3
+    MOV R4, 0x80411000
+    MOV R5, [R4 + 8]
+    MOV [R9 + 0xE0EC], R5
+    CALL reset_policy
+    MOV R10, 0x9000E300
+    MOV R1, 0x053EF000
+    MOV R2, [R9 + 0xE148]
+    MOV R3, [R9 + 0xE0E0]
+    MOV R4, 0x02804000
+    MOV R5, [R9 + 0xE0EC]
+    CALL init_context
+    MOV R1, 1
+    MOV [R10 + 0], R1
+    MOV R1, [R9 + 0xE0EC]
+    MOV [R10 + 4], R1
+    MOV R1, [R9 + 0xE0E4]
+    MOV [R10 + 8], R1
+    MOV R1, [R9 + 0xE0E8]
+    MOV [R10 + 0x0C], R1
+    MOV R1, 1
+    MOV [R9 + 0xE388], R1
+    MOV R1, [R9 + 0xE0E0]
+    MOV [R9 + 0xE38C], R1
+    FENCE
+    MOV R10, 0x9000E300
+    JMP restore_context
+
+; Guarda el contexto actual y despacha CAUSE 7 (ECALL) o 21 (IRQ 5).
+trap_entry:
+    CSRRW R10, SCRATCH, R10
+    MOV [R10 + 0x00], R0
+    MOV [R10 + 0x04], R1
+    MOV [R10 + 0x08], R2
+    MOV [R10 + 0x0C], R3
+    MOV [R10 + 0x10], R4
+    MOV [R10 + 0x14], R5
+    MOV [R10 + 0x18], R6
+    MOV [R10 + 0x1C], R7
+    MOV [R10 + 0x20], R8
+    MOV [R10 + 0x24], R9
+    MOV [R10 + 0x2C], R11
+    MOV [R10 + 0x30], R12
+    MOV [R10 + 0x34], R13
+    MOV [R10 + 0x3C], R15
+    MOV R1, SP
+    MOV [R10 + 0x40], R1
+    CSRR R1, SCRATCH
+    MOV [R10 + 0x28], R1
+    CSRR R1, EPC
+    MOV [R10 + 0x44], R1
+    CSRR R1, PIDENT
+    MOV [R10 + 0x4C], R1
+    CSRR R1, MIDENT
+    MOV [R10 + 0x50], R1
+    CSRR R1, PTBR
+    MOV [R10 + 0x54], R1
+    MOV R9, 0x90000000
+    MOV SP, 0x903FF000
+    CSRR R1, CAUSE
+    CMP R1, 7
+    JZ syscall
+    CMP R1, 21
+    JZ mailbox_irq
+    JMP unexpected_trap
+
+; Restaura el contexto apuntado por R10 y retorna a user mode.
+restore_context:
+    MOV R1, [R10 + 0x44]
+    CSRW EPC, R1
+    MOV R1, [R10 + 0x54]
+    CSRW PTBR, R1
+    MOV R1, [R10 + 0x4C]
+    CSRW PIDENT, R1
+    MOV R1, [R10 + 0x50]
+    CSRW MIDENT, R1
+    MOV R1, 0x36
+    CSRW STATUS, R1
+    FENCE
+    SFENCE.VMA
+    MOV R1, [R10 + 0x40]
+    MOV SP, R1
+    MOV R1, [R10 + 0x04]
+    MOV R2, [R10 + 0x08]
+    MOV R3, [R10 + 0x0C]
+    MOV R4, [R10 + 0x10]
+    MOV R5, [R10 + 0x14]
+    MOV R6, [R10 + 0x18]
+    MOV R7, [R10 + 0x1C]
+    MOV R8, [R10 + 0x20]
+    MOV R9, [R10 + 0x24]
+    MOV R11, [R10 + 0x2C]
+    MOV R12, [R10 + 0x30]
+    MOV R13, [R10 + 0x34]
+    MOV R15, [R10 + 0x3C]
+    MOV R0, [R10 + 0]
+    CSRW SCRATCH, R10
+    MOV R10, [R10 + 0x28]
+    ERET
+
+; ECALL de usuario: servicios del bus y salida de la politica.
+syscall:
+    MOV R1, [R10 + 0]
+    CMP R1, 0
+    JZ sys_exit
+    CMP R1, 1
+    JZ sys_wait
+    CMP R1, 0x10
+    JZ sys_register
+    CMP R1, 0x11
+    JZ sys_unregister
+    CMP R1, 0x12
+    JZ sys_reply
+    CMP R1, 0x13
+    JZ sys_activate
+    MOV R1, 1
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; USER_EXIT: PIDENT 0 no puede salir; la politica vuelve al bus con su R0.
+sys_exit:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JNE sys_exit_policy
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_exit_policy:
+    MOV R9, 0x90000000
+    MOV R1, 0
+    MOV [R9 + 0xE388], R1
+    MOV [R9 + 0xE380], R1
+    MOV R2, [R10 + 0]
+    MOV R10, 0x9000E200
+    MOV [R10 + 0], R2
+    JMP restore_context
+
+; BUS_WAIT: solo el bus. Aparca al bus; en el primer uso arranca la politica.
+sys_wait:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JZ sys_wait_bus
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_wait_bus:
+    MOV R9, 0x90000000
+    MOV R1, 1
+    MOV [R9 + 0xE380], R1
+    MOV R2, [R9 + 0xE384]
+    CMP R2, 0
+    JNE sys_wait_idle
+    MOV R2, 1
+    MOV [R9 + 0xE384], R2
+    MOV R2, 0
+    MOV [R9 + 0xE0A0], R2
+    MOV R10, 0x9000E200
+    MOV R2, 0
+    MOV [R10 + 0], R2
+    JMP start_policy_startup
+sys_wait_idle:
+    MOV R10, 0x9000E200
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    JMP idle
+
+; BUS_REGISTER / BUS_UNREGISTER: solo con el bus aparcado y fuera de callback.
+sys_register:
+    MOV R1, 0x10
+    JMP sys_enqueue
+sys_unregister:
+    MOV R1, 0x11
+sys_enqueue:
+    MOV R2, [R10 + 0x4C]
+    CMP R2, 0
+    JNE sys_enqueue_role
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_enqueue_role:
+    CMP R2, 63
+    JLS sys_enqueue_pident_ok
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_enqueue_pident_ok:
+    MOV R9, 0x90000000
+    MOV R3, [R9 + 0xE380]
+    CMP R3, 0
+    JZ sys_enqueue_busy
+    MOV R3, [R9 + 0xE388]
+    CMP R3, 0
+    JNZ sys_enqueue_busy
+    MOV R11, 0x80410000
+    MOV R12, [R11 + 0x0C]
+    MOV R13, [R11 + 0x10]
+    MOV R8, R12
+    ADD R8, 1
+    AND R8, 15
+    CMP R8, R13
+    JZ sys_enqueue_busy
+    MOV R3, [R11 + 0x14]
+    CMP R3, 0
+    JZ sys_enqueue_restart
+    MOV R4, R3
+    ADD R4, 1
+    MOV [R11 + 0x14], R4
+    MOV R5, R12
+    SHL R5, 4
+    ADD R5, R11
+    ADD R5, 0x140
+    MOV [R5 + 0], R3
+    MOV.H [R5 + 4], R2
+    MOV R6, [R10 + 4]
+    CMP R1, 0x10
+    JNE sys_enqueue_unregister
+    MOV.H [R5 + 6], R6
+    MOV R6, [R10 + 8]
+    MOV.B [R5 + 8], R6
+    MOV R6, 1
+    MOV.B [R5 + 9], R6
+    MOV R6, 0
+    MOV.H [R5 + 0x0A], R6
+    MOV [R5 + 0x0C], R6
+    JMP sys_enqueue_commit
+sys_enqueue_unregister:
+    MOV R6, 0
+    MOV.H [R5 + 6], R6
+    MOV.B [R5 + 8], R6
+    MOV R6, 2
+    MOV.B [R5 + 9], R6
+    MOV R6, 0
+    MOV.H [R5 + 0x0A], R6
+    MOV [R5 + 0x0C], R6
+    MOV R7, [R10 + 4]
+    MOV [R5 + 0x0C], R7
+sys_enqueue_commit:
+    MOV [R11 + 0x0C], R8
+    MOV R6, [R11 + 0]
+    OR R6, 2
+    MOV [R11 + 0], R6
+    MOV [R9 + 0xE390], R10
+    MOV [R9 + 0xE394], R3
+    MOV [R9 + 0xE398], R5
+    MOV R6, 0
+    MOV [R9 + 0xE380], R6
+    MOV R10, 0x9000E200
+    MOV R6, 0
+    MOV [R10 + 0], R6
+    FENCE
+    JMP restore_context
+sys_enqueue_busy:
+    MOV R1, 6
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_enqueue_restart:
+    MOV R1, 7
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; BUS_REPLY: reanuda al llamante bloqueado con status y reg_order.
+sys_reply:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JNE sys_reply_denied
+    MOV R9, 0x90000000
+    MOV R1, [R10 + 4]
+    MOV R2, [R9 + 0xE394]
+    CMP R2, 0
+    JZ sys_reply_not_found
+    CMP R1, R2
+    JNE sys_reply_not_found
+    MOV R3, [R9 + 0xE398]
+    MOV.H R4, [R3 + 0x0A]
+    MOV R5, [R3 + 0x0C]
+    MOV R7, [R9 + 0xE390]
+    MOV [R7 + 0], R4
+    MOV [R7 + 4], R5
+    MOV R1, 0
+    MOV [R9 + 0xE394], R1
+    MOV [R9 + 0xE390], R1
+    MOV [R9 + 0xE398], R1
+    MOV R10, 0x9000E200
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    MOV R10, R7
+    FENCE
+    JMP restore_context
+sys_reply_not_found:
+    MOV R10, 0x9000E200
+    MOV R1, 5
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_reply_denied:
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; BUS_ACTIVATE: valida identidad y marco; ejecuta al suscriptor.
+sys_activate:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JNE sys_activate_denied
+    MOV R2, [R10 + 4]
+    CMP R2, 0
+    JZ sys_activate_not_found
+    CMP R2, 1
+    JNE sys_activate_not_found
+sys_activate_pident_ok:
+    MOV R3, [R10 + 8]
+    AND R3, 0xF
+    JNZ sys_activate_invalid
+    MOV R3, [R10 + 8]
+    CMP R3, 0x053D0000
+    JNE sys_activate_invalid
+    MOV R4, [R10 + 0x0C]
+    MOV R1, [R10 + 4]
+    MOV R2, [R10 + 8]
+    MOV R3, R4
+    MOV R9, 0x90000000
+    MOV R10, 0x9000E200
+    MOV R5, 0
+    MOV [R10 + 0], R5
+    MOV R10, 0x9000E300
+    JMP activate_policy
+sys_activate_invalid:
+    MOV R1, 1
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_activate_denied:
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_activate_not_found:
+    MOV R1, 5
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; IRQ 5: convertir el mailbox en descriptor crudo y despertar al bus.
+mailbox_irq:
+    MOV R9, 0x90000000
+    MOV R3, 0x20
+    MOV R2, 0x01002008
+    MOV [R2], R3
+    MOV R1, 0x01006000
+    MOV R2, [R1 + 0x00]
+    CMP R2, 1
+    JNE unexpected_trap
+    MOV R3, [R1 + 0x04]
+    CMP R3, 0
+    JZ unexpected_trap
+    MOV R4, 1
+    MOV [R1 + 0x10], R4
+    MOV R11, 0x80410000
+    MOV R12, [R11 + 0x04]
+    MOV R13, [R11 + 0x08]
+    MOV R8, R12
+    ADD R8, 1
+    AND R8, 15
+    CMP R8, R13
+    JZ raw_overflow
+    MOV R5, R12
+    SHL R5, 4
+    ADD R5, R11
+    ADD R5, 0x40
+    MOV R6, 1
+    MOV [R5 + 0], R6
+    MOV [R5 + 4], R3
+    MOV R6, 1
+    MOV [R5 + 8], R6
+    MOV R6, 0
+    MOV [R5 + 0x0C], R6
+    MOV [R11 + 0x04], R8
+    MOV R6, [R11 + 0]
+    OR R6, 1
+    MOV [R11 + 0], R6
+
+    ; Si el trap interrumpio al kernel idle, despertar al bus; si no, volver
+    ; al contexto interrumpido y dejar el descriptor en la cola.
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0xFFFFFFFF
+    JNE mailbox_resume_current
+    MOV R1, [R9 + 0xE380]
+    CMP R1, 0
+    JZ mailbox_resume_idle
+    MOV R1, 0
+    MOV [R9 + 0xE380], R1
+    MOV R10, 0x9000E200
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    FENCE
+    JMP restore_context
+mailbox_resume_idle:
+    MOV R1, 0x13
+    CSRW STATUS, R1
+    MOV SP, 0x903FF000
+    JMP idle
+mailbox_resume_current:
+    FENCE
+    JMP restore_context
+
+raw_overflow:
+    MOV R1, 0xBAD0000D
+    JMP fail
+
+; Espera del kernel: SCRATCH apunta al contexto idle para no pisar al bus.
+idle:
+    MOV R10, 0x9000E400
+    CSRW SCRATCH, R10
+    MOV R1, 0xFFFFFFFF
+    CSRW PIDENT, R1
+    CSRW MIDENT, R1
+    MOV R1, 0x13
+    CSRW STATUS, R1
+    HALT
+    JMP idle
+
+; Trap inesperado: ECALL en supervisor encadena doble falta.
+unexpected_trap:
+    ECALL
+
+bad_count:
+    MOV R1, 0xBAD00003
+    JMP fail
+bad_magic:
+    MOV R1, 0xBAD00004
+    JMP fail
+bad_reserved:
+    MOV R1, 0xBAD00005
+    JMP fail
+bad_size:
+    MOV R1, 0xBAD00006
+    JMP fail
+bad_load:
+    MOV R1, 0xBAD00007
+    JMP fail
+bad_entry:
+    MOV R1, 0xBAD00008
+    JMP fail
+bad_code:
+    MOV R1, 0xBAD00009
+    JMP fail
+bad_data:
+    MOV R1, 0xBAD0000A
+    JMP fail
+bad_caps:
+    MOV R1, 0xBAD0000B
+fail:
+    MOV R9, 0x90000000
+    MOV [R9 + 0xE034], R1
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+
+.section .program.bus
+.org 0x052F0000
+.entry bus_main
+
+; Bus V4-2. No recibe capacidades HOST. Normaliza la entrada cruda del kernel,
+; mantiene la tabla de suscripciones y activa al suscriptor; no decide routing.
+bus_main:
+    MOV R10, 0x052C0000
+    MOV R1, 0
+    MOV [R10 + 0], R1
+bus_wait:
+    MOV R0, 1
+    ECALL
+    MOV R1, bus_stopped
+    MOV R2, [R1]
+    CMP R2, 0
+    JNZ bus_wait
+bus_drain:
+    MOV R10, 0x052C0000
+    MOV R1, [R10 + 4]
+    MOV R2, [R10 + 8]
+    CMP R1, R2
+    JNE bus_raw
+    MOV R1, [R10 + 0x0C]
+    MOV R2, [R10 + 0x10]
+    CMP R1, R2
+    JNE bus_req
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    JMP bus_wait
+
+; ---------------------------------------------------------------------------
+; Entrada cruda: R11 pagina compartida, R2 tail; construir marco y activar.
+bus_raw:
+    MOV R11, 0x052C0000
+    MOV R2, [R11 + 8]
+    MOV R3, R2
+    SHL R3, 4
+    ADD R3, R11
+    ADD R3, 0x40
+    MOV R4, R2
+    ADD R4, 1
+    AND R4, 15
+    MOV [R11 + 8], R4
+
+    MOV R4, [R3 + 0]
+    CMP R4, 1
+    JNE bus_drain
+    MOV R5, [R3 + 4]
+    MOV R6, [R3 + 8]
+    CMP R6, 0
+    JZ bus_drain
+    CMP R6, 0xFFFF
+    JZ bus_drain
+
+    MOV R8, 0x053D0000
+    MOV R9, 32
+    SHL R9, 16
+    OR R9, R6
+    MOV [R8 + 0], R9
+    MOV R9, 0
+    MOV [R8 + 4], R9
+    MOV [R8 + 8], R5
+    MOV R10, event_seq
+    MOV R9, [R10]
+    CMP R9, 0
+    JZ bus_fail
+    MOV R12, R9
+    ADD R12, 1
+    MOV [R10], R12
+    MOV [R8 + 0x0C], R9
+    MOV R9, 0
+    MOV [R8 + 0x10], R9
+    MOV [R8 + 0x14], R9
+    MOV [R8 + 0x18], R9
+    MOV [R8 + 0x1C], R9
+    MOV R13, [R10]
+    SUB R13, 1
+
+    CALL bus_find_subscriber
+    CMP R0, 0
+    JZ bus_drain
+    MOV R2, R8
+    MOV R3, R13
+    MOV R0, 0x13
+    ECALL
+    JMP bus_drain
+
+; R8 = marco. Devuelve R0=1 y R1=pident del mejor suscriptor activo.
+; Conserva R8 y R13. Orden: (runlevel, reg_order).
+bus_find_subscriber:
+    MOV R0, 0
+    MOV R1, 0
+    MOV R2, 0
+    MOV R3, 0
+    MOV R4, 0
+    MOV R5, subscriptions
+    MOV R6, 0
+    MOV.H R7, [R8]
+find_loop:
+    CMP R6, 256
+    JB find_done
+    MOV R9, R6
+    SHL R9, 4
+    ADD R9, R5
+    MOV R10, [R9 + 0x0C]
+    CMP R10, 0
+    JZ find_next
+    MOV.H R11, [R9 + 2]
+    CMP R11, R7
+    JZ find_type_ok
+    CMP R11, 0xFFFF
+    JNE find_next
+find_type_ok:
+    MOV.B R12, [R9 + 4]
+    CMP R4, 0
+    JZ find_choose
+    CMP R12, R1
+    JAE find_choose
+    JNE find_next
+    MOV R10, [R9 + 8]
+    CMP R10, R2
+    JAE find_choose
+    JMP find_next
+find_choose:
+    MOV R4, 1
+    MOV R1, R12
+    MOV R2, [R9 + 8]
+    MOV.H R3, [R9]
+    MOV R0, R6
+find_next:
+    ADD R6, 1
+    JMP find_loop
+find_done:
+    CMP R4, 0
+    JZ find_none
+    MOV R0, 1
+    MOV R1, R3
+    RET
+find_none:
+    MOV R0, 0
+    RET
+
+; ---------------------------------------------------------------------------
+; Peticiones de suscripcion. R11 compartida, R3 ranura, R5 request_id,
+; R6 pident, R7 event_type, R8 runlevel, R9 op.
+bus_req:
+    MOV R11, 0x052C0000
+    MOV R2, [R11 + 0x10]
+    MOV R3, R2
+    SHL R3, 4
+    ADD R3, R11
+    ADD R3, 0x140
+    MOV R4, R2
+    ADD R4, 1
+    AND R4, 15
+    MOV [R11 + 0x10], R4
+
+    MOV R5, [R3 + 0]
+    MOV.H R6, [R3 + 4]
+    MOV.H R7, [R3 + 6]
+    MOV.B R8, [R3 + 8]
+    MOV.B R9, [R3 + 9]
+
+    CMP R6, 0
+    JZ req_invalid
+    CMP R6, 63
+    JHI req_invalid
+    CMP R8, 3
+    JHI req_invalid
+    CMP R9, 1
+    JZ req_register
+    CMP R9, 2
+    JZ req_unregister
+    JMP req_invalid
+
+; Alta: conflicto por (pident, tipo que coincida), luego entrada libre.
+req_register:
+    CMP R7, 0
+    JZ req_invalid
+    MOV R10, subscriptions
+    MOV R12, 0
+    MOV R13, R10
+req_conflict_loop:
+    CMP R12, 256
+    JB req_free_start
+    MOV R1, [R13 + 0x0C]
+    CMP R1, 0
+    JZ req_conflict_next
+    MOV.H R1, [R13]
+    CMP R1, R6
+    JNE req_conflict_next
+    MOV.H R1, [R13 + 2]
+    CMP R1, R7
+    JZ req_conflict
+    CMP R1, 0xFFFF
+    JZ req_conflict
+    CMP R7, 0xFFFF
+    JZ req_conflict
+req_conflict_next:
+    ADD R13, 16
+    ADD R12, 1
+    JMP req_conflict_loop
+req_free_start:
+    MOV R12, 0
+    MOV R13, R10
+req_free_loop:
+    CMP R12, 256
+    JB req_full
+    MOV R1, [R13 + 0x0C]
+    CMP R1, 0
+    JZ req_register_fill
+    ADD R13, 16
+    ADD R12, 1
+    JMP req_free_loop
+req_register_fill:
+    MOV R9, reg_order_next
+    MOV R1, [R9]
+    CMP R1, 0
+    JZ req_full
+    MOV R2, R1
+    ADD R2, 1
+    MOV [R9], R2
+    MOV.H [R13 + 0], R6
+    MOV.H [R13 + 2], R7
+    MOV.B [R13 + 4], R8
+    MOV R2, 0
+    MOV.B [R13 + 5], R2
+    MOV.B [R13 + 6], R2
+    MOV.B [R13 + 7], R2
+    MOV [R13 + 8], R1
+    MOV R2, 1
+    MOV [R13 + 0x0C], R2
+    MOV R2, R1
+    MOV R1, 0
+    JMP req_write
+
+; Baja por (pident, reg_order).
+req_unregister:
+    MOV R12, [R3 + 0x0C]
+    MOV R10, subscriptions
+    MOV R13, R10
+    MOV R4, 0
+req_unregister_loop:
+    CMP R4, 256
+    JB req_not_found
+    MOV R1, [R13 + 0x0C]
+    CMP R1, 0
+    JZ req_unregister_next
+    MOV.H R1, [R13]
+    CMP R1, R6
+    JNE req_unregister_next
+    MOV R1, [R13 + 8]
+    CMP R1, R12
+    JNE req_unregister_next
+    MOV R1, 0
+    MOV [R13 + 0x0C], R1
+    MOV R1, 0
+    MOV R2, 0
+    JMP req_write
+req_unregister_next:
+    ADD R13, 16
+    ADD R4, 1
+    JMP req_unregister_loop
+
+req_invalid:
+    MOV R1, 1
+    MOV R2, 0
+    JMP req_write
+req_conflict:
+    MOV R1, 3
+    MOV R2, 0
+    JMP req_write
+req_full:
+    MOV R1, 4
+    MOV R2, 0
+    JMP req_write
+req_not_found:
+    MOV R1, 5
+    MOV R2, 0
+    JMP req_write
+req_write:
+    MOV.H [R3 + 0x0A], R1
+    MOV [R3 + 0x0C], R2
+    MOV R1, R5
+    MOV R0, 0x12
+    ECALL
+    JMP bus_drain
+
+bus_fail:
+    MOV R1, bus_stopped
+    MOV R2, 1
+    MOV [R1], R2
+    JMP bus_wait
+
+.align 4096
+.data
+event_seq:
+    .word 1
+reg_order_next:
+    .word 1
+bus_stopped:
+    .word 0
+
+.bss
+.align 16
+subscriptions:
+    .space 4096
+
+.section .program.policy
+.org 0x053F0000
+.entry policy_main
+.capability iflow.property.read
+.capability iflow.route.decision
+
+; Politica V4-2. En arranque (R0=0) registra MSG_RECEIVED y sale. En callback
+; (R0=1) lee message.content por HOST, decide y sale con USER_EXIT.
+policy_main:
+    CMP R0, 0
+    JNE policy_event
+    MOV R1, 1
+    MOV R2, 1
+    MOV R0, 0x010
+    ECALL
+    MOV R0, 0
+    ECALL
+    JMP policy_hang
+
+policy_event:
+    CMP R3, 0
+    JZ policy_no_decision
+    MOV.H R3, [R2]
+    CMP R3, 1
+    JNE policy_no_decision
+    MOV R4, [R2 + 4]
+    CMP R4, 0
+    JNE policy_no_decision
+
+    MOV R2, read_args
+    MOV R3, 52
+    MOV R4, result_buffer
+    MOV R5, 1024
+    MOV R0, 0x0100
+    MOV R1, 0
+    HOST
+
+    CMP R0, 0
+    JNE read_failed
+    MOV R8, result_buffer
+    ADD R8, 0x16
+    MOV.B R7, [R8]
+    CMP R7, 1
+    JNE read_failed
+    MOV R8, result_buffer
+    ADD R8, 0x26
+    MOV.B R7, [R8]
+    CMP R7, 0x62
+    JZ blocked
+    MOV R2, decision_deliver
+    MOV R3, 51
+    JMP decide
+
+blocked:
+    MOV R2, decision_cancel
+    MOV R3, 52
+    JMP decide
+
+read_failed:
+    MOV R2, decision_error
+    MOV R3, 50
+    JMP decide
+
+policy_no_decision:
+    MOV R0, 0
+    ECALL
+    JMP policy_hang
+
+decide:
+    MOV R4, 0
+    MOV R5, 0
+    MOV R0, 0x0300
+    MOV R1, 0
+    HOST
+    MOV R0, 0
+    ECALL
+    JMP policy_hang
+
+policy_hang:
+    JMP policy_hang
+
+; TLV {scope:"message", property:"content"}: 47 bytes de payload.
+read_args:
+    .byte 6
+    .word 47
+    .byte 1
+    .word 5
+    .byte 115, 99, 111, 112, 101
+    .byte 1
+    .word 7
+    .byte 109, 101, 115, 115, 97, 103, 101
+    .byte 1
+    .word 8
+    .byte 112, 114, 111, 112, 101, 114, 116, 121
+    .byte 1
+    .word 7
+    .byte 99, 111, 110, 116, 101, 110, 116
+
+; TLV {target:i64=0, reason:"policy"}: 46 bytes de payload.
+decision_deliver:
+    .byte 6
+    .word 46
+    .byte 1
+    .word 6
+    .byte 116, 97, 114, 103, 101, 116
+    .byte 2
+    .word 8
+    .word 0, 0
+    .byte 1
+    .word 6
+    .byte 114, 101, 97, 115, 111, 110
+    .byte 1
+    .word 6
+    .byte 112, 111, 108, 105, 99, 121
+
+; TLV {target:i64=1, reason:"blocked"}: 47 bytes de payload.
+decision_cancel:
+    .byte 6
+    .word 47
+    .byte 1
+    .word 6
+    .byte 116, 97, 114, 103, 101, 116
+    .byte 2
+    .word 8
+    .word 1, 0
+    .byte 1
+    .word 6
+    .byte 114, 101, 97, 115, 111, 110
+    .byte 1
+    .word 7
+    .byte 98, 108, 111, 99, 107, 101, 100
+
+; TLV {target:i64=2, reason:"error"}: 45 bytes de payload.
+decision_error:
+    .byte 6
+    .word 45
+    .byte 1
+    .word 6
+    .byte 116, 97, 114, 103, 101, 116
+    .byte 2
+    .word 8
+    .word 2, 0
+    .byte 1
+    .word 6
+    .byte 114, 101, 97, 115, 111, 110
+    .byte 1
+    .word 5
+    .byte 101, 114, 114, 111, 114
+
+.align 4096
+
+.data
+policy_marker:
+    .word 0x5A5A
+
+.bss
+.align 4
+result_buffer:
+    .space 1024

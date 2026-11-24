@@ -1,6 +1,6 @@
 # iflow-32 — VM de 32 bits (núcleo v3)
 
-> **Estado:** núcleo v3 aislado (340 tests); V3-1 (tiempo, quantum y watchdog configurable)
+> **Estado:** núcleo v3 aislado; V3-1 (tiempo, quantum y watchdog configurable)
 > implementado; V3-2 completado (`CORE_COUNT` 1..64, `COREID`, `SYSINFO`, atómicas, PIC por core,
 > IPI, `TARGET`, vista `CoreMemory` por core, `MachineRuntime` por core, journal concurrente por
 > mensaje, backend `.flowasm` v3 `iflow-as -f iflow-32` con ROM `FLOWROM` v3/`PRG3` y kernel guest
@@ -8,17 +8,19 @@
 > frío con NVRAM persistente); V4 loader slice completado (el kernel guest carga el `PROGRAM`,
 > mapea `W^X`, entra en modo usuario y ejecuta `HOST MESSAGE_ID` y `HOST ROUTE_DECISION`); V4
 > hub/Router slice completado (`Iflow32Activator`, `Iflow32Router` y `V3HostBridge`: una política
-> `.flow` real decide por `message.content` y el hub obtiene un `RouteOutcome`); kernel persistente
-> completado (arranque único, mailbox `TYPE_MESSAGE` + IRQ 5, `MIDENT` por unidad y retorno a
-> `HALT` tras el `ECALL`); aislamiento por unidad completado (el kernel recopia el segmento,
-> hace zero-fill hasta `memSize` y limpia la página de pila antes de cada unidad); datos/bss
+> `.flow` real decide por `message.content` y el hub obtiene un `RouteOutcome`); V4-2 completado
+> (bus de eventos en userspace, `PIDENT 0`, página compartida, anillos de entrada cruda y
+> peticiones, `BUS_WAIT`/`BUS_REGISTER`/`BUS_UNREGISTER`/`BUS_REPLY`/`BUS_ACTIVATE`, política
+> `PIDENT 1` registrada al arrancar y reactivada por evento); kernel persistente completado
+> (arranque único, mailbox `TYPE_MESSAGE` + IRQ 5, `MIDENT` por unidad y retorno a `HALT` tras el
+> `ECALL`); aislamiento por unidad completado (el kernel recopia el segmento de la política,
+> hace zero-fill hasta `memSize` y limpia la página de pila antes de cada activación); datos/bss
 > reales completados (el ensamblador v3 emite `.data`/`.bss` en `PRG3` y la política verifica
 > que los datos vuelven de la ROM y el bss se zeroa en cada unidad); load addresses arbitrarias
-> completadas (un solo `PROGRAM` en cualquier dirección 4 KiB alineada, pool dinámico de tablas
-> L2 y fixture que cruza la frontera de 4 MiB); identidad V4 reservada (`V3HostBridge` rechaza
-> `PIDENT 0` y la política usa `PIDENT 1`). Falta el resto de V4: bus de eventos formales en
-> userspace (ADR-037 §6.2; V4-1 fijado, V4-2…V4-4 pendientes), varios programas y el scheduler de
-> procesos guest.
+> completadas; identidad V4 reservada (`V3HostBridge` rechaza `PIDENT 0` y solo registra la
+> política como `PIDENT 1`). Falta el resto de V4: V4-3 (despachador secuencial y varios
+> suscriptores) y V4-4 (pruebas de orden, herencia, cancelación y aislamiento multicore), además
+> del scheduler de procesos guest.
 >
 > Este módulo implementa el contrato de ADR-037: ISA v3 de 32 bits, MMU paginada, bus MMIO,
 > dispositivos, PIC/timer y ABI `HOST` v3. No comparte núcleo, decoder, MMU, formato ROM ni ABI con
@@ -41,11 +43,12 @@
   latch único de `ROUTE_DECISION` hasta el commit o aborto de la unidad. `V3HostBridge` resuelve el
   vocabulario `scope`/`property` de `docs/prompts/diseno/iflow-32-contract.md` §7.14 contra la
   unidad abierta, aplica el write set como lote atómico y traduce `ROUTE_DECISION` a la decisión
-  del host.
-- `engine/v3`: `Iflow32Router` implementa `Router`; carga `policy.flow`, arranca el kernel una vez
-  por recarga, publica cada mensaje en el mailbox y mapea `DELIVER`→`LOG`,
-  `CANCEL_EVENT`→`DROP` y `ERROR`→`REJECT`. `Iflow32Activator` publica el router y el
-  `IflowBackend` `iflow-32` para el hub.
+  del host. Solo la política (`PIDENT 1`) se registra en el bridge; el bus (`PIDENT 0`) no recibe
+  capacidades y cualquier `HOST` suyo se deniega.
+- `engine/v3`: `Iflow32Router` implementa `Router`; carga `policy.flow` con exactamente dos
+  `PROGRAM` (bus primero, política después), arranca el kernel una vez por recarga, publica cada
+  mensaje en el mailbox y mapea `DELIVER`→`LOG`, `CANCEL_EVENT`→`DROP` y `ERROR`→`REJECT`.
+  `Iflow32Activator` publica el router y el `IflowBackend` `iflow-32` para el hub.
 
 ## Tiempo y ejecución
 
@@ -103,10 +106,13 @@ y el kernel guest decide qué se ejecuta en cada uno. `Iflow32Activator` carga a
 activar el módulo.
 
 El router exige además `config/iflow-32/policy.flow`, una ROM `FLOWROM` v3 con BIOS, BOOT y KERNEL
-más exactamente un `PROGRAM` de política. `RomParser` valida cabecera, TOC, `PRG3`, SHA-256 y
-capacidades; si el archivo falta, está corrupto o declara cero o varios programas, el backend se
-publica como no disponible, el hub aplica su política y cada ruta falla con `REJECT` y el motivo
-explícito. No hay política por defecto ni ROM embebida.
+más exactamente dos `PROGRAM` en orden bus → política. El primer `PROGRAM` es el bus, debe declarar
+cero capacidades y se ejecuta como `PIDENT 0`; el segundo es la política, declara al menos una
+capacidad y se ejecuta como `PIDENT 1`. `RomParser` valida cabecera, TOC, `PRG3`, SHA-256 y
+capacidades; si el archivo falta, está corrupto, declara otro número de programas, invierte el
+orden o incumple las capacidades, el backend se publica como no disponible, el hub aplica su
+política y cada ruta falla con `REJECT` y el motivo explícito. No hay política por defecto ni ROM
+embebida.
 
 ## Límites actuales
 
@@ -137,39 +143,32 @@ explícito. No hay política por defecto ni ROM embebida.
 - `Iflow32Router` está cableado al hub: publica `Router`/`IflowBackend` con nombre `iflow-32` y no
   participa en el fallback de 16 bits. El motor v2 (`VmPolicyEngine`/`VmConfigLoader`/
   `Iflow16Activator`) no forma parte de esta línea.
-- Ciclo de vida del slice actual: el kernel guest acepta **un solo** `PROGRAM`, lo carga durante el
-  arranque y queda en `HALT` dentro de un bucle de espera. El router arranca el kernel **una sola
-  vez** por recarga y reutiliza la VM: cada mensaje se publica con `TYPE_MESSAGE` + IRQ 5, el
-  kernel lee el handle, hace `ACK` en mailbox y PIC, fija `MIDENT`, entra en U y vuelve a `HALT`
-  tras el `ECALL` de usuario. No hay reinicio en frío ni recarga del `PROGRAM`; antes de cada
-  unidad el kernel recopia el segmento desde la ROM, hace zero-fill hasta `memSize` y limpia la
-  página de pila, de modo que la RAM del programa no se hereda entre unidades. Un fallo de ROM,
-  un trap, el watchdog o una política sin decisión producen `REJECT` explícito; tras un fault la
-  máquina no se reutiliza y las rutas siguientes responden `RESTART_REQUIRED` hasta `reload()`.
+- Ciclo de vida V4-2: el kernel guest acepta **exactamente dos** `PROGRAM` —bus primero,
+  política después— y los carga durante el arranque. El bus arranca con `PIDENT 0` y llama a
+  `BUS_WAIT`; el kernel ejecuta la política una vez (`PIDENT 1`) para que registre su suscripción
+  y salga. A partir de ahí el kernel queda en `HALT` dentro de un bucle de espera. Cada mensaje
+  se publica con `TYPE_MESSAGE` + IRQ 5: el kernel hace `ACK`, normaliza el descriptor crudo en
+  la página compartida y despierta al bus; el bus construye el marco de evento, elige al
+  suscriptor y ejecuta `BUS_ACTIVATE`. La política lee `message.content`, emite
+  `ROUTE_DECISION` y sale con `USER_EXIT`; el kernel restaura el bus, que responde y vuelve a
+  `BUS_WAIT`. El router arranca el kernel **una sola vez** por recarga y reutiliza la VM; antes
+  de cada activación el kernel recopia el segmento de la política desde la ROM, hace zero-fill
+  hasta `memSize` y limpia su pila, de modo que la RAM de la política no se hereda entre
+  unidades. La tabla del bus, su cola y su estado sí persisten. Un fallo de ROM, un trap, el
+  watchdog o una política sin decisión producen `REJECT` explícito; tras un fault la máquina no
+  se reutiliza y las rutas siguientes responden `RESTART_REQUIRED` hasta `reload()`.
   `boots()` expone el número de arranques para verificar la reutilización en tests.
-- V4 loader slice: el kernel guest acepta **un solo** `PROGRAM` en cualquier `loadAddress`
-  4 KiB alineada dentro de `0x02000000..0x7FFFD000`, con `memSize <= 64 KiB` y el rango
-  `[loadAddress, loadAddress + memSize)` sin alcanzar la guarda de pila. Valida magic/estructura
-  `PRG3`, copia el segmento al alias `0x80400000` (físico `0x02800000`), zero-fill hasta
-  `memSize`, mapea código `R/X/U`, datos/bss y pila `R/W/U` (sin `W && X` por página) y entra
-  en U con `PIDENT` 0 y el `MIDENT` que el kernel toma del handle del mailbox. El espacio de
-  usuario parte de un L1 vacío: el kernel construye las tablas L2 que necesita en un pool
-  dinámico (`0x02009000..0x0200DFFF`, máximo 5 tablas) y accede a la RAM por el alias supervisor
-  `0x90000000`. La pila vive en `0x7FFFE000 -> 0x02900000` con `SP = 0x7FFFF000` y la guarda
-  `0x7FFFD000` queda sin mapear. El fixture de política usa `.org 0x053FF000`, cruza la frontera
-  de 4 MiB y por tanto obliga a dos entradas L1 distintas; si el pool de tablas se agota, el
-  loader falla con `BAD0000C`.
-  Los datos y el bss deben empezar en páginas posteriores al código; si comparten la última
-  página de código, el loader falla con `BAD0000A` en vez de degradar `W^X`. El ensamblador v3
-  emite esos rangos con las directivas `.data` y `.bss`: `.data` alinea el final del código a
-  página y emite los datos inicializados, y `.bss` reserva el espacio zero-filled posterior a
-  las capacidades y no ocupa bytes en la ROM. La política de fixture usa ambos rangos y falla
-  con `ERROR` si una unidad hereda el marcador del bss o pierde el dato inicializado.
-  El programa llama a `HOST` para leer propiedades y emitir `ROUTE_DECISION`; la decisión vive en
-  el journal del mensaje y solo se aplica al bridge cuando el host hace `commitExecution`.
-  El host sigue siendo el único que verifica SHA-256 y nombres de capacidad (`RomParser`); el
-  guest revalida los rangos que consume. Más de un programa, `loadAddress` no alineada o fuera
-  del rango permitido, `memSize` mayor o datos que compartan página con código fallan con un
-  marcador `BADxxxxxx` explícito, sin relocación ni fallback. El aislamiento de la RAM del
-  programa entre unidades está completado; los programas múltiples y el scheduler de procesos
-  quedan pendientes en V4.
+- V4-2 loader y mapa: cada proceso tiene su L1 (copia de la raíz del kernel) y su L2; el bus usa
+  código `0x052F0000` y pila `0x052EE000`, la política código `0x053F0000` y pila `0x053EE000`.
+  La página compartida vive en `0x052C0000` (solo bus); el marco de evento de 64 KiB en
+  `0x053D0000..0x053DFFFF` usa las mismas páginas físicas en bus y política. La tabla de
+  suscripciones tiene 256 entradas de 16 B en `.bss` del bus; la entrada cruda y las peticiones
+  usan anillos de 16 ranuras. El kernel valida magic/estructura `PRG3`, `memSize <= 64 KiB`,
+  `loadAddress` alineada y rangos de código/datos; el bus debe declarar cero capacidades y la
+  política al menos una. `BUS_ACTIVATE` comprueba `PIDENT 1`, alineación y el marco fijo; no
+  revalida la suscripción, que pertenece al bus. El host sigue siendo el único que verifica
+  SHA-256 y nombres de capacidad (`RomParser`); el guest revalida los rangos que consume. Un
+  número distinto de programas, el orden invertido, capacidades incorrectas, `loadAddress` no
+  alineada o fuera del rango, `memSize` mayor o datos que compartan página con código fallan con
+  un marcador `BADxxxxxx` explícito, sin relocación ni fallback. Varias políticas y el
+  paralelismo entre eventos quedan pendientes en V4-3.

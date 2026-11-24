@@ -105,9 +105,9 @@ class Iflow32HubIntegrationTest {
 
     private static void copyPolicy(Path dir) throws IOException {
         try (InputStream rom = Iflow32HubIntegrationTest.class.getResourceAsStream(
-                "/rom/v3/policy-route.rom")) {
+                "/rom/v3/policy-bus.rom")) {
             if (rom == null) {
-                throw new IOException("missing test resource /rom/v3/policy-route.rom");
+                throw new IOException("missing test resource /rom/v3/policy-bus.rom");
             }
             Files.copy(rom, dir.resolve(Iflow32Router.POLICY_FILE));
         }
