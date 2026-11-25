@@ -23,8 +23,8 @@ public final class RomParser {
     static final int ABI_VERSION = 3;
     static final int HASH_ALGORITHM_SHA256 = 1;
     static final int MAX_ROM_SIZE = 16 * 1024 * 1024;
-    static final int MAX_TOC_ENTRIES = 256;
-    static final int MAX_PROGRAMS = 64;
+    static final int MAX_TOC_ENTRIES = 0xFFFF;
+    static final int MAX_PROGRAMS = MAX_TOC_ENTRIES - 3;
     static final int PAGE_SIZE = 4096;
 
     static final long ADDRESS_SPACE_END = 0x1_0000_0000L;

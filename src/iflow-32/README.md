@@ -113,9 +113,10 @@ activar el módulo.
 El router exige además `config/iflow-32/policy.flow`, una ROM `FLOWROM` v3 con BIOS, BOOT y KERNEL
 más entre dos y 64 `PROGRAM` en orden bus → políticas. El primer `PROGRAM` es el bus, debe declarar
 cero capacidades y se ejecuta como `PIDENT 0`; cada uno de los siguientes es una política, declara
-al menos una capacidad y recibe `PIDENT 1..63` en orden. `RomParser` valida cabecera, TOC, `PRG3`,
-SHA-256 y capacidades; si el archivo falta, está corrupto, declara menos de dos o más de 64
-programas, invierte el orden o incumple las capacidades, el backend se publica como no disponible,
+al menos una capacidad y recibe `PIDENT 1..63` en orden. `RomParser` valida cabecera, TOC (hasta
+65535 entradas), `PRG3`, SHA-256 y capacidades. El router sigue limitado a 2..64 programas hasta
+V4-3a.1; si el archivo falta, está corrupto, declara menos de dos o más de 64 programas, invierte
+el orden o incumple las capacidades, el backend se publica como no disponible,
 el hub aplica su política y cada ruta falla con `REJECT` y el motivo explícito. No hay política por
 defecto ni ROM embebida.
 

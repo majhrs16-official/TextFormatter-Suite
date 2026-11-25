@@ -37,9 +37,10 @@ Estado verificado:
   de 2..64 `PROGRAM` (bus + 1..63 políticas), `PIDENT` de 16 bits, tabla de 256 suscripciones e
   instantánea fija, con orden `(runlevel, reg_order)`, herencia de marco/`cancelled`/payload y una
   única decisión por unidad. La corrección V4-3a.1 — PID de 32 bits y capacidad derivada de la RAM —
-  está pendiente. V4-3b (paralelismo e intercalado entre eventos distintos), V4-4 (pruebas de
-  contrato) y el scheduler de procesos guest siguen pendientes. Su suite y el gate están verdes
-  para el alcance provisional.
+  está pendiente. El TOC v3 ya admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y
+  assembler; el runtime sigue limitado a 2..64 hasta V4-3a.1. V4-3b (paralelismo e intercalado entre
+  eventos distintos), V4-4 (pruebas de contrato) y el scheduler de procesos guest siguen pendientes.
+  Su suite y el gate están verdes para el alcance provisional.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
@@ -116,6 +117,9 @@ Completado con límites provisionales de V4-3a:
   `Iflow32HubIntegrationTest` cubren el flujo, incluido el rechazo de una ROM con un solo
   `PROGRAM`, el orden invertido y una política sin capacidades. La corrección V4-3a.1 elimina
   estos topes.
+- **TOC v3 ampliado:** `RomParser` y el assembler aceptan hasta 65535 entradas (máximo 65532
+  `PROGRAM`); el runtime conserva 2..64 hasta V4-3a.1. La regresión está cubierta por
+  `RomParserTest.acceptsTocAboveLegacyLimit` y `test/v3/run.js`.
 
 Pendiente:
 
@@ -127,9 +131,10 @@ Pendiente:
   `reg_order`, `event_seq` y `request_id` de 32 bits sin wrap; y actualización de `Iflow32Router`,
   `V3HostBridge`, kernel, bus, fixture, pruebas y documentación. El contrato delegado
   `docs/prompts/diseno/iflow-32-contract.md` §6 (CSR `PIDENT`), §8 (máximo de `PROGRAM`), §9
-  (carga) y §10 (tabla de límites) ya quedó alineado en esta corrección; el TOC v3 de 256 entradas
-  sigue siendo un límite de formato y no un tope de 64. El ABI de servicios no cambia; cambian los
-  anchos y los límites. No se declara V4-3 cerrado hasta completar V4-3a.1 y V4-3b.
+  (carga) y §10 (tabla de límites) ya quedó alineado en esta corrección; el TOC v3 admite 65535
+  entradas (máximo 65532 `PROGRAM`) y el runtime sigue limitado a 64 hasta V4-3a.1. El ABI de
+  servicios no cambia; cambian los anchos y los límites. No se declara V4-3 cerrado hasta completar
+  V4-3a.1 y V4-3b.
 - **V4-3b — Paralelismo entre eventos.** Permitir eventos distintos en paralelo o intercalados en
   cores distintos, con contexto aislado, manteniendo la serialización y la herencia de un mismo
   evento. V4-3 no se declara cerrado hasta completar V4-3a.1 y V4-3b.

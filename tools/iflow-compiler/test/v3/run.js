@@ -75,10 +75,10 @@ function bytesOf(source, options = {}) {
   return new AssemblerV3().assemble(source, 'test.flowasm', options);
 }
 
-function minimalRom(extra = '') {
+function minimalRom(extra = '', biosOrg = 0x1000) {
   return `
 .section .bios
-.org 0x00001000
+.org 0x${biosOrg.toString(16).padStart(8, '0')}
 .entry start
 start:
   MOV R0, 0
@@ -193,6 +193,18 @@ test('builds a valid three-segment ROM with hashes and reset vector', () => {
       crypto.createHash('sha256').update(segment.bytes).digest('hex'),
       rom.subarray(toc + 24, toc + 56).toString('hex'));
   });
+});
+
+test('assembles more than the legacy 256-entry TOC limit', () => {
+  let extra = '';
+  for (let i = 0; i < 257; i++) {
+    const org = 0x02000000 + i * 0x1000;
+    extra += `\n.section .program.p${i}\n.org 0x${org.toString(16)}\n.entry p${i}\np${i}:\n  NOP\n`;
+  }
+  const result = bytesOf(minimalRom(extra, 0x5000));
+  const rom = Buffer.from(result.bytes);
+  assert.strictEqual(u16(rom, 32), 260);
+  assert.strictEqual(result.segments.filter(segment => segment.type === 4).length, 257);
 });
 
 test('resolves labels, data words and align in the emitted bytes', () => {

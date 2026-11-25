@@ -113,8 +113,17 @@ class RomParserTest {
     }
 
     @Test
-    void rejectsTooManyTocEntries() {
-        assertInvalid(rom -> RomFixture.putU16(rom, 32, 257));
+    void rejectsTocCountThatDoesNotFit() {
+        assertInvalid(rom -> RomFixture.putU16(rom, 32, 0xFFFF));
+    }
+
+    @Test
+    void acceptsTocAboveLegacyLimit() {
+        byte[] rom = RomFixture.manyPrograms(257);
+        RomImage image = RomParser.parse(rom);
+
+        assertEquals(260, image.header().tocCount());
+        assertEquals(257, image.programs().size());
     }
 
     @Test
@@ -129,17 +138,6 @@ class RomParserTest {
         assertInvalid(RomFixture.standard()
                 .bios(new byte[]{1, 2, 3, 4}, RomFixture.PAGE)
                 .build());
-    }
-
-    @Test
-    void rejectsMoreThan64Programs() {
-        RomFixture.Builder builder = RomFixture.standard();
-        for (int i = 1; i <= 64; i++) {
-            builder.program(new byte[]{0, 0, 0, 0},
-                    RomFixture.USER_BASE + i * RomFixture.PAGE,
-                    RomFixture.PAGE);
-        }
-        assertInvalid(builder.build());
     }
 
     @Test

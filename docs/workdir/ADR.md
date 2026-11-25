@@ -1399,7 +1399,8 @@ el traspaso de estado en userspace. El host no interpreta reglas del bus.
 acceso `HOST` y sin capacidades de política. `PIDENT` es un contador de 32 bits: las políticas
 reciben `PIDENT 1..0xFFFFFFFE` y `0xFFFFFFFF` es inválido. No hay un tope fijo de 64 programas ni de
 63 políticas: el número real lo limitan la RAM física, las tablas de páginas, la tabla de
-suscripciones, el TOC v3 y el espacio de direcciones de 32 bits. El bus posee su cola, tabla y
+suscripciones, el TOC v3 (hasta 65535 entradas, es decir, hasta 65532 `PROGRAM`) y el espacio de
+direcciones de 32 bits. El bus posee su cola, tabla y
 pila; el kernel le entrega descriptores, transporta las peticiones de suscripción y activa a cada
 suscriptor con `ECALL`/`ERET`. Esta enmienda sustituye §9.3/§9.4 en el límite de programas y en la
 identidad del bus. Cualquier llamada `HOST` desde `PIDENT 0` se deniega.

@@ -245,8 +245,9 @@ este formato.
 | `.section .font.<nombre>` | 6 | `0x80003000` | `R` |
 | `.section .config.<nombre>` | 7 | `0x80004000` | `R` |
 
-Un ROM exige exactamente un `BIOS`, un `BOOT` y un `KERNEL`; admite hasta 64
-`PROGRAM`. Cada `org` debe estar alineado a 4 KiB. El ensamblador aplica las
+Un ROM exige exactamente un `BIOS`, un `BOOT` y un `KERNEL`; admite hasta 65532
+`PROGRAM` (TOC de 65535 entradas como máximo). Cada `org` debe estar alineado a 4 KiB. El
+ensamblador aplica las
 reglas por tipo de `docs/prompts/diseno/iflow-32-contract.md` §8.5: BIOS R/X en `0`,
 BOOT/KERNEL en espacio de kernel, PROGRAM en espacio de usuario con `U=1` y `W=0`,
 DATA como datos supervisor, y rechaza `W && X`.

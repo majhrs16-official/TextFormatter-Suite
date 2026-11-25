@@ -558,7 +558,7 @@ reservados no cero es `ILLEGAL_INSTRUCTION`. `PIDENT` es un contador de 32 bits:
    | 56 | 8 | reservado (0) |
 
 4. Límites y validación: `headerSize = 80`, `tocEntrySize = 64`, `hashAlgorithm = 1`;
-   `romSize <= 16 MiB`; `tocOffset >= 80` y alineado a 8; `tocCount <= 256`; hay exactamente un
+   `romSize <= 16 MiB`; `tocOffset >= 80` y alineado a 8; `tocCount <= 65535`; hay exactamente un
    segmento BIOS, uno BOOT y uno KERNEL; el número de `PROGRAM` lo limita `tocCount` y la RAM, sin
    un tope separado de 64;
    `tocOffset + tocCount*64 <= romSize`; sin desbordamiento de 32 bits; cada `loadAddress` está
@@ -617,7 +617,7 @@ reservados no cero es `ILLEGAL_INSTRUCTION`. `PIDENT` es un contador de 32 bits:
    No hace POST, no reconstruye page tables, no cambia el stack ni enciende interrupciones.
 3. El kernel inicializa el scheduler, la cola, las syscalls y los timers; carga los segmentos
    `PROGRAM` por TOC directa, sin filesystem, verificando hash y `PRG3`, y crea un proceso por
-   programa. El número de programas lo limitan `tocCount` (máximo 256 entradas de TOC) y la RAM; no
+   programa. El número de programas lo limitan `tocCount` (máximo 65535 entradas de TOC) y la RAM; no
    hay un tope separado de 64. Los programas no son relocalizables en v3.0: el linker fija
    `loadAddress`; el kernel mapea el rango de código R/X y el de datos/bss R/W, ambos con `U = 1` y
    `W^X`, y zero-fill desde `max(dataEnd, codeEnd)` hasta `memSize`. Los datos de programa no se
@@ -637,8 +637,8 @@ reservados no cero es `ILLEGAL_INSTRUCTION`. `PIDENT` es un contador de 32 bits:
 | RAM por VM | 64 MiB | 16 MiB–1 GiB configurable; 4 GiB máximo arquitectónico |
 | ROM | 16 MiB | fijo por mapa |
 | Frames | 4 KiB | asignación dispersa bajo demanda |
-| TOC | 256 entradas | 64 bytes por entrada; límite de formato |
-| Programas | ≤ 253 | TOC 256 − BIOS/BOOT/KERNEL; `PIDENT` 0..0xFFFF_FFFE; el límite real es la RAM |
+| TOC | 65535 entradas | 64 bytes por entrada; `tocCount` u16; límite de formato |
+| Programas | ≤ 65532 | TOC 65535 − BIOS/BOOT/KERNEL; `PIDENT` 0..0xFFFF_FFFE; el límite real es la RAM |
 | Núcleos por VM | 1..64 | configurable (`CORE_COUNT`); `iflow-16` = 1 por diseño; `>1` exige V3-2 |
 | TLV por buffer | 1 MiB | validado en un único punto |
 | Payload sync | 64 KiB | configurable; exceso `DENIED` |

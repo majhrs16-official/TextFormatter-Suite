@@ -39,6 +39,20 @@ final class RomFixture {
                 .program(new byte[]{0, 0, 0, 0}, USER_BASE, PAGE);
     }
 
+    static byte[] manyPrograms(int count) {
+        int tocBytes = 80 + (count + 3) * 64;
+        int biosLoad = (tocBytes + PAGE - 1) & ~(PAGE - 1);
+        Builder builder = new Builder()
+                .segment(RomSegmentType.BIOS.code(), R | X, biosLoad, biosLoad, PAGE,
+                        new byte[]{0, 0, 0, 0})
+                .boot(new byte[]{0, 0, 0, 0}, KERNEL_BASE, PAGE)
+                .kernel(new byte[]{0, 0, 0, 0}, KERNEL_LOAD, PAGE);
+        for (int i = 0; i < count; i++) {
+            builder.program(new byte[]{0, 0, 0, 0}, USER_BASE + i * PAGE, PAGE);
+        }
+        return builder.build();
+    }
+
     static byte[] programData(byte[] code, byte[] data, List<String> capabilities) {
         byte[] blob = capabilities(capabilities);
         int codeOffset = 32;

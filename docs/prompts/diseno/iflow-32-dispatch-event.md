@@ -50,9 +50,9 @@ capacidad real la fija la RAM física y las tablas, no un contador estrecho.
 
 **Programas.** No hay un máximo contractual de 64 `PROGRAM` ni de 63 políticas. El cargador acepta
 el bus y tantas políticas como permitan la RAM física, las tablas de páginas y el espacio de
-direcciones. El TOC v3 puede limitar el número de segmentos del contenedor; ese límite de formato
-no se convierte en un tope de 64. Si no hay frames o tablas, la carga falla explícitamente y no
-reutiliza un `pid` en silencio.
+direcciones. El TOC v3 admite hasta 65535 entradas (u16), lo que deja hasta 65532 `PROGRAM`; ese
+límite de formato no se convierte en un tope de 64. Si no hay frames o tablas, la carga falla
+explícitamente y no reutiliza un `pid` en silencio.
 
 **Suscripciones.** La tabla es una estructura de capacidad dinámica; cada entrada activa ocupa
 16 B y el bus mantiene su cuenta en 32 bits. La instantánea de un evento tiene exactamente el
