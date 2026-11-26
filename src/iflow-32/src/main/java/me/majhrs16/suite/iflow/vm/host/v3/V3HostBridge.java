@@ -40,9 +40,9 @@ import me.majhrs16.suite.api.sync.SyncSurface;
  * pretending to store a write. Committed writes arrive through
  * {@link #applyPropertyWrites(List)} and are applied as one batch.</p>
  *
- * <p>Only verified policy identities are registered in the {@code PIDENT 1..63}
- * range. {@code PIDENT 0} is the event bus and never receives a {@code HOST}
- * capability.</p>
+ * <p>Only verified policy identities are registered in the
+ * {@code PIDENT 1..0xFFFFFFFE} range. {@code PIDENT 0} is the event bus and
+ * never receives a {@code HOST} capability; {@code 0xFFFFFFFF} is invalid.</p>
  */
 public final class V3HostBridge implements HostBridge {
 
@@ -89,8 +89,10 @@ public final class V3HostBridge implements HostBridge {
                 throw new IllegalArgumentException(
                         "PIDENT 0 is the event bus and has no HOST identity");
             }
-            if (pident < 1 || pident > 63) {
-                throw new IllegalArgumentException("PIDENT must be 1..63 for HOST: " + pident);
+            if (pident == -1) {
+                throw new IllegalArgumentException(
+                        "PIDENT must be 1..0xFFFFFFFE for HOST: "
+                                + Integer.toUnsignedString(pident));
             }
             copy.put(pident, Objects.requireNonNull(entry.getValue(), "identity"));
         }

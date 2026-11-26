@@ -126,15 +126,18 @@ class CsrFileTest {
     }
 
     @Test
-    void pidentAcceptsOnlyProgramIndicesOrNoIdentity() {
-        csrs.write(Csr.PIDENT, 63, 0);
-        assertEquals(63, csrs.read(Csr.PIDENT));
+    void pidentAcceptsTheFullUnsignedProgramRangeAndRejectsNoIdentity() {
+        csrs.write(Csr.PIDENT, 0, 0);
+        assertEquals(0, csrs.read(Csr.PIDENT));
 
-        csrs.write(Csr.PIDENT, CsrFile.NO_IDENTITY, 0);
-        assertEquals(CsrFile.NO_IDENTITY, csrs.read(Csr.PIDENT));
+        csrs.write(Csr.PIDENT, 64, 0);
+        assertEquals(64, csrs.read(Csr.PIDENT));
+
+        csrs.write(Csr.PIDENT, 0xFFFF_FFFE, 0);
+        assertEquals(0xFFFF_FFFE, csrs.read(Csr.PIDENT));
 
         MachineFault fault = assertThrows(MachineFault.class,
-                () -> csrs.write(Csr.PIDENT, 64, 0));
+                () -> csrs.write(Csr.PIDENT, CsrFile.NO_IDENTITY, 0));
         assertEquals(MachineFault.Code.ILLEGAL_INSTRUCTION, fault.code());
     }
 

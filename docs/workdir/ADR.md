@@ -1,6 +1,6 @@
 # ADR — TextFormatter Suite v1.0 (pre-release)
 
-Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-24
+Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-25
 
 > **Documento vivo:** se actualiza en el mismo cambio que introduce una decisión de arquitectura.
 > Solo conserva decisiones vigentes; el historial cerrado, las fases y el estado operativo viven en
@@ -1351,8 +1351,9 @@ es multinúcleo intra-VM; se añaden §1.9, §6.1 y §7.12, y se corrigen §4 (e
 §5.8/§5.9 (IPI y dispositivos), §6.4, §10 y §12. **Enmendada el 2026-11-24:** se añade §6.2
 (bus de eventos formales en userspace) y se deroga §6.7/§9.4 en la propiedad lógica de la cola:
 el kernel conserva la captura IRQ, la cola de ingreso y `MIDENT`; el despacho lógico vive en
-userspace. §6.2.3 fija el despachador secuencial de V4-3a; V4-3b (paralelismo entre eventos)
-queda pendiente.
+userspace. **Enmendada el 2026-11-25:** §6.2.3 fija el despachador secuencial y el mapa dinámico de
+V4-3a.1 (`PIDENT` de 32 bits, capacidad derivada de la RAM/tablas/TOC); V4-3b (paralelismo entre
+eventos) queda pendiente.
 **Alcance (ADR-038, 2026-11-15):** este contrato rige el motor `iflow-32`; no prohíbe la línea
 separada `iflow-16`, que se rige por ADR-038 y conserva **un único vCPU por diseño**.
 
@@ -1430,8 +1431,8 @@ números de servicio, el estado de retorno y el layout de petición/respuesta qu
 
 **Marco de evento.** El evento vive en un marco de hasta 64 KiB, alineado a 16 bytes. Los campos
 numéricos son little-endian. Estos límites amplían §10 del contrato: `EVENT_FRAME_MAX = 64 KiB`; la
-tabla de suscripciones no tiene un máximo fijo de 256 y crece mientras haya memoria. No se mantiene
-una copia alternativa.
+tabla de suscripciones no tiene un máximo contractual de 256: su capacidad la fija el heap
+reservado del bus y un registro sin entrada devuelve `FULL`. No se mantiene una copia alternativa.
 
 | Offset | Campo | Tipo | Regla |
 |---:|---|---|---|
@@ -1530,11 +1531,11 @@ registra como máximo un `ROUTE_DECISION` en la unidad; una segunda decisión es
 suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxito falso.
 
 **Entrega V4.** V4-1 queda fijado en §6.2.1 (layout, tabla y `ECALL`); V4-2 define la cola de
-ingreso y el puente kernel → bus; V4-3a fija el despachador secuencial por evento y el mapa de
-marcos en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4 cubre las pruebas de orden,
-herencia, cancelación, `EVENT_ANY`, conflicto de suscripción, `DECISION_CONFLICT` y aislamiento
-multicore. La corrección V4-3a.1 elimina los topes provisionales de 16 bits/63/256 y generaliza el
-cargador a un número de políticas limitado por la RAM.
+ingreso y el puente kernel → bus; V4-3a.1 fija el despachador secuencial, el mapa dinámico y los
+contadores anchos en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4 cubre las pruebas de
+orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción, `DECISION_CONFLICT` y
+aislamiento multicore. La corrección V4-3a.1 elimina los topes provisionales de 16 bits/63/256 y
+generaliza el cargador a un número de políticas limitado por la RAM.
 
 #### 6.2.2. Puente kernel → bus de V4-2 (fijado 2026-11-24)
 
@@ -1598,7 +1599,7 @@ devuelve el estado en `R0`. Hay `FENCE` antes del traspaso. Un `USER_EXIT` fuera
 `BUS_ACTIVATE` termina al proceso y el kernel vuelve al planificador.
 
 **Mapa vigente.** El mapa de marcos y de procesos es el de §6.2.3. V4-2 usaba un único par
-bus/política; V4-3a lo generaliza a una L1/L2 por proceso y a un número de políticas limitado por
+bus/política; V4-3a.1 lo generaliza a una L1/L2 por proceso y a un número de políticas limitado por
 la RAM, no por un tope de 63. El aislamiento lo impone `PTBR`; la página compartida sigue siendo
 exclusiva del bus.
 
@@ -1610,18 +1611,17 @@ descriptor crudo, despierta al bus, el bus construye el evento y activa a los su
 orden; al salir el último, el bus vuelve a `BUS_WAIT` y el kernel queda en `HALT`. No hay despacho
 lógico en el kernel ni éxito si falta el bus o una política.
 
-#### 6.2.3. Despachador secuencial de V4-3a (fijado 2026-11-24)
+#### 6.2.3. Despachador secuencial y mapa dinámico de V4-3a.1 (fijado 2026-11-25)
 
-**Alcance.** V4-3a generaliza el cargador de un único par bus/política a un bus y un número de
-políticas limitado por la RAM, y ejecuta el despachador secuencial por evento. El bus construye una
-instantánea inmutable de todas las suscripciones activas que coinciden por tipo exacto o
-`EVENT_ANY`, la ordena por `(runlevel, reg_order)` y activa a cada una una sola vez. La tabla se
-congela al empezar el evento:
-una alta o baja no altera el evento en curso. El marco es el mismo para toda la cadena; las
-mutaciones, `cancelled` y el payload se heredan y hay `FENCE` antes de cada traspaso. `cancelled` es
-cooperativo: el bus no corta la cadena ni lo limpia. Un suscriptor que no decide no es un error; si
-ningún suscriptor emite `ROUTE_DECISION`, el host falla cerrado. La segunda decisión de la misma
-unidad devuelve `DECISION_CONFLICT` y no se aplica.
+**Alcance.** V4-3a fijó el despachador secuencial por evento; V4-3a.1 generaliza el cargador de un
+único par bus/política a un bus y un número de políticas limitado por la RAM, las tablas y la TOC.
+El bus construye una instantánea inmutable de todas las suscripciones activas que coinciden por tipo
+exacto o `EVENT_ANY`, la ordena por `(runlevel, reg_order)` y activa a cada una una sola vez. La
+tabla se congela al empezar el evento: una alta o baja no altera el evento en curso. El marco es el
+mismo para toda la cadena; las mutaciones, `cancelled` y el payload se heredan y hay `FENCE` antes
+de cada traspaso. `cancelled` es cooperativo: el bus no corta la cadena ni lo limpia. Un suscriptor
+que no decide no es un error; si ningún suscriptor emite `ROUTE_DECISION`, el host falla cerrado. La
+segunda decisión de la misma unidad devuelve `DECISION_CONFLICT` y no se aplica.
 
 **Orden y arranque.** Cada política se ejecuta una vez durante el arranque para que registre sus
 suscripciones con `BUS_REGISTER`; el kernel las arranca en orden de `PIDENT` (`1..policy_count`) y
@@ -1631,9 +1631,10 @@ despierta al bus; el bus despacha y vuelve a `BUS_WAIT`. No hay despacho lógico
 orden es `(runlevel, reg_order)`, con `EARLY = 0`, `NORMAL = 1`, `LATE = 2` y `MONITOR = 3`;
 `reg_order` es monotónico y no se reutiliza.
 
-**Mapa de V4-3a.** El bus conserva `PIDENT 0`, sin `HOST`; las políticas usan
+**Mapa de V4-3a.1.** El bus conserva `PIDENT 0`, sin `HOST`; las políticas usan
 `PIDENT 1..0xFFFFFFFE`. Cada proceso tiene L1/L2 propias. El bus usa su L2 y mapea además la página
-compartida y el marco; cada política apunta el índice 20 de su L1 a la L2 compartida del marco.
+compartida, el marco y su heap; cada política apunta el índice 20 de su L1 a la L2 compartida del
+marco.
 
 | Rango virtual | Uso |
 |---|---|
@@ -1641,17 +1642,24 @@ compartida y el marco; cada política apunta el índice 20 de su L1 a la L2 comp
 | `0x052EE000..0x052EEFFF` | Pila del bus; `SP = 0x052EF000`. |
 | `0x052F0000..0x052FFFFF` | Código, datos y bss del bus; hasta 64 KiB. |
 | `0x053D0000..0x053DFFFF` | Marco de evento, 64 KiB; mismas páginas físicas en bus y políticas. |
+| `0x05400000..0x055FFFFF` | Heap del bus: tabla de suscripciones (1 MiB, 65536 entradas de 16 B) y snapshot (1 MiB). |
 | `0x06000000 + (p-1)*0x20000` | Código, datos y bss de la política `p`; hasta 64 KiB. |
 | `... + 0x10000` | Pila de la política `p`; `SP = ... + 0x11000`. |
 
-Físico: `0x028C0000` página compartida, `0x028C1000..0x028D0FFF` marco de 64 KiB, `0x028D1000`
-pila del bus, `0x028D2000` código del bus y `0x028E2000 + (p-1)*0x11000` pila de la política `p`;
-su código empieza en `+0x1000`. El alias del kernel cubre 8 MiB (`0x80400000..0x80BFFFFF` →
-`0x02800000..0x02FFFFFF`). El bus usa L1 `0x02080000` y L2 `0x02081000`; la política `p` usa L1
-`0x02080000 + p*0x2000` y L2 `+0x1000`; la L2 compartida del marco vive en `0x02100000`. Este mapa
-fijo es la implementación provisional de V4-3a: el stride físico y el pool L2 agotan el espacio
-antes de la RAM. La corrección V4-3a.1 debe asignar frames y tablas dinámicamente para que el
-número de políticas lo limite la memoria disponible, no el stride.
+Físico fijo del bus: `0x028C0000` página compartida, `0x028C1000..0x028D0FFF` marco de 64 KiB,
+`0x028D1000` pila, `0x028D2000` código y `0x02900000..0x02AFFFFF` heap (tabla de 65536 entradas en
+`0x02900000`, snapshot en `0x02A00000`). La L2 del heap del bus vive en `0x028E2000`, mapeada por la
+entrada L1 21. El bus usa L1 `0x02080000` y L2 `0x02081000`; la L2 compartida del marco vive en `0x02100000`.
+
+El kernel asigna desde `0x02B00000` el array de descriptores (64 B por programa), el array de
+contextos (128 B por programa), el contexto idle (una página) y, por cada política, una L1, una L2,
+las páginas de código para `memSize` y una página de pila. El bus no consume ese heap: usa los
+frames fijos de arriba. El límite es `0x02000000 + RAM_SIZE` (64 MiB por defecto, `0x06000000`); si
+el heap o las tablas se agotan, la carga falla con `out_of_memory`. El alias del kernel
+`0x90000000..0x93FFFFFF` cubre los 64 MiB de RAM: L1 576 usa `0x02005000` y L1 577..591 usan 15 L2
+en `0x023F0000..0x023FEFFF`; el alias `0x80400000..0x80BFFFFF` cubre 8 MiB. El kernel se carga en
+`0x80001000` y su `memSize` no supera `0x3D0000` para reservar esas L2 y la pila. Este mapa
+dinámico sustituye el stride físico fijo de V4-3a.
 
 **Concurrencia.** V4-3a despacha cada evento en el core 0; los demás cores no participan y quedan
 en `HALT`. V4-3b deberá permitir eventos distintos en paralelo o intercalados en cores distintos,

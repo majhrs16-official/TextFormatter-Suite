@@ -38,9 +38,15 @@ class V3HostBridgeTest {
     }
 
     @Test
-    void rejectsPidentOutsideThePolicyRange() {
-        assertThrows(IllegalArgumentException.class, () -> bridge(Map.of(64,
-                new ProgramIdentity("sha256-policy", Set.of()))));
+    void acceptsWidePidentsAndRejectsNoIdentity() {
+        V3HostBridge wide = bridge(Map.of(64,
+                new ProgramIdentity("sha256-policy", Set.of()),
+                0xFFFF_FFFE, new ProgramIdentity("sha256-last", Set.of())));
+        assertTrue(wide.verifyProgram(64));
+        assertTrue(wide.verifyProgram(0xFFFF_FFFE));
+
+        assertThrows(IllegalArgumentException.class, () -> bridge(Map.of(0xFFFF_FFFF,
+                new ProgramIdentity("sha256-invalid", Set.of()))));
     }
 
     @Test

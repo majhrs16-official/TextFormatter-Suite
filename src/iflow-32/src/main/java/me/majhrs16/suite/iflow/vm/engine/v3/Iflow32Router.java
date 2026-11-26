@@ -46,14 +46,15 @@ import me.majhrs16.suite.iflow.vm.rom.RomProgram;
  * Router of the {@code iflow-32} engine.
  *
  * <p>Loads one validated v3 ROM ({@code policy.flow}) and evaluates each
- * {@code (message × recipient)} pair on a real v3 machine. The ROM contains
- * between two and 64 {@code PROGRAM} segments in TOC order: the userspace event
- * bus ({@code PIDENT 0}, no {@code HOST} capabilities) followed by one or more
- * routing policies ({@code PIDENT 1..63}). The host maps the ROM, hands a
- * {@code MIDENT} to the guest and lets each policy call {@code HOST}. The guest
- * returns at most one {@code ROUTE_DECISION}; a second decision is rejected with
- * {@code DECISION_CONFLICT}. The host applies the committed journal and maps the
- * ABI target to a {@link PolicyTarget}.</p>
+ * {@code (message × recipient)} pair on a real v3 machine. The ROM contains at
+ * least two {@code PROGRAM} segments in TOC order: the userspace event bus
+ * ({@code PIDENT 0}, no {@code HOST} capabilities) followed by one or more
+ * routing policies ({@code PIDENT 1..0xFFFFFFFE}). The number of policies is
+ * limited by the RAM and the page tables, not by a fixed cap. The host maps the
+ * ROM, hands a {@code MIDENT} to the guest and lets each policy call {@code HOST}.
+ * The guest returns at most one {@code ROUTE_DECISION}; a second decision is
+ * rejected with {@code DECISION_CONFLICT}. The host applies the committed
+ * journal and maps the ABI target to a {@link PolicyTarget}.</p>
  *
  * <p>Lifecycle of this slice: the guest kernel loads every program and, on the
  * first {@code BUS_WAIT}, starts each policy once so it registers its
@@ -90,12 +91,9 @@ public final class Iflow32Router implements Router, AutoCloseable {
     /**
      * First policy identity reserved by ADR-037 §6.2. {@code PIDENT 0} belongs
      * to the event bus and has no {@code HOST} access; policies use
-     * {@code 1..63}.
+     * {@code 1..0xFFFFFFFE}.
      */
     public static final int POLICY_PIDENT = 1;
-
-    /** Maximum number of policies loaded in one ROM ({@code PIDENT 1..63}). */
-    public static final int MAX_POLICIES = 63;
 
     private static final int MAX_SLICES = 4_000;
 
@@ -343,8 +341,8 @@ public final class Iflow32Router implements Router, AutoCloseable {
         try {
             RomImage image = RomParser.parse(Files.readAllBytes(file));
             int programs = image.programs().size();
-            if (programs < 2 || programs > MAX_POLICIES + 1) {
-                unavailable("policy.flow must contain between two and 64 PROGRAM "
+            if (programs < 2) {
+                unavailable("policy.flow must contain at least two PROGRAM "
                         + "segments (bus, policies); found " + programs);
                 return;
             }

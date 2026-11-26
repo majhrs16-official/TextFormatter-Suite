@@ -88,12 +88,12 @@ class Iflow32RouterTest {
         Iflow32Router router = newRouter(configDir);
         try {
             assertFalse(router.isAvailable());
-            assertTrue(router.lastError().contains("between two and 64 PROGRAM"),
+            assertTrue(router.lastError().contains("at least two PROGRAM"),
                     router.lastError());
             RouteOutcome outcome = router.route(
                     message(Actor.unknown("emitter"), "allow"), Actor.unknown("recipient"));
             assertEquals(PolicyTarget.REJECT, outcome.decision().target());
-            assertTrue(outcome.decision().reason().contains("between two and 64 PROGRAM"),
+            assertTrue(outcome.decision().reason().contains("at least two PROGRAM"),
                     outcome.decision().reason());
         } finally {
             router.close();

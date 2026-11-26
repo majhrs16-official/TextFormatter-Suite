@@ -144,9 +144,9 @@ public final class CsrFile {
             }
             case SCRATCH -> scratch = value;
             case PIDENT -> {
-                if (value != NO_IDENTITY && (value < 0 || value > 63)) {
+                if (value == NO_IDENTITY) {
                     throw MachineFault.illegalInstruction(pc,
-                            "PIDENT must be 0..63 or 0xFFFFFFFF");
+                            "PIDENT must be 0..0xFFFFFFFE");
                 }
                 pident = value;
             }
