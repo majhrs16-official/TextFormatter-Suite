@@ -38,17 +38,22 @@ import me.majhrs16.suite.api.spi.PluginLogger;
  *
  * <p>The {@code LATE} policy fixture reads {@code message.content} through the v3
  * {@code HOST} ABI and decides from the first byte: a text starting with
- * {@code b} is cancelled, anything else is delivered. The decision therefore
- * cannot come from a constant policy and proves that the guest observed the
- * host message for every unit. The ROM contains the userspace event bus plus
- * three policies subscribed to the same event at {@code EARLY}, {@code NORMAL}
- * and {@code LATE}. The {@code EARLY} policy marks {@code cancelled}, the
- * {@code NORMAL} policy verifies the inherited payload and the {@code LATE}
- * policy emits the single decision, so the fixture proves the dispatch order,
- * the frame inheritance and the final decision together. The kernel is booted
- * once and reused, and the bus re-activates every subscriber for each unit.
- * Before each activation the kernel restores the policy segment and clears its
- * stack, so no unit inherits RAM from the previous one.</p>
+ * {@code b} is cancelled, a text starting with {@code d} emits a second
+ * decision to exercise {@code DECISION_CONFLICT}, and anything else is
+ * delivered. The decision therefore cannot come from a constant policy and
+ * proves that the guest observed the host message for every unit. The ROM
+ * contains the userspace event bus plus four policies subscribed to the same
+ * event. The {@code EARLY} policy is registered last, so it only runs before
+ * the two {@code NORMAL} policies if the bus orders by
+ * {@code (runlevel, reg_order)}. The first {@code NORMAL} policy verifies the
+ * inherited payload and the second one is subscribed to {@code EVENT_ANY} and
+ * attempts an overlapping exact registration. The {@code LATE} policy verifies
+ * the inherited payload and {@code cancelled} flag and emits the decision.
+ * Every policy checks the frame {@code mident}/{@code event_seq} against its
+ * activation arguments, so a cross-event frame leak fails the chain. The kernel
+ * is booted once and reused, and the bus re-activates every subscriber for
+ * each unit. Before each activation the kernel restores the policy segment and
+ * clears its stack, so no unit inherits RAM from the previous one.</p>
  */
 class Iflow32RouterTest {
 
@@ -86,6 +91,77 @@ class Iflow32RouterTest {
             assertEquals(PolicyTarget.DROP, droppedAgain.decision().target());
             assertEquals("blocked", droppedAgain.decision().reason());
             assertEquals(1, router.boots(), "the kernel must boot only once");
+        } finally {
+            router.close();
+        }
+    }
+
+    /**
+     * The EARLY policy is registered after both NORMAL policies. The payload
+     * chain only survives if runlevel is evaluated before {@code reg_order}
+     * and the NORMAL policies run in registration order. The same chain checks
+     * that {@code cancelled} and the payload written by EARLY reach LATE.
+     */
+    @Test
+    void ordersByRunlevelThenRegistrationOrderAndInheritsState() throws IOException {
+        Path configDir = policyDir(temp.resolve("iflow-32-order"));
+        Iflow32Router router = newRouter(configDir);
+        try {
+            assertTrue(router.isAvailable(), router::lastError);
+
+            RouteOutcome outcome = router.route(
+                    message(Actor.unknown("emitter"), "allow order"),
+                    Actor.unknown("recipient"));
+            assertEquals(PolicyTarget.LOG, outcome.decision().target(),
+                    outcome.decision().reason());
+            assertEquals("policy", outcome.decision().reason());
+        } finally {
+            router.close();
+        }
+    }
+
+    /**
+     * The NORMAL policy is subscribed to {@code EVENT_ANY} and attempts an
+     * exact registration of the same event type after it. The bus must return
+     * {@code CONFLICT}; any other status removes the subscriptions, so LATE
+     * cannot see the inherited payload and the chain fails closed.
+     */
+    @Test
+    void acceptsEventAnyAndRejectsOverlappingRegistration() throws IOException {
+        Path configDir = policyDir(temp.resolve("iflow-32-any"));
+        Iflow32Router router = newRouter(configDir);
+        try {
+            assertTrue(router.isAvailable(), router::lastError);
+
+            RouteOutcome outcome = router.route(
+                    message(Actor.unknown("emitter"), "allow any"),
+                    Actor.unknown("recipient"));
+            assertEquals(PolicyTarget.LOG, outcome.decision().target(),
+                    outcome.decision().reason());
+            assertEquals("policy", outcome.decision().reason());
+        } finally {
+            router.close();
+        }
+    }
+
+    /**
+     * LATE emits DELIVER and then CANCEL_EVENT for the same unit. The host
+     * rejects the second with {@code DECISION_CONFLICT}; the router must keep
+     * the first decision instead of applying the cancel or failing the unit.
+     */
+    @Test
+    void keepsFirstDecisionWhenSecondConflicts() throws IOException {
+        Path configDir = policyDir(temp.resolve("iflow-32-conflict"));
+        Iflow32Router router = newRouter(configDir);
+        try {
+            assertTrue(router.isAvailable(), router::lastError);
+
+            RouteOutcome outcome = router.route(
+                    message(Actor.unknown("emitter"), "double decision"),
+                    Actor.unknown("recipient"));
+            assertEquals(PolicyTarget.LOG, outcome.decision().target(),
+                    outcome.decision().reason());
+            assertEquals("policy", outcome.decision().reason());
         } finally {
             router.close();
         }
@@ -153,12 +229,15 @@ class Iflow32RouterTest {
             Actor emitter = Actor.unknown("emitter");
             Actor recipient = Actor.unknown("recipient");
             CountDownLatch start = new CountDownLatch(1);
+            List<Message> messages = new ArrayList<>();
             List<Future<RouteOutcome>> futures = new ArrayList<>();
             for (int index = 0; index < 3; index++) {
-                String text = index == 2 ? "block parallel" : "allow parallel " + index;
+                Message candidate = message(emitter,
+                        index == 2 ? "block parallel" : "allow parallel " + index);
+                messages.add(candidate);
                 futures.add(callers.submit(() -> {
                     start.await();
-                    return router.route(message(emitter, text), recipient);
+                    return router.route(candidate, recipient);
                 }));
             }
             start.countDown();
@@ -166,14 +245,22 @@ class Iflow32RouterTest {
             Set<String> cores = new HashSet<>();
             int dropped = 0;
             int delivered = 0;
-            for (Future<RouteOutcome> future : futures) {
-                RouteOutcome outcome = future.get(30, TimeUnit.SECONDS);
+            for (int index = 0; index < futures.size(); index++) {
+                RouteOutcome outcome = futures.get(index).get(30, TimeUnit.SECONDS);
                 String reason = outcome.decision().reason();
                 assertTrue(reason.matches("core\\d{2}"), reason);
                 cores.add(reason);
-                if (outcome.decision().target() == PolicyTarget.DROP) {
+                // Each future is tied to its own message and its own frame.
+                // A cross-event frame leak changes this target or the guest
+                // mident/event_seq check, so the chain fails closed.
+                PolicyTarget expected = index == 2 ? PolicyTarget.DROP : PolicyTarget.LOG;
+                assertEquals(expected, outcome.decision().target(),
+                        "event " + index + ": " + reason);
+                assertEquals(messages.get(index).id(), outcome.message().id(),
+                        "event " + index + " must keep its own message");
+                if (expected == PolicyTarget.DROP) {
                     dropped++;
-                } else if (outcome.decision().target() == PolicyTarget.LOG) {
+                } else {
                     delivered++;
                 }
             }

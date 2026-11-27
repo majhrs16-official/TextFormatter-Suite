@@ -3070,22 +3070,43 @@ worker_count:
 .entry policy1_main
 .capability iflow.property.read
 
-; Politica 1: EARLY. Marca cancelled y escribe el primer payload.
+; Politica 1: NORMAL, registrada antes que la politica 2. Comprueba que la
+; politica EARLY ya marco cancelled y escribio el primer payload, y escribe
+; el segundo. Si el bus ordena por reg_order antes que por runlevel, esta
+; politica se ejecuta antes que la EARLY y la cadena no llega a decision.
 policy1_main:
     CMP R0, 0
     JNE policy1_event
     MOV R1, 1
-    MOV R2, 0
+    MOV R2, 1
     MOV R0, 0x010
     ECALL
     MOV R0, 0
     ECALL
     JMP policy1_hang
 policy1_event:
+    MOV R5, R1
+    MOV R6, R3
+    MOV R3, [R2 + 8]
+    CMP R3, R5
+    JNE policy1_skip
+    MOV R3, [R2 + 0x0C]
+    CMP R3, R6
+    JNE policy1_skip
+    MOV.H R3, [R2]
+    CMP R3, 1
+    JNE policy1_skip
+    MOV R3, [R2 + 4]
+    CMP R3, 1
+    JNE policy1_skip
+    MOV R3, [R2 + 0x20]
+    CMP R3, 0x4A4A4A4A
+    JNE policy1_skip
     MOV R3, 0x13572468
     MOV [R2 + 0x20], R3
     MOV R1, 1
     AMOSWAP.W R4, R1, [R2 + 4]
+policy1_skip:
     MOV R0, 0
     ECALL
     JMP policy1_hang
@@ -3104,7 +3125,11 @@ policy1_marker:
 .capability iflow.property.read
 
 ; Politica 2: NORMAL, suscrita a EVENT_ANY. Verifica la herencia de la politica
-; 1 y escribe el segundo payload.
+; 1 y escribe el tercer payload. Despues del alta ANY intenta un alta exacta
+; del mismo tipo: el bus debe rechazarla con CONFLICT. Cualquier otro estado
+; retira las altas para que la cadena no llegue a decision; si aceptara la
+; exacta, retira exacta y ANY para no dejar una activacion unica que oculte
+; el fallo.
 policy2_main:
     CMP R0, 0
     JNE policy2_event
@@ -3112,17 +3137,54 @@ policy2_main:
     MOV R2, 1
     MOV R0, 0x010
     ECALL
+    MOV R10, R1
+    MOV R1, 1
+    MOV R2, 1
+    MOV R0, 0x010
+    ECALL
+    CMP R0, 3
+    JZ policy2_keep_any
+    CMP R0, 0
+    JNE policy2_drop_any
+    MOV R11, R1
+    MOV R1, R11
+    MOV R0, 0x011
+    ECALL
+policy2_drop_any:
+    MOV R1, R10
+    MOV R0, 0x011
+    ECALL
+    JMP policy2_registration_done
+policy2_keep_any:
+    MOV R0, 0
+    ECALL
+    JMP policy2_hang
+policy2_registration_done:
     MOV R0, 0
     ECALL
     JMP policy2_hang
 policy2_event:
+    MOV R5, R1
+    MOV R6, R3
+    MOV R3, [R2 + 8]
+    CMP R3, R5
+    JNE policy2_skip
+    MOV R3, [R2 + 0x0C]
+    CMP R3, R6
+    JNE policy2_skip
     MOV R3, [R2 + 4]
     CMP R3, 1
     JNE policy2_skip
     MOV R3, [R2 + 0x20]
     CMP R3, 0x13572468
-    JNE policy2_skip
+    JNE policy2_duplicate
     MOV R3, 0x24681357
+    MOV [R2 + 0x20], R3
+    JMP policy2_skip
+policy2_duplicate:
+    CMP R3, 0x24681357
+    JNE policy2_skip
+    MOV R3, 0xBAD00000
     MOV [R2 + 0x20], R3
 policy2_skip:
     MOV R0, 0
@@ -3144,7 +3206,9 @@ policy2_marker:
 .capability iflow.route.decision
 
 ; Politica 3: LATE. Verifica el payload heredado de la politica 2, lee el
-; mensaje por HOST y emite la unica ROUTE_DECISION de la unidad.
+; mensaje por HOST y emite la unica ROUTE_DECISION de la unidad. Si el
+; contenido empieza por 'd', emite una segunda decision para que el host
+; devuelva DECISION_CONFLICT sin sustituir la primera.
 policy3_main:
     CMP R0, 0
     JNE policy3_event
@@ -3157,6 +3221,14 @@ policy3_main:
     JMP policy3_hang
 policy3_event:
     MOV R12, R2
+    MOV R5, R1
+    MOV R6, R3
+    MOV R3, [R2 + 8]
+    CMP R3, R5
+    JNE policy3_no_decision
+    MOV R3, [R2 + 0x0C]
+    CMP R3, R6
+    JNE policy3_no_decision
     MOV R3, [R2 + 4]
     CMP R3, 1
     JNE policy3_chain
@@ -3192,10 +3264,15 @@ policy3_event:
     MOV.B R7, [R8]
     CMP R7, 0x62
     JZ blocked
+    CMP R7, 0x64
+    JZ double_decision
     MOV R6, 0
     JMP policy3_decide
 blocked:
     MOV R6, 1
+    JMP policy3_decide
+double_decision:
+    MOV R6, 3
     JMP policy3_decide
 read_failed:
     MOV R6, 2
@@ -3208,6 +3285,8 @@ policy3_chain:
 ; (core 1..63) se copia la plantilla a un buffer escribible del marco y se
 ; sustituye la razon por "coreNN" con el COREID real.
 policy3_decide:
+    CMP R6, 3
+    JZ policy3_double
     MOV R7, [R12 + 0x24]
     CMP R7, 0
     JNZ policy3_dynamic
@@ -3226,6 +3305,28 @@ policy3_static_cancel:
     MOV R2, decision_cancel
     MOV R3, 52
     JMP decide
+
+; Primera decision DELIVER, segunda CANCEL_EVENT. El host debe conservar la
+; primera y responder CONFLICT a la segunda; no se sustituye ni se entrega
+; el cancel.
+policy3_double:
+    MOV R4, 0
+    MOV R5, 0
+    MOV R0, 0x0300
+    MOV R1, 0
+    MOV R2, decision_deliver
+    MOV R3, 51
+    HOST
+    MOV R4, 0
+    MOV R5, 0
+    MOV R0, 0x0300
+    MOV R1, 0
+    MOV R2, decision_cancel
+    MOV R3, 52
+    HOST
+    MOV R0, 0
+    ECALL
+    JMP policy3_hang
 policy3_dynamic:
     MOV R8, R12
     ADD R8, 0x40
@@ -3370,3 +3471,56 @@ policy3_marker:
 .align 4
 result_buffer:
     .space 1024
+
+; ---------------------------------------------------------------------------
+.section .program.policy4
+.org 0x06060000
+.entry policy4_main
+.capability iflow.property.read
+
+; Politica 4: EARLY, registrada despues de las NORMAL. Debe ejecutarse
+; primero por runlevel aunque su reg_order sea mayor. Fija cancelled y el
+; primer payload; las demas verifican la herencia.
+policy4_main:
+    CMP R0, 0
+    JNE policy4_event
+    MOV R1, 1
+    MOV R2, 0
+    MOV R0, 0x010
+    ECALL
+    MOV R0, 0
+    ECALL
+    JMP policy4_hang
+policy4_event:
+    MOV R5, R1
+    MOV R6, R3
+    MOV R3, [R2 + 8]
+    CMP R3, R5
+    JNE policy4_skip
+    MOV R3, [R2 + 0x0C]
+    CMP R3, R6
+    JNE policy4_skip
+    MOV.H R3, [R2]
+    CMP R3, 1
+    JNE policy4_skip
+    MOV R3, [R2 + 4]
+    CMP R3, 0
+    JNE policy4_skip
+    MOV R3, [R2 + 0x20]
+    CMP R3, 0
+    JNE policy4_skip
+    MOV R3, 0x4A4A4A4A
+    MOV [R2 + 0x20], R3
+    MOV R1, 1
+    AMOSWAP.W R4, R1, [R2 + 4]
+policy4_skip:
+    MOV R0, 0
+    ECALL
+    JMP policy4_hang
+policy4_hang:
+    JMP policy4_hang
+
+.align 4096
+.data
+policy4_marker:
+    .word 0x4444

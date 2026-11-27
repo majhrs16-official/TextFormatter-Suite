@@ -41,8 +41,8 @@ Estado verificado:
   V4-3b implementado: eventos distintos se ejecutan en paralelo o intercalados en contextos
   trabajadores del bus sobre cores secundarios, con frame/L2 por evento, flag `busy` por política y
   serialización estricta de un mismo evento; `CORE_COUNT = 1` conserva el camino inline. El TOC v3
-  admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-4 (pruebas de contrato)
-  y el scheduler de procesos guest siguen pendientes. Su suite y el gate están verdes.
+  admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-4 implementado; el
+  scheduler de procesos guest sigue pendiente. Su suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
@@ -59,7 +59,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 pendiente | Implementar V4-4 (pruebas de contrato); aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno para V4-3b; V4-4 pendiente | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 (pruebas de contrato) implementado | Aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno; aceptación V4 pendiente | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -131,15 +131,21 @@ Completado:
   queda cerrado en su alcance. La regresión está en
   `Iflow32RouterTest.runsDistinctEventsInParallelAcrossSecondaryCores()` y
   `Iflow32RouterTest.dispatchesThroughBusWorkersWhenSecondaryCoresExist()`.
+- **V4-4 completado:** `policy-bus.flowasm` cubre el orden `(runlevel, reg_order)` con una política
+  `EARLY` registrada después de las `NORMAL`, la herencia de payload y `cancelled`, `EVENT_ANY`, el
+  rechazo `CONFLICT` de una suscripción exacta solapada, una única decisión normal y
+  `DECISION_CONFLICT` sin sustituir la primera. Cada suscriptor valida `mident` y `event_seq` del
+  marco, y el test paralelo liga cada resultado a su mensaje y a su frame. Las regresiones están en
+  `Iflow32RouterTest.ordersByRunlevelThenRegistrationOrderAndInheritsState()`,
+  `Iflow32RouterTest.acceptsEventAnyAndRejectsOverlappingRegistration()`,
+  `Iflow32RouterTest.keepsFirstDecisionWhenSecondConflicts()` y
+  `Iflow32RouterTest.runsDistinctEventsInParallelAcrossSecondaryCores()`.
 - **TOC v3 ampliado:** `RomParser` y el assembler aceptan hasta 65535 entradas (máximo 65532
   `PROGRAM`); el runtime carga hasta ese máximo según la RAM y las tablas. La regresión está
   cubierta por `RomParserTest.acceptsTocAboveLegacyLimit` y `test/v3/run.js`.
 
 Pendiente:
 
-- **V4-4 — Pruebas de contrato.** Orden por `(runlevel, reg_order)`, herencia de mutaciones,
-  propagación de `cancelled`, `EVENT_ANY`, rechazo de suscripción solapada, un solo
-  `ROUTE_DECISION`, `DECISION_CONFLICT` y aislamiento multicore.
 - **Aceptación de V4:** un mensaje real atraviesa el pipeline con una política `.flow` v3; `iflow-16`
   sigue soportada y seleccionable; no hay despacho dual ni fallback entre líneas.
 
