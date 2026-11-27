@@ -482,6 +482,25 @@ test('encodes the generic JCC form alongside its aliases', () => {
     error => /JCC condition/.test(error.message));
 });
 
+test('maps JAE and JB to the contract carry semantics', () => {
+  const target = { kind: 'expr', expr: { kind: 'symbol', name: 'target' } };
+  const jae = encode('JAE', [target], 0x1000, () => 0x1010).bytes;
+  const jb = encode('JB', [target], 0x1000, () => 0x1010).bytes;
+  const genericAe = encode('JCC', [
+    { kind: 'expr', expr: { kind: 'symbol', name: 'AE' } },
+    target,
+  ], 0x1000, () => 0x1010).bytes;
+  const genericB = encode('JCC', [
+    { kind: 'expr', expr: { kind: 'symbol', name: 'B' } },
+    target,
+  ], 0x1000, () => 0x1010).bytes;
+
+  assert.deepStrictEqual([...jae], [0x85, 0x04, 0x02, 0x09, 0x00, 0x00, 0x00]);
+  assert.deepStrictEqual([...jb], [0x85, 0x04, 0x03, 0x09, 0x00, 0x00, 0x00]);
+  assert.deepStrictEqual([...genericAe], [...jae]);
+  assert.deepStrictEqual([...genericB], [...jb]);
+});
+
 test('applies CST parsing for CSR names and expressions', () => {
   const source = minimalRom(`
   CSRR R1, STATUS

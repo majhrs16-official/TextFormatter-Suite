@@ -353,7 +353,7 @@ wait_tlb_online:
     MOV R1, [R9 + 0xE04C]
     MOV R2, [R9 + 0xE068]
     CMP R1, R2
-    JAE wait_tlb_online
+    JB wait_tlb_online
 
     ; Cambiar el PTE 257 al frame nuevo. El alias fisico evita escribir una
     ; pagina R/X del kernel; la TLB de los demas cores conserva el frame viejo.
@@ -372,7 +372,7 @@ wait_tlb_ack:
     MOV R1, [R9 + 0xE050]
     MOV R2, [R9 + 0xE068]
     CMP R1, R2
-    JAE wait_tlb_ack
+    JB wait_tlb_ack
 
     MOV R1, 1
     MOV [R9 + 0xE05C], R1
@@ -414,7 +414,7 @@ wait_tlb_ack_here:
     MOV R1, [R9 + 0xE050]
     MOV R2, [R9 + 0xE068]
     CMP R1, R2
-    JAE wait_tlb_ack_here
+    JB wait_tlb_ack_here
 
     ; El handler ya ejecuto SFENCE.VMA: la relectura debe ver el frame nuevo.
     MOV R1, 0x80101000
@@ -444,7 +444,7 @@ sched_loop:
     MOV R1, 1
     AMOADD.W R3, R1, [R9 + 0xE080]
     CMP R3, 8
-    JB sched_no_task
+    JAE sched_no_task
 
     ; Marcador de la tarea: (core << 16) | indice.
     MOV R4, R3
@@ -474,14 +474,14 @@ sched_no_task:
     MOV R4, 0x01005014
     MOV R5, [R4]
     CMP R2, R5
-    JAE sched_set_turn
+    JB sched_set_turn
     MOV R2, 0
 sched_set_turn:
     MOV [R9 + 0xE084], R2
 
     MOV R3, [R9 + 0xE080]
     CMP R3, 8
-    JB sched_exit
+    JAE sched_exit
     JMP sched_loop
 
 sched_exit:

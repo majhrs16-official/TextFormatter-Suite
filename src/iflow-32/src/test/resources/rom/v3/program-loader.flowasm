@@ -360,14 +360,14 @@ kmain:
 
     MOV R1, [R9 + 0xE074]
     CMP R1, 32
-    JAE bad_size
+    JB bad_size
     MOV R1, [R9 + 0xE080]
     CMP R1, 0x10000
     JHI bad_size
     MOV R1, [R9 + 0xE080]
     MOV R2, [R9 + 0xE074]
     CMP R1, R2
-    JAE bad_size
+    JB bad_size
 
     MOV R1, [R9 + 0xE07C]
     MOV R2, 0x02500000
@@ -378,14 +378,14 @@ kmain:
     SUB R1, R2
     MOV R3, [R9 + 0xE088]
     CMP R1, R3
-    JAE bad_entry
+    JB bad_entry
     MOV R4, [R9 + 0xE08C]
     CMP R1, R4
-    JB bad_entry
+    JAE bad_entry
 
     MOV R1, [R9 + 0xE088]
     CMP R1, 32
-    JAE bad_code
+    JB bad_code
     MOV R1, [R9 + 0xE08C]
     MOV R2, [R9 + 0xE088]
     CMP R1, R2
@@ -397,7 +397,7 @@ kmain:
     MOV R1, [R9 + 0xE090]
     MOV R2, [R9 + 0xE094]
     CMP R2, R1
-    JAE bad_data
+    JB bad_data
     CMP R1, 0
     JNZ data_present
     CMP R2, 0
@@ -406,20 +406,20 @@ kmain:
 data_present:
     MOV R3, [R9 + 0xE08C]
     CMP R1, R3
-    JAE bad_data
+    JB bad_data
     MOV R3, [R9 + 0xE074]
     CMP R2, R3
     JHI bad_data
     MOV R3, [R9 + 0xE080]
     CMP R3, R2
-    JAE bad_data
+    JB bad_data
     ; Los datos deben empezar en una pagina propia para conservar W^X.
     MOV R3, [R9 + 0xE08C]
     ADD R3, 0xFFF
     SHR R3, 12
     SHL R3, 12
     CMP R1, R3
-    JAE bad_data
+    JB bad_data
     ; bss (memSize > codeEnd) exige codeEnd alineado a pagina para conservar W^X.
     MOV R1, [R9 + 0xE080]
     MOV R2, [R9 + 0xE08C]
@@ -441,7 +441,7 @@ data_checked:
     JMP caps_ok
 caps_present:
     CMP R6, 32
-    JAE bad_caps
+    JB bad_caps
     MOV R8, [R9 + 0xE08C]
     MOV R1, [R9 + 0xE094]
     CMP R1, R8
@@ -449,13 +449,13 @@ caps_present:
     MOV R8, R1
 caps_max_done:
     CMP R6, R8
-    JAE bad_caps
+    JB bad_caps
     MOV R1, [R9 + 0xE074]
     SUB R1, R6
     CMP R7, R1
     JHI bad_caps
     CMP R7, 2
-    JAE bad_caps
+    JB bad_caps
     MOV R1, [R9 + 0xE070]
     ADD R1, R6
     MOV.B R2, [R1]
@@ -470,7 +470,7 @@ caps_loop:
     CMP R2, 0
     JZ caps_ok
     CMP R1, R3
-    JB bad_caps
+    JAE bad_caps
     MOV.B R4, [R1]
     MOV.B R5, [R1 + 1]
     SHL R5, 8

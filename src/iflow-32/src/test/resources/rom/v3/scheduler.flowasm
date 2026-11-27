@@ -363,7 +363,7 @@ timer_trap:
     MOV R1, [R9 + 0x118]
     ADD R1, 1
     CMP R1, 3
-    JAE scheduler_index_ok
+    JB scheduler_index_ok
     MOV R1, 0
 scheduler_index_ok:
     MOV [R9 + 0x118], R1
@@ -484,5 +484,5 @@ proc_loop:
 proc_spin:
     ADD R3, 1
     CMP R3, 0x400
-    JAE proc_spin
+    JB proc_spin
     JMP proc_loop

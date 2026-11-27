@@ -524,7 +524,7 @@ scan_count_next:
     SUB R2, 1
     JNZ scan_count
     CMP R4, 2
-    JAE bad_count
+    JB bad_count
     CMP R4, 0xFFFC
     JHI bad_count
     MOV [R9 + 0xE084], R4
@@ -590,7 +590,7 @@ idle_stack_ready:
     CALL init_context
     ADD R11, 1
     CMP R11, R12
-    JAE idle_init_loop
+    JB idle_init_loop
 
     ; Flag busy por PIDENT: una palabra por politica. Evita que dos
     ; trabajadores reinicien la misma politica a la vez.
@@ -667,7 +667,7 @@ frame_l2_pages:
     JNZ frame_l2_pages
     ADD R11, 1
     CMP R11, R12
-    JAE frame_l2_build
+    JB frame_l2_build
 
     ; Segunda pasada: copiar los campos de la TOC a los descriptores.
     MOV R0, 0
@@ -703,7 +703,7 @@ scan_fill_next:
 load_loop:
     MOV R1, [R9 + 0xE084]
     CMP R6, R1
-    JB load_done
+    JAE load_done
     MOV R8, R6
     SHL R8, 6
     MOV R5, [R9 + 0xE3B8]
@@ -897,14 +897,14 @@ load_program:
 
     MOV R1, [R9 + 0xE074]
     CMP R1, 32
-    JAE bad_size
+    JB bad_size
     MOV R1, [R9 + 0xE080]
     CMP R1, 0x10000
     JHI bad_size
     MOV R1, [R9 + 0xE080]
     MOV R2, [R9 + 0xE074]
     CMP R1, R2
-    JAE bad_size
+    JB bad_size
 
     MOV R1, [R9 + 0xE07C]
     AND R1, 0xFFF
@@ -912,7 +912,7 @@ load_program:
     MOV R1, [R9 + 0xE07C]
     MOV R2, 0x02000000
     CMP R1, R2
-    JAE bad_load
+    JB bad_load
     MOV R1, [R9 + 0xE07C]
     MOV R2, [R9 + 0xE080]
     ADD R1, R2
@@ -925,14 +925,14 @@ load_program:
     SUB R1, R2
     MOV R3, [R9 + 0xE088]
     CMP R1, R3
-    JAE bad_entry
+    JB bad_entry
     MOV R4, [R9 + 0xE08C]
     CMP R1, R4
-    JB bad_entry
+    JAE bad_entry
 
     MOV R1, [R9 + 0xE088]
     CMP R1, 32
-    JAE bad_code
+    JB bad_code
     MOV R1, [R9 + 0xE08C]
     MOV R2, [R9 + 0xE088]
     CMP R1, R2
@@ -944,7 +944,7 @@ load_program:
     MOV R1, [R9 + 0xE090]
     MOV R2, [R9 + 0xE094]
     CMP R2, R1
-    JAE bad_data
+    JB bad_data
     CMP R1, 0
     JNZ data_present
     CMP R2, 0
@@ -953,19 +953,19 @@ load_program:
 data_present:
     MOV R3, [R9 + 0xE08C]
     CMP R1, R3
-    JAE bad_data
+    JB bad_data
     MOV R3, [R9 + 0xE074]
     CMP R2, R3
     JHI bad_data
     MOV R3, [R9 + 0xE080]
     CMP R3, R2
-    JAE bad_data
+    JB bad_data
     MOV R3, [R9 + 0xE08C]
     ADD R3, 0xFFF
     SHR R3, 12
     SHL R3, 12
     CMP R1, R3
-    JAE bad_data
+    JB bad_data
     MOV R1, [R9 + 0xE080]
     MOV R2, [R9 + 0xE08C]
     CMP R1, R2
@@ -986,7 +986,7 @@ data_checked:
     JMP caps_ok
 caps_present:
     CMP R6, 32
-    JAE bad_caps
+    JB bad_caps
     MOV R8, [R9 + 0xE08C]
     MOV R1, [R9 + 0xE094]
     CMP R1, R8
@@ -994,13 +994,13 @@ caps_present:
     MOV R8, R1
 caps_max_done:
     CMP R6, R8
-    JAE bad_caps
+    JB bad_caps
     MOV R1, [R9 + 0xE074]
     SUB R1, R6
     CMP R7, R1
     JHI bad_caps
     CMP R7, 2
-    JAE bad_caps
+    JB bad_caps
     MOV R1, [R9 + 0xE070]
     ADD R1, R6
     MOV.B R2, [R1]
@@ -1015,7 +1015,7 @@ caps_loop:
     CMP R2, 0
     JZ caps_ok
     CMP R1, R3
-    JB bad_caps
+    JAE bad_caps
     MOV.B R4, [R1]
     MOV.B R5, [R1 + 1]
     SHL R5, 8
@@ -1041,7 +1041,7 @@ caps_ok:
     JMP load_caps_ok
 caps_identity_nonzero:
     CMP R6, 2
-    JAE bad_caps
+    JB bad_caps
     MOV R7, [R9 + 0xE098]
     MOV R1, [R9 + 0xE070]
     ADD R1, R7
@@ -1302,7 +1302,7 @@ start_policy:
     MOV R7, R1
     MOV R3, [R9 + 0xE39C]
     CMP R7, 1
-    JAE start_policy_bad
+    JB start_policy_bad
     CMP R7, R3
     JHI start_policy_bad
     MOV R5, R7
@@ -1602,7 +1602,7 @@ sys_enqueue:
 sys_enqueue_role:
     MOV R3, [R10 + 0x4C]
     CMP R3, 1
-    JAE sys_enqueue_role_bad
+    JB sys_enqueue_role_bad
     MOV R4, [R9 + 0xE39C]
     CMP R3, R4
     JHI sys_enqueue_role_bad
@@ -1712,7 +1712,7 @@ sys_reply:
     MOV R2, 0
 sys_reply_loop:
     CMP R2, 16
-    JB sys_reply_not_found
+    JAE sys_reply_not_found
     MOV R3, R2
     SHL R3, 2
     MOV R4, 0x9000E440
@@ -1781,7 +1781,7 @@ sys_activate:
     JNE sys_activate_denied
     MOV R2, [R10 + 4]
     CMP R2, 1
-    JAE sys_activate_range_bad
+    JB sys_activate_range_bad
     MOV R3, [R9 + 0xE39C]
     CMP R2, R3
     JHI sys_activate_not_found
@@ -1794,7 +1794,7 @@ sys_activate:
     MOV R4, R3
     SUB R4, 0x053C0000
     CMP R4, 0x40000
-    JB sys_activate_invalid
+    JAE sys_activate_invalid
     SHR R4, 16
 
     MOV [R12 + 0], R2       ; pid
@@ -1910,7 +1910,7 @@ sys_spawn:
     MOV R13, [R10 + 4]
     MOV R11, [R10 + 8]
     CMP R11, 4
-    JB sys_spawn_invalid
+    JAE sys_spawn_invalid
 
     ; El slot debe estar libre.
     MOV R2, R11
@@ -1928,9 +1928,9 @@ sys_spawn:
     JZ sys_spawn_find_any
     MOV R5, [R9 + 0xE3D8]
     CMP R15, 1
-    JAE sys_spawn_invalid
-    CMP R15, R5
     JB sys_spawn_invalid
+    CMP R15, R5
+    JAE sys_spawn_invalid
     MOV R6, 0x9000E480
     ADD R6, R15
     MOV.B R7, [R6 + 0]
@@ -1945,7 +1945,7 @@ sys_spawn_find_any:
     MOV R5, [R9 + 0xE3D8]
 sys_spawn_find:
     CMP R4, R5
-    JB sys_spawn_busy
+    JAE sys_spawn_busy
     MOV R6, 0x9000E480
     ADD R6, R4
     MOV.B R7, [R6 + 0]
@@ -2025,7 +2025,7 @@ sys_done:
     JNE sys_done_bad
     MOV R11, [R10 + 4]
     CMP R11, 4
-    JB sys_done_bad
+    JAE sys_done_bad
     MOV R12, [R10 + 8]
     MOV R2, R11
     SHL R2, 2
@@ -2580,7 +2580,7 @@ dispatch_loop:
     MOV R1, dispatch_count
     MOV R1, [R1]
     CMP R6, R1
-    JB dispatch_done
+    JAE dispatch_done
     MOV R1, R6
     SHL R1, 3
     MOV R2, 0x05500000
@@ -2604,7 +2604,7 @@ bus_free_slot:
     MOV R2, 0
 free_slot_loop:
     CMP R2, 4
-    JB free_slot_none
+    JAE free_slot_none
     MOV R3, R2
     SHL R3, 2
     ADD R3, R1
@@ -2627,7 +2627,7 @@ bus_retry_spawn:
     MOV R12, 0
 retry_spawn_loop:
     CMP R12, 4
-    JB retry_spawn_none
+    JAE retry_spawn_none
     MOV R1, worker_state
     MOV R2, R12
     SHL R2, 2
@@ -2676,7 +2676,7 @@ bus_completions:
     MOV R5, 0
 comp_loop:
     CMP R5, 4
-    JB comp_done
+    JAE comp_done
     MOV R6, 1
     SHL R6, R5
     MOV R7, R1
@@ -2737,7 +2737,7 @@ bus_worker:
     MOV R7, 0
 worker_loop:
     CMP R7, R11
-    JB worker_done
+    JAE worker_done
     MOV R1, R7
     SHL R1, 3
     ADD R1, R10
@@ -2783,7 +2783,7 @@ bus_find_next:
     MOV R13, [R13]
 find_loop:
     CMP R6, R13
-    JB find_done
+    JAE find_done
     MOV R9, R6
     SHL R9, 4
     ADD R9, R5
@@ -2801,7 +2801,7 @@ find_type_ok:
     MOV R11, dispatch_rl
     MOV R11, [R11]
     CMP R12, R11
-    JAE find_next
+    JB find_next
     JNE find_candidate
     MOV R11, dispatch_order
     MOV R11, [R11]
@@ -2811,10 +2811,10 @@ find_candidate:
     CMP R4, 0
     JZ find_choose
     CMP R12, R1
-    JAE find_choose
+    JB find_choose
     JNE find_next
     CMP R10, R2
-    JAE find_choose
+    JB find_choose
     JMP find_next
 find_choose:
     MOV R4, 1
@@ -2884,7 +2884,7 @@ req_register:
     MOV R13, R10
 req_conflict_loop:
     CMP R12, R4
-    JB req_free_start
+    JAE req_free_start
     MOV.B R1, [R13 + 7]
     CMP R1, 0
     JZ req_conflict_next
@@ -2907,7 +2907,7 @@ req_free_start:
     MOV R13, R10
 req_free_loop:
     CMP R12, R4
-    JB req_free_end
+    JAE req_free_end
     MOV.B R1, [R13 + 7]
     CMP R1, 0
     JZ req_register_fill
@@ -2918,7 +2918,7 @@ req_free_end:
     ; Tabla de 1 MiB / 16 B = 65536 entradas. Si el high-water la llena,
     ; no se escribe en el snapshot: el alta falla con FULL.
     CMP R12, 0x10000
-    JB req_full
+    JAE req_full
     JMP req_register_fill
 req_register_fill:
     MOV R9, reg_order_next
@@ -2943,7 +2943,7 @@ req_register_fill:
     MOV R9, subscription_high
     MOV R2, [R9]
     CMP R12, R2
-    JAE req_high_ok
+    JB req_high_ok
     MOV R2, R12
     ADD R2, 1
     MOV [R9], R2
@@ -2962,7 +2962,7 @@ req_unregister:
     MOV R4, 0
 req_unregister_loop:
     CMP R4, R9
-    JB req_not_found
+    JAE req_not_found
     MOV.B R1, [R13 + 7]
     CMP R1, 0
     JZ req_unregister_next
