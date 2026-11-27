@@ -1,0 +1,16 @@
+{
+  "name": "iflow-c",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iFlow C11 freestanding compiler contract and frontend",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run test:contract",
+    "test:contract": "node test/contract/run.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

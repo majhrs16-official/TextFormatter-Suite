@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) al iniciar V6 | V5 cerrado | ADR-023 |
+| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados en `tools/iflow-c/src/contract.ts`; C1 frontend pendiente | C1 (preprocesador, lexer, parser y AST tipado) | C0 cerrado | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -184,6 +184,11 @@ Lo no soportado falla con diagnóstico.
 
 Fases: C0 contrato, C1 frontend, C2 IR/backend, C3 ABI/runtime, C4 optimización/robustez y C5
 toolchain. El host no compila C ni añade toolchain nativa.
+
+**Cierre C0:** `tools/iflow-c/src/contract.ts` congela target, pipeline, tipos, ABI C v3,
+subconjunto, exclusiones, modelo de programa, optimización, CLI y códigos de diagnóstico.
+`tools/iflow-c/test/contract/run.js` verifica los valores contra ADR-023 y el contrato v3; el
+contrato es inmutable y determinista. C1 construye el frontend sobre esos datos sin redefinirlos.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -427,7 +432,7 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado tras el cierre de V5; C0 puede iniciar contra el ISA v3, nunca contra v2.
+- V6 desbloqueado; C0 cerrado contra el ISA v3. C1 inicia cuando se autorice; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
