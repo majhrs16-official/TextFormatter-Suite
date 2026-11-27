@@ -105,6 +105,8 @@ class RouteStageTest {
         assertEquals(StageResult.Kind.CONTINUE, result.kind());
         assertEquals(PolicyTarget.LOG, result.message().decision().target());
         assertEquals(List.of("chat", "staff"), router.routedChannels);
+        assertEquals(List.of(STEVE, STEVE), router.routedRecipients,
+                "the secondary pass keeps the original recipient");
         assertEquals("staff", result.message().message().channel());
     }
 
@@ -284,11 +286,13 @@ class RouteStageTest {
         private RouteOutcome first;
         private RouteOutcome second;
         private final List<String> routedChannels = new ArrayList<>();
+        private final List<Actor> routedRecipients = new ArrayList<>();
         private final Map<String, Router> named = new LinkedHashMap<>();
 
         @Override
         public RouteOutcome route(Message message, Actor recipient) {
             routedChannels.add(message.channel());
+            routedRecipients.add(recipient);
             return routedChannels.size() == 1 ? first : second;
         }
 

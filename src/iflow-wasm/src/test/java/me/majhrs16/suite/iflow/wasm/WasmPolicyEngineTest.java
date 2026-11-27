@@ -50,7 +50,7 @@ class WasmPolicyEngineTest {
     }
 
     @Test
-    void secondDecisionProducesError() {
+    void secondDecisionKeepsTheFirstDecision() {
         WasmTestModule module = new WasmTestModule();
         int decisionType = module.functionType(
             new int[]{WasmTestModule.I32, WasmTestModule.I32, WasmTestModule.I32,
@@ -63,15 +63,15 @@ class WasmPolicyEngineTest {
         module.code(new byte[]{
             0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00,
             0x10, 0x00, 0x1a,
-            0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00,
+            0x41, 0x01, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00, 0x41, 0x00,
             0x10, 0x00, 0x1a,
             0x41, 0x00
         });
 
         PolicyOutcome outcome = evaluate(module);
 
-        assertEquals(PolicyAction.ERROR, outcome.action());
-        assertEquals("decisión conflictiva", outcome.reason());
+        assertEquals(PolicyAction.DELIVER, outcome.action());
+        assertEquals("hola", outcome.message().text());
     }
 
     @Test
@@ -147,6 +147,37 @@ class WasmPolicyEngineTest {
 
         assertEquals(PolicyAction.DELIVER, outcome.action());
         assertEquals("adios", outcome.message().text());
+    }
+
+    @Test
+    void failedDecisionDiscardsPartialJournalWrites() {
+        WasmTestModule module = new WasmTestModule();
+        int writeType = module.functionType(
+            new int[]{WasmTestModule.I32, WasmTestModule.I32,
+                WasmTestModule.I32, WasmTestModule.I32},
+            new int[]{WasmTestModule.I32});
+        module.importFunction(PolicyAbiV3.IMPORT_MODULE, PolicyAbiV3.WRITE_PROPERTY, writeType);
+        int decideType = module.functionType(new int[0], new int[]{WasmTestModule.I32});
+        int decide = module.function(decideType);
+        module.exportFunction(PolicyAbiV3.EXPORT_DECIDE, decide);
+        module.memory(1, 1);
+        byte[] tlv = TlvCodec.encodeString("mutated");
+        module.data(0, tlv);
+        module.code(concat(
+            new byte[]{
+                0x41, 0x01, // scope MESSAGE
+                0x41, 0x01, // property CONTENT
+                0x41, 0x00, // inPtr
+                0x41}, WasmTestModule.sleb(tlv.length),
+            new byte[]{
+                0x10, 0x00, 0x1a, // write_property, drop
+                0x41, 0x06})); // return STATUS_HOST_FAILURE
+
+        PolicyOutcome outcome = evaluate(module);
+
+        assertEquals(PolicyAction.ERROR, outcome.action());
+        assertEquals("hola", outcome.message().text(),
+            "a failed unit must not expose partial journal writes");
     }
 
     @Test

@@ -10,6 +10,8 @@ import me.majhrs16.suite.textformatter.template.TemplateRenderer;
 
 import net.kyori.adventure.text.Component;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -51,6 +53,29 @@ public final class DefaultTextFormatter implements TextFormatter {
     }
 
     @Override
+    public List<Component> formatAll(Message message, TemplateContext context) {
+        Channel tail = tail(message, message.channel());
+        Formats merged = merge(tail.messages(), message.messages());
+        int count = Math.max(1, merged.size());
+        String[] texts = merged.texts();
+        List<Component> rendered = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            Template template = Template.of(merged.format(index)
+                .replace(Channel.PLACEHOLDER, "%content%"));
+            String content = index < texts.length
+                && texts[index] != null
+                && !texts[index].isEmpty()
+                ? texts[index]
+                : context.content();
+            TemplateContext itemContext = content.equals(context.content())
+                ? context
+                : copyWithContent(context, content);
+            rendered.add(renderer.render(template, itemContext));
+        }
+        return List.copyOf(rendered);
+    }
+
+    @Override
     public Component formatTooltip(Message message, TemplateContext context) {
         Channel tail = tail(message, message.channel());
         Formats merged = merge(tail.tooltips(), message.toolTips());
@@ -70,6 +95,16 @@ public final class DefaultTextFormatter implements TextFormatter {
     @Override
     public Channel tail(Message message, String channelPath) {
         return channels.resolve(channelPath);
+    }
+
+    private static TemplateContext copyWithContent(TemplateContext context, String content) {
+        TemplateContext.Builder builder = TemplateContext.builder(
+                context.sender(), context.sourceLanguage(), context.targetLanguage())
+            .content(content)
+            .translate(context.translate())
+            .translationBackend(context.translationBackend());
+        context.variables().forEach(builder::variable);
+        return builder.build();
     }
 
     private static Formats merge(Formats tail, Formats message) {

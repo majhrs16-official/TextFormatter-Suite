@@ -254,6 +254,21 @@ class PipelineEngineTest {
     }
 
     @Test
+    void everyRenderedOutputBecomesASeparateDelivery() {
+        PipelineStage format = recipientStage("format", unit ->
+                StageResult.continueWith(unit.withRendered(List.of(
+                        new ComponentRenderedOutput(Component.text("first"), "first"),
+                        new ComponentRenderedOutput(Component.text("second"), "second")))));
+
+        PipelineOutcome outcome = engine(
+                PipelinePlan.of(List.of("format"), 1L),
+                List.of(new ResolvedStage("format", "m", format))).dispatch(message());
+
+        assertEquals(2, outcome.delivered());
+        assertEquals(List.of("first", "second"), delivery.texts);
+    }
+
+    @Test
     void rejectsStageOrderThatDivergesFromPlan() {
         PipelineStage first = recipientStage("first", StageResult::continueWith);
         PipelineStage second = recipientStage("second", StageResult::continueWith);

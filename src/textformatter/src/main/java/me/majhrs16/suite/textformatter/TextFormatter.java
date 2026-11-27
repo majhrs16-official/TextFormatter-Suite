@@ -9,6 +9,8 @@ import me.majhrs16.suite.textformatter.template.TemplateRenderer;
 
 import net.kyori.adventure.text.Component;
 
+import java.util.List;
+
 /**
  * The rendering contract of the TextFormatter module.
  *
@@ -29,8 +31,23 @@ public interface TextFormatter {
     /**
      * Applies a channel tail onto a message and renders its {@code messages}
      * formats for the given recipient context.
+     *
+     * <p>Single-output consumers use this method; the pipeline uses
+     * {@link #formatAll(Message, TemplateContext)} so every {@code Formats}
+     * entry becomes its own delivery.</p>
      */
     Component format(Message message, TemplateContext context);
+
+    /**
+     * Renders every entry of the merged {@code messages} formats in order.
+     *
+     * <p>The default preserves single-message implementations. Implementations
+     * that support multiple entries must return at least one component and keep
+     * the declared order.</p>
+     */
+    default List<Component> formatAll(Message message, TemplateContext context) {
+        return List.of(format(message, context));
+    }
 
     /**
      * Applies a channel tail onto a message and renders its {@code tooltips}

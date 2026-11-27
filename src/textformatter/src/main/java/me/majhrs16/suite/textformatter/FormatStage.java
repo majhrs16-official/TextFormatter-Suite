@@ -11,7 +11,6 @@ import me.majhrs16.suite.api.pipeline.PipelineStage;
 import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.render.ComponentRenderedOutput;
 
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import java.util.List;
@@ -80,10 +79,14 @@ public final class FormatStage implements PipelineStage {
             return StageResult.error(unit, "CONFLICT: multiple translation output targets");
         }
         String backend = backends.isEmpty() ? null : backends.get(0);
-        Component rendered = renderer.render(message, recipient, source, target, backend);
-        String plain = PlainTextComponentSerializer.plainText().serialize(rendered);
-        return StageResult.continueWith(
-                unit.withRendered(new ComponentRenderedOutput(rendered, plain)));
+        List<ComponentRenderedOutput> rendered = renderer
+                .renderAll(message, recipient, source, target, backend)
+                .stream()
+                .map(component -> new ComponentRenderedOutput(
+                        component,
+                        PlainTextComponentSerializer.plainText().serialize(component)))
+                .toList();
+        return StageResult.continueWith(unit.withRendered(rendered));
     }
 
     /** @return backend names named by the declared targets, in order */

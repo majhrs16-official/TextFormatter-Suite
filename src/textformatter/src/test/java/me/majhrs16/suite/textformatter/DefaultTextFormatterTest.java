@@ -13,6 +13,8 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +97,62 @@ class DefaultTextFormatterTest {
             .build();
 
         assertEquals("hola", PLAIN.serialize(formatter.format(message, context)));
+    }
+
+    @Test
+    void rendersEveryChannelFormatInOrder() {
+        ChannelRegistry registry = ChannelRegistry.builder()
+            .register(Channel.builder("chat")
+                .messages(templates(
+                    "<gray>first:%content%</gray>",
+                    "<green>second:%content%</green>"))
+                .build())
+            .build();
+        TextFormatter formatter = TextFormatters.create(registry);
+        Message message = Message.builder()
+            .sender(Actor.unknown("Steve"))
+            .text("hola")
+            .channel("chat")
+            .build();
+        TemplateContext context = TemplateContext.builder(
+                message.sender(), Language.EN, Language.ES)
+            .translate(false)
+            .content(message.text())
+            .build();
+
+        List<String> rendered = formatter.formatAll(message, context).stream()
+            .map(PLAIN::serialize)
+            .toList();
+
+        assertEquals(List.of("first:hola", "second:hola"), rendered);
+        assertEquals("first:hola", PLAIN.serialize(formatter.format(message, context)),
+            "single-output format keeps the first entry");
+    }
+
+    @Test
+    void pairsEveryMessageTextWithItsOwnFormat() {
+        ChannelRegistry registry = ChannelRegistry.builder()
+            .register(Channel.builder("chat").build())
+            .build();
+        TextFormatter formatter = TextFormatters.create(registry);
+        Message message = Message.builder()
+            .sender(Actor.unknown("Steve"))
+            .messages(new Formats(
+                new String[]{"uno", "dos"},
+                new String[]{"A:%content%", "B:%content%"}))
+            .channel("chat")
+            .build();
+        TemplateContext context = TemplateContext.builder(
+                message.sender(), Language.EN, Language.ES)
+            .translate(false)
+            .content(message.text())
+            .build();
+
+        List<String> rendered = formatter.formatAll(message, context).stream()
+            .map(PLAIN::serialize)
+            .toList();
+
+        assertEquals(List.of("A:uno", "B:dos"), rendered);
     }
 
     @Test

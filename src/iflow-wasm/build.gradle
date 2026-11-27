@@ -23,9 +23,21 @@ dependencies {
     // WebAssembly runtime: pure JVM, no native dependencies.
     implementation 'com.dylibso.chicory:runtime:1.4.0'
 
+    // W3.5 parity: the reference v3 engine is a test-only dependency.
+    testImplementation project(':src:iflow-32')
+
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The parity matrix boots the same policy-bus ROM fixture as iflow-32.
+sourceSets {
+    test {
+        resources {
+            srcDir project(':src:iflow-32').file('src/test/resources')
+        }
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

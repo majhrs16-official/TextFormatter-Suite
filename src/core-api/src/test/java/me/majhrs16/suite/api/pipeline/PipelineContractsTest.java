@@ -116,7 +116,7 @@ class PipelineContractsTest {
         assertSame(original, unit.message());
         assertSame(recipient, unit.recipient());
         assertNull(unit.decision());
-        assertNull(unit.rendered());
+        assertTrue(unit.rendered().isEmpty());
         assertFalse(unit.cancelEvent());
 
         Message next = Message.builder().text("translated").build();

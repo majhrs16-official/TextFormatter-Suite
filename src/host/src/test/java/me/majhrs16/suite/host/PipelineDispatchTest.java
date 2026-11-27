@@ -1,6 +1,11 @@
 package me.majhrs16.suite.host;
 
+import me.majhrs16.suite.api.iflow.IflowHub;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
+import me.majhrs16.suite.api.iflow.PolicyTarget;
+import me.majhrs16.suite.api.iflow.RouteDecision;
+import me.majhrs16.suite.api.iflow.RouteOutcome;
+import me.majhrs16.suite.api.iflow.Router;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
@@ -75,6 +80,32 @@ class PipelineDispatchTest {
         @Override public Optional<Actor> byUuid(UUID uuid) { return Optional.empty(); }
         @Override public Optional<Actor> byName(String name) { return Optional.empty(); }
         @Override public Actor console() { return CONSOLE; }
+    }
+
+    private static final class RedirectOnceHub implements IflowHub {
+        private int routes;
+
+        @Override
+        public RouteOutcome route(Message message, Actor recipient) {
+            routes++;
+            if (routes == 1) {
+                return RouteOutcome.of(new RouteDecision(
+                        PolicyTarget.CHANNEL_REDIRECT, "redirect", 0,
+                        recipient, message.sender(), "staff"),
+                        message.withChannel("staff"));
+            }
+            return RouteOutcome.of(new RouteDecision(
+                    PolicyTarget.LOG, "policy", 0, recipient, message.sender()), message);
+        }
+
+        @Override public Router router() { return this; }
+        @Override public Router router(String backend) { return null; }
+        @Override public String activeBackend() { return "test"; }
+        @Override public List<String> availableBackends() { return List.of("test"); }
+        @Override public boolean reload() { return true; }
+        @Override public boolean hasPermission(Actor actor, String permission) { return true; }
+        @Override public boolean checkEmissionRateLimit(Message message) { return true; }
+        @Override public long nanosUntilNextRateLimitWindow(Message message) { return 0; }
     }
 
     private TranslationService fakeTranslation() {
@@ -156,6 +187,63 @@ class PipelineDispatchTest {
 
         assertEquals(1, outcome.delivered());
         assertEquals(List.of("Steve: es: hola"), delivery.toPlayers);
+    }
+
+    @Test
+    void deliversEveryChannelFormatAsASeparateMessage() throws Exception {
+        writeDefaultLayout();
+        Files.writeString(dir.resolve("config/textformatter/channels/chat.yml"), """
+            name: chat
+            messages:
+              - '<gray>first:%content%</gray>'
+              - '<green>second:%content%</green>'
+            config-version: 1.0
+            """);
+        RecordingDelivery delivery = new RecordingDelivery();
+        HostFixture.Pipeline pipeline = pipeline(delivery, List.of(ALEX),
+            PermissionChecker.ALLOW_ALL);
+
+        PipelineOutcome outcome = pipeline.dispatch(Message.builder()
+            .sender(STEVE)
+            .direction(Direction.others())
+            .text("hola")
+            .channel("chat")
+            .build());
+
+        assertEquals(2, outcome.delivered());
+        assertEquals(List.of("first:hola", "second:hola"), delivery.toPlayers);
+    }
+
+    @Test
+    void redirectRendersWithTheOriginalRecipient() throws Exception {
+        writeDefaultLayout();
+        Files.writeString(dir.resolve("config/textformatter/channels/chat.yml"), """
+            name: chat
+            messages:
+              - 'chat:%lang_target%:%content%'
+            config-version: 1.0
+            """);
+        Files.writeString(dir.resolve("config/textformatter/channels/staff.yml"), """
+            name: staff
+            messages:
+              - 'staff:%lang_target%:%content%'
+            config-version: 1.0
+            """);
+        RecordingDelivery delivery = new RecordingDelivery();
+        HostFixture.Pipeline pipeline = HostFixture.bootstrapWithHub(
+            dir, PermissionChecker.ALLOW_ALL, null, quietLogger(), delivery,
+            new TestDirectory(List.of(ALEX)), new RedirectOnceHub());
+
+        PipelineOutcome outcome = pipeline.dispatch(Message.builder()
+            .sender(STEVE)
+            .direction(Direction.others())
+            .text("hola")
+            .channel("chat")
+            .build());
+
+        assertEquals(1, outcome.delivered());
+        assertEquals(List.of("staff:es:hola"), delivery.toPlayers,
+            "the redirected render must keep the original recipient language");
     }
 
     @Test

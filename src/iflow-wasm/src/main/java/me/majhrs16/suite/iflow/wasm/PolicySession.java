@@ -25,7 +25,10 @@ import java.util.function.Supplier;
  * <p>El journal es read-your-writes: una escritura se refleja inmediatamente en
  * el mensaje de trabajo y las lecturas posteriores la ven. El mensaje original
  * no se modifica. La decisión es única: la segunda llamada a {@link #decide}
- * devuelve {@link PolicyAbiV3#STATUS_CONFLICT} y no sobrescribe la primera.</p>
+ * devuelve {@link PolicyAbiV3#STATUS_CONFLICT} y no sobrescribe la primera. El
+ * resultado final conserva la primera decisión; el conflicto no convierte la
+ * unidad en un error. Un fallo de ejecución devuelve el mensaje original, no
+ * las escrituras parciales del journal: el commit es todo o nada.</p>
  *
  * <p>La sesión no conoce Wasm ni Chicory; {@link PolicyHost} traduce las host
  * functions a estos métodos y {@link WasmPolicyEngine} orquesta la instancia.</p>
@@ -39,9 +42,9 @@ public final class PolicySession {
     private final List<LogEntry> logs = new ArrayList<>();
     private final Principal.Program principal;
     private final Supplier<SyncBus> syncBus;
+    private final Message originalMessage;
     private Message message;
     private Decision decision;
-    private boolean conflict;
 
     public PolicySession(PolicyRequest request) {
         this(request, null, () -> null);
@@ -60,7 +63,8 @@ public final class PolicySession {
         this.request = Objects.requireNonNull(request, "request");
         this.principal = principal;
         this.syncBus = Objects.requireNonNull(syncBus, "syncBus");
-        this.message = request.message();
+        this.originalMessage = request.message();
+        this.message = this.originalMessage;
     }
 
     public PolicyRequest request() {
@@ -150,7 +154,6 @@ public final class PolicySession {
             throw new PolicyException(PolicyAbiV3.STATUS_INVALID_ARGUMENT, e.getMessage(), e);
         }
         if (decision != null) {
-            conflict = true;
             return PolicyAbiV3.STATUS_CONFLICT;
         }
         decision = new Decision(action, target == null ? "" : target, reason == null ? "" : reason);
@@ -260,17 +263,14 @@ public final class PolicySession {
      * Resultado final. Si no hubo decisión, la política deniega por defecto.
      */
     public PolicyOutcome outcome() {
-        if (conflict) {
-            return PolicyOutcome.error(message, "decisión conflictiva");
-        }
         if (decision == null) {
-            return PolicyOutcome.error(message, "sin decisión");
+            return PolicyOutcome.error(originalMessage, "sin decisión");
         }
         return new PolicyOutcome(decision.action(), decision.target(), decision.reason(), message);
     }
 
     public PolicyOutcome failure(String reason) {
-        return PolicyOutcome.error(message, reason);
+        return PolicyOutcome.error(originalMessage, reason);
     }
 
     public List<LogEntry> logs() {
@@ -327,7 +327,7 @@ public final class PolicySession {
         if (name == null || name.isBlank()) {
             return null;
         }
-        return request.channels().get(name).orElse(null);
+        return request.channels().resolve(name);
     }
 
     private Actor actorFor(String name) {

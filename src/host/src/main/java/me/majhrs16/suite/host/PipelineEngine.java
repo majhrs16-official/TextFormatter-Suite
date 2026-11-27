@@ -39,8 +39,9 @@ import java.util.concurrent.TimeoutException;
  * trace.
  *
  * <p>Recipient expansion is delegated to {@link RecipientResolver}. The engine
- * renders one unit per recipient and hands the envelope to the terminal
- * {@code sync} stage; physical delivery belongs to the local sink through the
+ * renders one delivery unit per recipient and per {@code Formats} entry, then
+ * hands the envelope to the terminal {@code sync} stage; physical delivery
+ * belongs to the local sink through the
  * {@link me.majhrs16.suite.api.spi.LocalDelivery} port. Stages are the only
  * source of transformation, so the order is exactly the plan order and never
  * the module graph order.</p>
@@ -213,14 +214,17 @@ public final class PipelineEngine implements AutoCloseable {
                         "terminal result with non-terminal kind: " + result.kind());
             };
         }
-        unit = ensureRendered(result.message());
-        DeliveryUnit rendered = new DeliveryUnit(
-                recipient, unit.decision(), unit.message(), unit.rendered());
-        return RecipientOutcome.rendered(unit.cancelEvent(), result.outputs(), rendered);
+        PipelineMessage renderedUnit = ensureRendered(result.message());
+        List<DeliveryUnit> rendered = renderedUnit.rendered().stream()
+                .map(output -> new DeliveryUnit(
+                        recipient, renderedUnit.decision(), renderedUnit.message(), output))
+                .toList();
+        return RecipientOutcome.rendered(
+                renderedUnit.cancelEvent(), result.outputs(), rendered);
     }
 
     private PipelineMessage ensureRendered(PipelineMessage unit) {
-        if (unit.rendered() != null) {
+        if (!unit.rendered().isEmpty()) {
             return unit;
         }
         String text = unit.message().text();
@@ -408,7 +412,7 @@ public final class PipelineEngine implements AutoCloseable {
         counters.cancelEvent |= outcome.cancelEvent();
         counters.outputs.addAll(outcome.outputs());
         switch (outcome.kind()) {
-            case RENDERED -> counters.units.add(outcome.rendered());
+            case RENDERED -> counters.units.addAll(outcome.rendered());
             case SILENCED -> counters.silenced++;
             case FAILED -> counters.failed++;
         }
@@ -455,25 +459,26 @@ public final class PipelineEngine implements AutoCloseable {
 
     private record RecipientOutcome(Kind kind, boolean cancelEvent,
                                     List<OutputOutcome> outputs,
-                                    DeliveryUnit rendered) {
+                                    List<DeliveryUnit> rendered) {
 
         enum Kind { RENDERED, SILENCED, FAILED }
 
         RecipientOutcome {
             outputs = List.copyOf(outputs);
+            rendered = List.copyOf(rendered);
         }
 
         static RecipientOutcome rendered(boolean cancel, List<OutputOutcome> outputs,
-                                         DeliveryUnit rendered) {
+                                         List<DeliveryUnit> rendered) {
             return new RecipientOutcome(Kind.RENDERED, cancel, outputs, rendered);
         }
 
         static RecipientOutcome silenced(boolean cancel, List<OutputOutcome> outputs) {
-            return new RecipientOutcome(Kind.SILENCED, cancel, outputs, null);
+            return new RecipientOutcome(Kind.SILENCED, cancel, outputs, List.of());
         }
 
         static RecipientOutcome failed(boolean cancel, List<OutputOutcome> outputs) {
-            return new RecipientOutcome(Kind.FAILED, cancel, outputs, null);
+            return new RecipientOutcome(Kind.FAILED, cancel, outputs, List.of());
         }
     }
 

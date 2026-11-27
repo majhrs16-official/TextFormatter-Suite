@@ -55,7 +55,7 @@ class FormatStageTest {
                 .perRecipient(unit, context(Language.EN));
 
         assertEquals(StageResult.Kind.CONTINUE, result.kind());
-        assertEquals("ES->FR:hola", result.message().rendered().plainText());
+        assertEquals("ES->FR:hola", result.message().rendered().get(0).plainText());
     }
 
     @Test
@@ -66,7 +66,7 @@ class FormatStageTest {
         StageResult result = new FormatStage(new EchoFormatter())
                 .perRecipient(unit, context(Language.DE));
 
-        assertEquals("DE->FR:hello", result.message().rendered().plainText());
+        assertEquals("DE->FR:hello", result.message().rendered().get(0).plainText());
     }
 
     @Test
@@ -86,7 +86,7 @@ class FormatStageTest {
                         OutputPlan.of(List.of("sync.gtranslate"), ParallelMode.INHERIT)));
 
         assertEquals(StageResult.Kind.CONTINUE, result.kind());
-        assertEquals("ES->FR:hola|gtranslate", result.message().rendered().plainText());
+        assertEquals("ES->FR:hola|gtranslate", result.message().rendered().get(0).plainText());
     }
 
     @Test
@@ -96,7 +96,7 @@ class FormatStageTest {
                         OutputPlan.of(List.of("sync.iflow-16"), ParallelMode.INHERIT)));
 
         assertEquals(StageResult.Kind.CONTINUE, result.kind());
-        assertEquals("ES->FR:hola", result.message().rendered().plainText(),
+        assertEquals("ES->FR:hola", result.message().rendered().get(0).plainText(),
                 "a backend owned by route must not select a translation provider");
     }
 

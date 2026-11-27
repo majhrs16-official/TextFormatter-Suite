@@ -238,6 +238,14 @@ class WasmModuleLoaderTest {
     }
 
     @Test
+    void policyAbiExposesClockAndNoHostRateLimit() {
+        assertTrue(PolicyAbiV3.imports().containsKey(
+            PolicyAbiV3.IMPORT_MODULE + "." + PolicyAbiV3.NOW_NANOS));
+        assertFalse(PolicyAbiV3.imports().keySet().stream()
+            .anyMatch(name -> name.contains("rate")));
+    }
+
+    @Test
     void policyV3RejectsUnknownImportFromAllowedModule() {
         WasmTestModule module = new WasmTestModule();
         int type = module.functionType(new int[0], new int[]{WasmTestModule.I32});

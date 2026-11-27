@@ -14,8 +14,8 @@ import java.util.Objects;
  * immutable, so a stage returns a new instance through the {@code with*}
  * helpers. {@code recipient} is {@code null} outside {@link
  * PipelineScope#RECIPIENT}; {@code decision} is {@code null} when no
- * {@code route} stage ran; {@code rendered} is {@code null} until the
- * {@code format} stage produces it.</p>
+ * {@code route} stage ran; {@code rendered} is empty until the {@code format}
+ * stage produces one output per {@code Formats} entry.</p>
  *
  * <p>{@code deliveries} is filled by the engine after the recipient phase and
  * carried into {@link PipelineScope#MESSAGE_POST}: it is the envelope the
@@ -24,7 +24,7 @@ import java.util.Objects;
  * @param message    the message content and routing direction
  * @param recipient  the recipient of this unit, or {@code null}
  * @param decision   the routing decision, or {@code null}
- * @param rendered   the rendered output, or {@code null}
+ * @param rendered   rendered outputs for this recipient, in delivery order
  * @param cancelEvent whether the originating platform event must be cancelled
  * @param deliveries rendered units collected for the post phase
  */
@@ -32,19 +32,20 @@ public record PipelineMessage(
         Message message,
         Actor recipient,
         RouteDecision decision,
-        RenderedOutput rendered,
+        List<RenderedOutput> rendered,
         boolean cancelEvent,
         List<DeliveryUnit> deliveries
 ) {
 
     public PipelineMessage {
         Objects.requireNonNull(message, "message");
+        rendered = List.copyOf(Objects.requireNonNull(rendered, "rendered"));
         deliveries = List.copyOf(Objects.requireNonNull(deliveries, "deliveries"));
     }
 
     /** Unit for an emission, before recipients are expanded. */
     public static PipelineMessage of(Message message) {
-        return new PipelineMessage(message, null, null, null, false, List.of());
+        return new PipelineMessage(message, null, null, List.of(), false, List.of());
     }
 
     public PipelineMessage withMessage(Message next) {
@@ -60,7 +61,12 @@ public record PipelineMessage(
     }
 
     public PipelineMessage withRendered(RenderedOutput next) {
-        return new PipelineMessage(message, recipient, decision, next, cancelEvent, deliveries);
+        return withRendered(List.of(Objects.requireNonNull(next, "next")));
+    }
+
+    public PipelineMessage withRendered(List<? extends RenderedOutput> next) {
+        List<RenderedOutput> outputs = List.copyOf(next);
+        return new PipelineMessage(message, recipient, decision, outputs, cancelEvent, deliveries);
     }
 
     public PipelineMessage withCancelEvent(boolean next) {

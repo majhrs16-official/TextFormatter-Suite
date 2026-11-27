@@ -244,8 +244,10 @@ class PolicySessionTest {
 
         assertEquals(PolicyAbiV3.STATUS_CONFLICT, session.decide(
             PolicyAbiV3.ACTION_CANCEL_EVENT, "", "late"));
-        assertEquals(PolicyAction.ERROR, session.outcome().action());
-        assertEquals("decisión conflictiva", session.outcome().reason());
+        PolicyOutcome afterConflict = session.outcome();
+        assertEquals(PolicyAction.DELIVER, afterConflict.action());
+        assertEquals("ok", afterConflict.reason());
+        assertEquals("hola", afterConflict.message().text());
 
         assertStatus(PolicyAbiV3.STATUS_INVALID_ARGUMENT,
             () -> session.decide(99, "", "bad"));

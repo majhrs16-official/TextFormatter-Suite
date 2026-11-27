@@ -10,6 +10,7 @@ import me.majhrs16.suite.textformatter.template.TemplateContext;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -68,6 +69,22 @@ public final class TextFormatterMessageRenderer
     }
 
     /**
+     * Renders every {@code Formats} entry for the recipient in declared order.
+     *
+     * @param translationBackend provider name, or {@code null} for the facade
+     *                           default and fallback
+     */
+    public List<Component> renderAll(Message message, Actor recipient,
+                                     Language sourceLanguage, Language targetLanguage,
+                                     String translationBackend) {
+        Objects.requireNonNull(message, "message");
+        Language source = normalize(sourceLanguage, recipient);
+        Language target = normalize(targetLanguage, source);
+        return formatter.formatAll(message,
+                context(message, message.text(), recipient, source, target, translationBackend));
+    }
+
+    /**
      * @param backend provider name from a {@code sync.*} target
      * @return whether the translation service knows that provider
      */
@@ -82,17 +99,22 @@ public final class TextFormatterMessageRenderer
 
     private Component render(Message message, String content, Actor recipient,
                              Language source, Language target, String translationBackend) {
+        return formatter.format(message,
+                context(message, content, recipient, source, target, translationBackend));
+    }
+
+    private static TemplateContext context(Message message, String content, Actor recipient,
+                                           Language source, Language target,
+                                           String translationBackend) {
         Actor sender = message.sender() != null ? message.sender() : recipient;
         if (sender == null) {
             sender = Actor.console("Console", source);
         }
-
-        TemplateContext context = TemplateContext.builder(sender, source, target)
+        return TemplateContext.builder(sender, source, target)
             .content(content == null ? "" : content)
             .translate(message.shouldTranslate())
             .translationBackend(translationBackend)
             .build();
-        return formatter.format(message, context);
     }
 
     private static Language fallbackLanguage(Actor recipient, Language defaultLanguage) {

@@ -38,7 +38,10 @@ import me.majhrs16.suite.api.sync.SyncSurface;
  * <p>The bridge is not the per-unit journal. {@link #propertyWrite} is
  * implemented by {@link HostContext}; if called directly it fails instead of
  * pretending to store a write. Committed writes arrive through
- * {@link #applyPropertyWrites(List)} and are applied as one batch.</p>
+ * {@link #applyPropertyWrites(List)} and are applied as one batch. A host
+ * action may return a working {@link Message} (for example
+ * {@code textformatter.channel.set}); the bridge applies it to the unit so
+ * read-your-writes holds and the unit still commits or aborts as a whole.</p>
  *
  * <p>Only verified policy identities are registered in the
  * {@code PIDENT 1..0xFFFFFFFE} range. {@code PIDENT 0} is the event bus and
@@ -52,12 +55,14 @@ public final class V3HostBridge implements HostBridge {
 
     private static final class Unit {
         private volatile Message message;
+        private final String originalChannel;
         private final Actor emitter;
         private final Actor recipient;
         private volatile Decision decision;
 
         private Unit(Message message, Actor emitter, Actor recipient) {
             this.message = Objects.requireNonNull(message, "message");
+            this.originalChannel = message.channel();
             this.emitter = Objects.requireNonNull(emitter, "emitter");
             this.recipient = Objects.requireNonNull(recipient, "recipient");
         }
@@ -148,7 +153,7 @@ public final class V3HostBridge implements HostBridge {
                                                    String scope, String property,
                                                    Map<String, TlvCodec.TlvValue> arguments)
             throws HostServiceException {
-        return read(requireUnit(mident), scope, property).map(TlvCodec::stringValue);
+        return read(requireUnit(mident), scope, property);
     }
 
     @Override
@@ -274,14 +279,40 @@ public final class V3HostBridge implements HostBridge {
             return new SyncResult.InvalidArgument(failure.getMessage());
         }
         try {
+            SyncResult result;
             if (bus.sinkNames().contains(backend)) {
-                return bus.invoke(call);
+                result = bus.invoke(call);
+            } else {
+                result = bus.invokeHost(call, new HostActionContext(
+                        unit.message, unit.emitter, unit.recipient, channels, permissions));
             }
-            return bus.invokeHost(call, new HostActionContext(
-                    unit.message, unit.emitter, unit.recipient, channels, permissions));
+            return applyActionValue(unit, result);
         } catch (RuntimeException failure) {
             return new SyncResult.HostFailure("sync bridge failure: " + failure.getMessage());
         }
+    }
+
+    /**
+     * Applies a working message returned by a host action. A second channel
+     * change in the same unit is a conflict and does not overwrite the first.
+     */
+    private static SyncResult applyActionValue(Unit unit, SyncResult result) {
+        if (!(result instanceof SyncResult.Ok ok)
+                || !(ok.value() instanceof Message updated)) {
+            return result;
+        }
+        synchronized (unit) {
+            boolean alreadyMutated = !Objects.equals(
+                    unit.originalChannel, unit.message.channel());
+            boolean changesChannel = !Objects.equals(
+                    unit.message.channel(), updated.channel());
+            if (alreadyMutated && changesChannel) {
+                return new SyncResult.Conflict(
+                        "the channel was already mutated in this routing unit");
+            }
+            unit.message = updated;
+        }
+        return new SyncResult.Ok(null);
     }
 
     private Unit requireUnit(int mident) throws HostServiceException {
@@ -292,57 +323,66 @@ public final class V3HostBridge implements HostBridge {
         return unit;
     }
 
-    private Optional<String> read(Unit unit, String scope, String property) {
+    private Optional<TlvCodec.TlvValue> read(Unit unit, String scope, String property) {
         if (HostProperties.writability(scope, property) == HostProperties.Writability.UNKNOWN) {
             return Optional.empty();
         }
         if (HostProperties.SCOPE_MESSAGE.equals(scope)) {
             Message message = unit.message;
-            return Optional.ofNullable(switch (property) {
-                case HostProperties.MESSAGE_CONTENT -> message.text();
-                case HostProperties.MESSAGE_CHANNEL -> message.channel();
-                case HostProperties.MESSAGE_DIRECTION -> message.direction().toString();
-                case HostProperties.MESSAGE_TYPE -> message.type().toString();
-                case HostProperties.MESSAGE_LANG_SOURCE -> code(message.langSource());
-                case HostProperties.MESSAGE_LANG_TARGET -> code(message.langTarget());
+            return Optional.of(switch (property) {
+                case HostProperties.MESSAGE_CONTENT -> TlvCodec.stringValue(message.text());
+                case HostProperties.MESSAGE_CHANNEL -> nullableString(message.channel());
+                case HostProperties.MESSAGE_DIRECTION ->
+                        TlvCodec.stringValue(message.direction().kind().name());
+                case HostProperties.MESSAGE_TYPE -> TlvCodec.stringValue(message.type().name());
+                case HostProperties.MESSAGE_LANG_SOURCE -> nullableString(code(message.langSource()));
+                case HostProperties.MESSAGE_LANG_TARGET -> nullableString(code(message.langTarget()));
                 case HostProperties.MESSAGE_COLOR_MODE ->
-                        message.colorMode() == null ? null : message.colorMode().name();
-                case HostProperties.MESSAGE_FORMAT_PAPI -> String.valueOf(message.formatPapi());
+                        nullableString(message.colorMode() == null
+                                ? null : message.colorMode().name());
+                case HostProperties.MESSAGE_FORMAT_PAPI ->
+                        TlvCodec.boolValue(message.formatPapi());
                 case HostProperties.MESSAGE_TRANSLATE ->
-                        String.valueOf(message.shouldTranslate());
-                default -> null;
+                        TlvCodec.boolValue(message.shouldTranslate());
+                default -> throw new IllegalStateException("unreachable property: " + property);
             });
         }
         if (HostProperties.SCOPE_EMITTER.equals(scope)) {
-            return Optional.ofNullable(actorProperty(unit.emitter, property));
+            return Optional.of(actorProperty(unit.emitter, property));
         }
         if (HostProperties.SCOPE_RECIPIENT.equals(scope)) {
-            return Optional.ofNullable(actorProperty(unit.recipient, property));
+            return Optional.of(actorProperty(unit.recipient, property));
         }
-        Channel channel = channelOf(unit.message);
-        return Optional.ofNullable(switch (property) {
-            case HostProperties.CHANNEL_NAME -> channel.name();
-            case HostProperties.CHANNEL_RATE -> String.valueOf(channel.rateLimitPerSecond());
-            case HostProperties.CHANNEL_SEND_POLICY -> channel.sendPolicy();
-            case HostProperties.CHANNEL_RECEIVE_POLICY -> channel.receivePolicy();
-            default -> null;
+        return channelOf(unit.message).map(channel -> switch (property) {
+            case HostProperties.CHANNEL_NAME -> TlvCodec.stringValue(channel.name());
+            case HostProperties.CHANNEL_RATE ->
+                    TlvCodec.i64Value(channel.rateLimitPerSecond());
+            case HostProperties.CHANNEL_SEND_POLICY -> nullableString(channel.sendPolicy());
+            case HostProperties.CHANNEL_RECEIVE_POLICY -> nullableString(channel.receivePolicy());
+            default -> throw new IllegalStateException("unreachable property: " + property);
         });
     }
 
-    private Channel channelOf(Message message) {
-        String path = message.channel() == null || message.channel().isBlank()
-                ? "chat" : message.channel();
-        return channels.resolve(path);
+    private Optional<Channel> channelOf(Message message) {
+        String path = message.channel();
+        if (path == null || path.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(channels.resolve(path));
     }
 
-    private static String actorProperty(Actor actor, String property) {
+    private static TlvCodec.TlvValue actorProperty(Actor actor, String property) {
         return switch (property) {
-            case HostProperties.ACTOR_NAME -> actor.name();
+            case HostProperties.ACTOR_NAME -> TlvCodec.stringValue(actor.name());
             case HostProperties.ACTOR_UUID ->
-                    actor.uuid() == null ? null : actor.uuid().toString();
-            case HostProperties.ACTOR_LANGUAGE -> code(actor.language());
-            default -> null;
+                    nullableString(actor.uuid() == null ? null : actor.uuid().toString());
+            case HostProperties.ACTOR_LANGUAGE -> nullableString(code(actor.language()));
+            default -> throw new IllegalStateException("unreachable property: " + property);
         };
+    }
+
+    private static TlvCodec.TlvValue nullableString(String value) {
+        return value == null ? TlvCodec.nullValue() : TlvCodec.stringValue(value);
     }
 
     private static String code(Language language) {

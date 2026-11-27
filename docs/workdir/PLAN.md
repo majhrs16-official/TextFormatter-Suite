@@ -45,7 +45,7 @@ Estado verificado:
   están cerrados; el scheduler de procesos guest se valida con `GuestSchedulerTest` (timer IRQ 0,
   tres contextos y round-robin). La suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
-  (paridad de mensaje) sigue pendiente.
+  cerrado: paridad de contrato v3, matriz ejecutable y entrega N de `Formats`.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
 - **Pipeline y sync:** ADR-036 implementado en su alcance; `outputs`/`outputs-parallel` están
   implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
@@ -62,7 +62,7 @@ Estado verificado:
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) al iniciar V6 | V5 cerrado | ADR-023 |
-| **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere el puente VM/Wasm | ADR-031, ADR-036 |
+| **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
@@ -189,17 +189,21 @@ toolchain. El host no compila C ni añade toolchain nativa.
 
 La paridad es de **contrato**, no de implementación. La base es la spec v3
 (`docs/prompts/diseno/iflow-cpu-implement.md`), no el código v2 de `iflow-16`.
+**Cerrado:** `IflowEngineParityTest` arranca el `policy-bus.rom` real y el router
+Wasm sobre el mismo corpus; la sesión Wasm y `V3HostBridge` comparten valores
+TLV tipados para metadatos, canal y actores.
 
-| Área | Contrato v3 | Pendiente en `iflow-wasm` |
+| Área | Contrato v3 | Verificación |
 |---|---|---|
-| Contexto | Tipo, dirección, emisor, destinatario, canal e identidad del mensaje | Imports de lectura, sin mutación |
-| Contenido | `TRANSFORM_APPLY` sobre texto, placeholders y formato | Host functions TLV con UTF-8 sin truncar |
-| Metadatos | Idioma, color, flags y `PROP_TRANSLATE` booleano | Validar `PROP_TRANSLATE`; no copiar `PROP_*` v2 retirados |
-| Canal | `textformatter.channel.set` como única mutación de canal | `sync_invoke("textformatter", "channel.set", ...)` con permisos |
-| Routing | Decisión explícita y tipada, default deny, `DELIVER` explícito | Import de decisión; sin `REDIRECT`/`CHANNEL_REDIRECT` |
-| Journal | Solo write set del mensaje, atómico | Transacción de mensaje en el host |
-| Rate limit/tiempo | Política en userspace; host solo aplica un cap duro | Exponer reloj/ciclos y `HALT`/sleep; no importar `RATE_LIMIT` |
-| Input ABI | TLV, UTF-8 sin cortar, ausencia distinta de `"null"` | TLV y overlay de lectura del journal |
+| Contexto | Tipo, dirección, emisor, destinatario, canal e identidad del mensaje | `IflowEngineParityTest.metadataAndTlvMatchTheWasmSession`; `V3HostBridgeTest.readsTypedPropertiesAndKeepsNullDistinctFromAbsent`; `PolicySessionTest.readsMessageProperties` |
+| Contenido | `TRANSFORM_APPLY` sobre texto, placeholders y formato | `IflowEngineParityTest.contentDecisionsMatchTheReferenceEngine`; `PolicySessionTest.transformsPlaceholdersAndDetectsLanguage` |
+| Metadatos | Idioma, color, flags y `PROP_TRANSLATE` booleano | Misma matriz; `formatPapi`/`translate` se leen como `bool`, no como texto |
+| Canal | `textformatter.channel.set` como única mutación de canal | `V3HostBridgeTest.appliesChannelMutationAndRejectsSecondChange`; `WasmPolicyEngineTest.syncInvokeAppliesTheChannelMutationReturnedByTheBus` y `syncInvokeRejectsASecondChannelMutation`; `ChannelSetHandlerTest` cubre existencia y permisos |
+| Routing | Decisión explícita y tipada, default deny, `DELIVER` explícito | `IflowEngineParityTest.contentDecisionsMatchTheReferenceEngine`; `PolicySessionTest.decisionIsSingleAndDefaultsToError` |
+| Journal | Solo write set del mensaje, atómico | `HostAbiTest.propertyWriteUsesReadYourWritesAndDiscardsTheOverlayOnAbort` y `failedCommitDiscardsTheWriteSetAndClosesTheUnit`; `WasmPolicyEngineTest.failedDecisionDiscardsPartialJournalWrites`; `PolicySessionTest.writePropertyUpdatesJournalReadYourWrites` |
+| Rate limit/tiempo | Política en userspace; host solo aplica un cap duro | `now_nanos` es el único reloj importado; `RATE_LIMIT` no existe en `PolicyAbiV3`; `WasmPolicyRouter` no calcula backoff |
+| Input ABI | TLV, UTF-8 sin cortar, ausencia distinta de `"null"` | Matriz de metadatos con `"hola ñandú 😀"`; canal ausente = `TYPE_NULL`; propiedad desconocida = `NOT_FOUND`/`present=false` |
+| Negativos | Propiedad desconocida, enum inválido, buffer insuficiente, capability denegada, canal inexistente | `PolicySessionTest`/`IflowEngineParityTest` (propiedad y enum), `WasmPolicyEngineTest.readPropertyWithoutOutputBufferReturnsBufferTooSmall`, `HostAbiTest` (capability), `WasmModuleLoaderTest` (import no permitido), `ChannelSetHandlerTest` (canal inexistente) |
 
 Criterios de cierre:
 
@@ -211,6 +215,13 @@ Criterios de cierre:
 6. La matriz y los tests negativos quedan documentados: propiedad desconocida, enum inválido,
    buffer insuficiente, capability denegada y canal inexistente.
 7. `Formats` entrega N mensajes separados y el render de redirect conserva el recipient original.
+
+**Cierre W3.5:** los siete criterios tienen test ejecutable. La entrega N está en
+`DefaultTextFormatterTest.rendersEveryChannelFormatInOrder` y
+`pairsEveryMessageTextWithItsOwnFormat`, `PipelineEngineTest.everyRenderedOutputBecomesASeparateDelivery`
+y `PipelineDispatchTest.deliversEveryChannelFormatAsASeparateMessage`. El redirect conserva el
+recipient original en `RouteStageTest` y `PipelineDispatchTest.redirectRendersWithTheOriginalRecipient`.
+No queda trabajo abierto en W3.5; V6 puede iniciar cuando se autorice.
 
 ## PL-2 — superficie de acciones sync: resto
 
@@ -408,7 +419,6 @@ declaran solo al cerrar este ciclo.
   está en «PL-2 — superficie de acciones sync: resto».
 - **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de
   imports, la validación de exports, el hash y el hot-reload están cerrados en ADR-031/ADR-033.
-- **W3.5:** matriz de paridad y tests negativos, alineados a la spec v3 y no al ABI v2.
 - **ChatTranslator CT5:** el panel de backend de traducción sigue diferido con el editor web.
 - **Plataformas:** Spigot/Paper smoke, Fabric probe y Velocity tests de paquete; todo lo demás es
   desconocido hasta E2E.1.
