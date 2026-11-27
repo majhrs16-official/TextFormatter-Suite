@@ -6,18 +6,21 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "npm run test:validation && npm run test:determinism && npm run test:disasm && npm run test:cli && npm run test:v3",
+    "test": "npm run test:validation && npm run test:determinism && npm run test:disasm && npm run test:cli && npm run test:v3 && npm run test:examples",
     "test:validation": "node test/validation/run.js",
     "test:determinism": "node test/determinism/run.js",
     "test:disasm": "node test/disasm/run.js",
     "test:cli": "node test/cli/run.js",
-    "test:v3": "node test/v3/run.js",
+    "test:v3": "node test/v3/run.js && node test/v3/validator.js",
+    "test:examples": "node examples/v3/build.js --check",
+    "examples:v3": "node examples/v3/build.js",
     "test:jest": "jest",
     "dev": "ts-node src/cli.ts"
   },
   "bin": {
     "iflow-as": "dist/cli.js",
-    "iflow-dis": "dist/disasm-cli.js"
+    "iflow-dis": "dist/disasm-cli.js",
+    "iflow-val": "dist/validate-cli.js"
   },
   "dependencies": {
     "commander": "^11.0.0"

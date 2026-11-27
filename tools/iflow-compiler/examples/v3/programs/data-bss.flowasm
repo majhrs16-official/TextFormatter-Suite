@@ -1,0 +1,28 @@
+; ============================================================
+; Programa de ejemplo: datos inicializados y bss.
+;
+; El codigo termina alineado a pagina; .data emite un valor
+; inicializado y .bss reserva una palabra zero-filled. El loader
+; copia el segmento, rellena el bss y mapea datos/bss R/W/U.
+; ============================================================
+.section .program.data_bss
+.org 0x02500000
+.entry main
+
+main:
+    MOV R1, value
+    MOV R0, [R1]
+    MOV R1, buffer
+    MOV R2, [R1]
+    ADD R0, R2
+    MOV [R1], R0
+    ECALL
+
+    .align 4096
+.data
+value:
+    .word 0x11223344
+.bss
+.align 4
+buffer:
+    .space 4

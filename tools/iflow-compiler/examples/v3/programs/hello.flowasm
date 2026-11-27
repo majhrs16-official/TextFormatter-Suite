@@ -1,0 +1,12 @@
+; ============================================================
+; Programa minimo: entra en modo usuario y sale con ECALL.
+;
+; No declara capacidades ni usa HOST. Sirve para verificar el
+; camino BIOS -> BOOT -> KERNEL -> PROGRAM -> ECALL.
+; ============================================================
+.section .program.hello
+.org 0x02500000
+.entry main
+
+main:
+    ECALL

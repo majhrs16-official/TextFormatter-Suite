@@ -60,8 +60,8 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | Ninguno | ADR-037 |
-| **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
+| **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
+| **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) al iniciar V6 | V5 cerrado | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere el puente VM/Wasm | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -165,8 +165,11 @@ Incluye secciones BIOS/BOOT/KERNEL/PROGRAM/DATA/FONT/CONFIG, directivas, encoder
 atómicas, alias `Jcc`, ROM `FLOWROM` v3 y `PRG3` con hashes. `RomParser` e `InstructionDecoder`
 aceptan la ROM generada.
 
-Pendiente: firmware completo, ejemplos y validador de artefactos. Criterio de cierre: build
-reproducible, corpus de ejemplos y tests verdes.
+**Cierre V5:** validador `iflow-val` en TypeScript con paridad funcional con `RomParser` sobre
+todos los fixtures v3; firmware de referencia BIOS/BOOT/KERNEL extraído del loader probado; corpus
+`examples/v3/` con programas `PROGRAM` y `examples/v3/build.js`, que ensambla dos veces cada ROM,
+valida el contenedor y exige paridad byte a byte entre `loader.rom` y `program-loader.rom`.
+`npm test` incluye `test:examples`. No queda trabajo abierto en V5.
 
 ## V6 — compilador C
 
@@ -414,7 +417,7 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 bloqueado por V5; no se inicia contra el ISA v2.
+- V6 desbloqueado tras el cierre de V5; C0 puede iniciar contra el ISA v3, nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

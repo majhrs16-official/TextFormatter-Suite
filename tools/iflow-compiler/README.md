@@ -57,6 +57,13 @@ son de `iflow-16`; `-R/--reset` y `--max-rom` son de `iflow-32`. Sin `-o`,
 `-l/--list` imprime la tabla de símbolos en stdout y no crea archivos; para
 guardarla, redirige: `iflow-as programa.flowasm -l > programa.lst`.
 
+Para validar un artefacto v3 sin depender de Java:
+
+```bash
+node dist/validate-cli.js programa.rom -v
+node dist/validate-cli.js programa.rom --json
+```
+
 > Por defecto se antepone la **ROM de firmware** (0x0000–0x0FFF) y el código de
 > usuario se coloca en 0x1000. `--no-firmware` compila bare-metal (origen 0x0000).
 
@@ -290,6 +297,8 @@ comparten página con el código R/X. Inicializar el bss con `.byte`, `.half`,
   `LR.W`/`SC.W`/`AMOADD.W`/`AMOSWAP.W`/`AMOAND.W`/`AMOOR.W`.
 - `LI Rd, imm` es un alias de `MOV Rd, imm`; `Jcc` genérico es `JCC <cond>,
   target` y los alias (`JZ`, `JNE`, `JGE`, …) llevan un solo destino.
+- `JAE`/`JB` siguen la semántica del contrato: `C=1` significa «sin borrow» en
+  `SUB`/`CMP`, así que `JAE` salta con `C=1` y `JB` con `C=0`.
 - Sufijos `.B`/`.H` solo en `MOV` de memoria. `MOV [mem], imm` no existe: se
   escribe `MOV Rt, imm` y luego `MOV [mem], Rt`.
 - Memoria: `[Rbase]`, `[Rbase + disp]`, `[Rbase + Rindex]`,
@@ -310,15 +319,38 @@ global cubre la ROM con sus 32 bytes de hash a cero; cada entrada lleva el hash
 del segmento. Un `PROGRAM` añade `PRG3` con `codeOffset`, `codeEnd`, rangos de
 datos y capacidades.
 
-> **Integración pendiente (V3-2b).** El ensamblador emite los segmentos con su
-> `loadAddress` virtual, pero el host todavía no copia BIOS/BOOT/KERNEL desde el
-> contenedor a esas direcciones. `RomParser` valida la imagen y el decodificador
-> v3 acepta sus instrucciones; la ejecución completa espera al loader del host.
+> **Loader y validador.** El host mapea el contenedor ROM en `0x0`; el BIOS
+> construye las page tables, el BOOT copia el KERNEL y el KERNEL carga el
+> `PROGRAM`. `iflow-val` valida el artefacto completo (cabecera, TOC, hashes,
+> PRG3, permisos y capacidades) sin depender de Java.
+
+### Validador `iflow-val`
+
+`src/v3/validator.ts` replica las comprobaciones de `RomParser` sobre el contenedor
+`FLOWROM` v3. Acepta un `.rom`, rechaza `iflow-16` y artefactos ajenos, y devuelve
+código distinto de cero ante cualquier defecto. `-v` imprime el resumen; `--json`
+emite el resultado estructurado.
+
+### Ejemplos v3
+
+El corpus vive en `examples/v3/`. El firmware de referencia (BIOS + BOOT + KERNEL)
+se compone con programas `PROGRAM` mediante `examples/v3/build.js`:
+
+```bash
+npm run build
+npm run examples:v3
+npm run test:examples
+```
+
+Cada ROM se ensambla dos veces para comprobar determinismo. El programa
+`programs/loader.flowasm` reproduce byte a byte el fixture
+`src/iflow-32/src/test/resources/rom/v3/program-loader.rom`. La guía completa
+está en `examples/v3/README.md`.
 
 Pruebas y fixture de integración:
 
 ```bash
-npm run build && npm run test:v3
+npm run build && npm run test:v3 && npm run test:examples
 # Regenera el ROM de prueba que consume iflow-32:
 node dist/cli.js ../../src/iflow-32/src/test/resources/rom/v3/assembler-minimal.flowasm \
   -f iflow-32 -o ../../src/iflow-32/src/test/resources/rom/v3/assembler-minimal.rom

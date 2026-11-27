@@ -1,0 +1,64 @@
+; ============================================================
+; Programa de referencia del loader.
+;
+; Ejecuta MESSAGE_ID, guarda el estado y la longitud en la pila,
+; emite ROUTE_DECISION(LOG) y termina con ECALL. Es el PROGRAM
+; exacto del fixture program-loader.rom.
+; ============================================================
+.section .program.loader
+.org 0x02500000
+.entry program_start
+.capability iflow.message.id
+.capability iflow.route.decision
+
+program_start:
+    MOV R2, 0
+    MOV R3, 0
+    MOV R4, 0x02600800
+    MOV R5, 64
+    MOV R0, 0x0701
+    MOV R1, 0
+    HOST
+
+    ; Guardar estado y longitud del resultado en la pila del programa.
+    MOV R6, 0x02600400
+    MOV [R6], R0
+    MOV [R6 + 4], R1
+
+    ; ROUTE_DECISION(DELIVER, "loader") con el mapa TLV de abajo.
+    MOV R2, decision_tlv
+    MOV R3, 51
+    MOV R4, 0
+    MOV R5, 0
+    MOV R0, 0x0300
+    MOV R1, 0
+    HOST
+
+    MOV R6, 0x02600408
+    MOV [R6], R0
+    MOV [R6 + 4], R1
+
+    ECALL
+program_hang:
+    JMP program_hang
+
+; Mapa TLV {target:i64=0, reason:"loader"}: 46 bytes de payload + cabecera.
+decision_tlv:
+    .byte 6
+    .word 46
+    .byte 1
+    .word 6
+    .byte 116, 97, 114, 103, 101, 116
+    .byte 2
+    .word 8
+    .word 0, 0
+    .byte 1
+    .word 6
+    .byte 114, 101, 97, 115, 111, 110
+    .byte 1
+    .word 6
+    .byte 108, 111, 97, 100, 101, 114
+
+; El codigo termina en una pagina exacta: el bss (memSize > codeEnd) empieza
+; en la pagina siguiente y se mapea R/W, sin compartir pagina con codigo R/X.
+.align 4096

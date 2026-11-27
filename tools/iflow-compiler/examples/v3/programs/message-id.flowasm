@@ -1,0 +1,26 @@
+; ============================================================
+; Programa de ejemplo: consulta MESSAGE_ID y termina.
+;
+; HOST MESSAGE_ID (0x0701) escribe el identificador en el buffer
+; de la pila de usuario. El loader mapea 0x02600000 R/W/U y el
+; programa guarda el estado y la longitud antes del ECALL.
+; ============================================================
+.section .program.message_id
+.org 0x02500000
+.entry main
+.capability iflow.message.id
+
+main:
+    MOV R2, 0
+    MOV R3, 0
+    MOV R4, 0x02600800
+    MOV R5, 64
+    MOV R0, 0x0701
+    MOV R1, 0
+    HOST
+
+    MOV R6, 0x02600400
+    MOV [R6], R0
+    MOV [R6 + 4], R1
+
+    ECALL
