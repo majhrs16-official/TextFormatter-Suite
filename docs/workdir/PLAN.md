@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-11-25.
+> Última actualización: 2026-11-27.
 
 ## Estado operativo
 
@@ -38,9 +38,11 @@ Estado verificado:
   64/63, descriptores/contextos y tablas L1/L2/frames por política asignados desde la RAM, petición
   de 20 B, suscripción de 16 B e instantánea inmutable por evento con orden
   `(runlevel, reg_order)`, herencia de marco/`cancelled`/payload y una única decisión por unidad.
-  El TOC v3 admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-3b
-  (paralelismo e intercalado entre eventos distintos), V4-4 (pruebas de contrato) y el scheduler de
-  procesos guest siguen pendientes. Su suite y el gate están verdes.
+  V4-3b implementado: eventos distintos se ejecutan en paralelo o intercalados en contextos
+  trabajadores del bus sobre cores secundarios, con frame/L2 por evento, flag `busy` por política y
+  serialización estricta de un mismo evento; `CORE_COUNT = 1` conserva el camino inline. El TOC v3
+  admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-4 (pruebas de contrato)
+  y el scheduler de procesos guest siguen pendientes. Su suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
@@ -57,7 +59,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b pendiente | Implementar V4-3b (paralelismo/intercalado entre eventos) y V4-4 (pruebas de contrato); aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | V4-3b depende del diseño de concurrencia | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 pendiente | Implementar V4-4 (pruebas de contrato); aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno para V4-3b; V4-4 pendiente | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -118,15 +120,23 @@ Completado:
   `DECISION_CONFLICT`. `policy-bus.rom`, `Iflow32RouterTest`, `V3HostBridgeTest` e
   `Iflow32HubIntegrationTest` cubren el flujo, incluido el rechazo de una ROM con un solo
   `PROGRAM`, el orden invertido y una política sin capacidades.
+- **V4-3b completado:** el bus principal (`PIDENT 0`) crea trabajadores en cores secundarios con
+  `BUS_SPAWN`/`BUS_DONE`; cada evento usa un contexto, una pila, un frame de 64 KiB y una L2
+  aislados. La capacidad es `min(CORE_COUNT - 1, 4)`; sin core o slot libre el evento se conserva y
+  se reintenta con `BUSY`. El flag `busy` por política impide que dos eventos activen la misma
+  política a la vez; un mismo evento usa un único trabajador y conserva la cadena secuencial,
+  mientras eventos distintos avanzan en paralelo o intercalados. `Iflow32Router` publica varias
+  unidades con `MIDENT` único, ejecuta un slice por core en paralelo y cierra la unidad cuando todos
+  los cores están en `HALT`; `CORE_COUNT = 1` conserva el camino inline de V4-3a. Con esto V4-3
+  queda cerrado en su alcance. La regresión está en
+  `Iflow32RouterTest.runsDistinctEventsInParallelAcrossSecondaryCores()` y
+  `Iflow32RouterTest.dispatchesThroughBusWorkersWhenSecondaryCoresExist()`.
 - **TOC v3 ampliado:** `RomParser` y el assembler aceptan hasta 65535 entradas (máximo 65532
   `PROGRAM`); el runtime carga hasta ese máximo según la RAM y las tablas. La regresión está
   cubierta por `RomParserTest.acceptsTocAboveLegacyLimit` y `test/v3/run.js`.
 
 Pendiente:
 
-- **V4-3b — Paralelismo entre eventos.** Permitir eventos distintos en paralelo o intercalados en
-  cores distintos, con contexto aislado, manteniendo la serialización y la herencia de un mismo
-  evento. V4-3 no se declara cerrado hasta completar V4-3b.
 - **V4-4 — Pruebas de contrato.** Orden por `(runlevel, reg_order)`, herencia de mutaciones,
   propagación de `cancelled`, `EVENT_ANY`, rechazo de suscripción solapada, un solo
   `ROUTE_DECISION`, `DECISION_CONFLICT` y aislamiento multicore.

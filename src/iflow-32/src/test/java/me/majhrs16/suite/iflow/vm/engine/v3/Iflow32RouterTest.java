@@ -10,11 +10,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.api.iflow.PolicyTarget;
@@ -77,6 +87,103 @@ class Iflow32RouterTest {
             assertEquals("blocked", droppedAgain.decision().reason());
             assertEquals(1, router.boots(), "the kernel must boot only once");
         } finally {
+            router.close();
+        }
+    }
+
+    @Test
+    void dispatchesThroughBusWorkersWhenSecondaryCoresExist() throws IOException {
+        Path configDir = policyDir(temp.resolve("iflow-32-cores"));
+        Files.writeString(configDir.resolve("config.yml"),
+                "config-version: 1.0\ncore-count: 3\n");
+        Iflow32Router router = newRouter(configDir);
+        try {
+            assertTrue(router.isAvailable(), router::lastError);
+
+            Actor emitter = Actor.unknown("emitter");
+            Actor recipient = Actor.unknown("recipient");
+
+            RouteOutcome delivered = router.route(message(emitter, "allow worker"), recipient);
+            assertEquals(PolicyTarget.LOG, delivered.decision().target(),
+                    delivered.decision().reason());
+            assertTrue(delivered.decision().reason().matches("core\\d{2}"),
+                    delivered.decision().reason());
+            assertFalse("core00".equals(delivered.decision().reason()),
+                    "secondary core must run the worker");
+
+            RouteOutcome dropped = router.route(message(emitter, "block worker"), recipient);
+            assertEquals(PolicyTarget.DROP, dropped.decision().target(),
+                    dropped.decision().reason());
+            assertTrue(dropped.decision().reason().matches("core\\d{2}"),
+                    dropped.decision().reason());
+            assertEquals(1, router.boots(), "the kernel must boot only once");
+        } finally {
+            router.close();
+        }
+    }
+
+    @Test
+    void runsDistinctEventsInParallelAcrossSecondaryCores() throws Exception {
+        Path configDir = policyDir(temp.resolve("iflow-32-parallel"));
+        Files.writeString(configDir.resolve("config.yml"),
+                "config-version: 1.0\ncore-count: 3\n");
+
+        CountDownLatch permissionGate = new CountDownLatch(3);
+        PermissionChecker gated = (actor, permission) -> {
+            permissionGate.countDown();
+            try {
+                return permissionGate.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        };
+        ChannelRegistry channels = ChannelRegistry.builder()
+                .register(Channel.builder("chat")
+                        .sendPermission("chat.send")
+                        .receivePermission("chat.receive")
+                        .build())
+                .build();
+        Iflow32Router router = new Iflow32Router(
+                configDir, channels, gated, NoopLogger.INSTANCE);
+        ExecutorService callers = Executors.newFixedThreadPool(3);
+        try {
+            assertTrue(router.isAvailable(), router::lastError);
+
+            Actor emitter = Actor.unknown("emitter");
+            Actor recipient = Actor.unknown("recipient");
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<RouteOutcome>> futures = new ArrayList<>();
+            for (int index = 0; index < 3; index++) {
+                String text = index == 2 ? "block parallel" : "allow parallel " + index;
+                futures.add(callers.submit(() -> {
+                    start.await();
+                    return router.route(message(emitter, text), recipient);
+                }));
+            }
+            start.countDown();
+
+            Set<String> cores = new HashSet<>();
+            int dropped = 0;
+            int delivered = 0;
+            for (Future<RouteOutcome> future : futures) {
+                RouteOutcome outcome = future.get(30, TimeUnit.SECONDS);
+                String reason = outcome.decision().reason();
+                assertTrue(reason.matches("core\\d{2}"), reason);
+                cores.add(reason);
+                if (outcome.decision().target() == PolicyTarget.DROP) {
+                    dropped++;
+                } else if (outcome.decision().target() == PolicyTarget.LOG) {
+                    delivered++;
+                }
+            }
+            assertEquals(1, dropped, "one event must be cancelled");
+            assertEquals(2, delivered, "two events must be delivered");
+            assertTrue(cores.size() >= 2,
+                    "distinct events must use distinct cores: " + cores);
+            assertEquals(1, router.boots(), "the kernel must boot only once");
+        } finally {
+            callers.shutdownNow();
             router.close();
         }
     }

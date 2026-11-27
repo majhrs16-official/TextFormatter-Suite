@@ -1,8 +1,9 @@
-; iflow-32 guest bus + policy fixture (V4-3a.1).
+; iflow-32 guest bus + policy fixture (V4-3b).
 ;
 ; BIOS (core 0): POST minimo, escaneo de la TOC, page tables y MMU. Publica
-; boot_ready antes de encender la MMU. Los demas cores se aparcan.
-; BOOT: copia KERNEL de ROM a RAM y salta a su entry point.
+; boot_ready antes de encender la MMU. Los cores 1..N-1 esperan kernel_ready
+; con la MMU apagada, usan su propia pila y entran al kernel.
+; BOOT: copia KERNEL de ROM a RAM, publica kernel_ready y salta a su entry point.
 ; KERNEL: valida PRG3 del bus y de N politicas (bus primero), cuenta los
 ; PROGRAM, asigna descriptores y contextos en un heap fisico, copia cada
 ; segmento a frames contiguos, zero-fill hasta memSize, construye el mapeo
@@ -35,7 +36,14 @@
 ;   0x0200E0C0.. slots {l1, tabla} del mapeo dinamico
 ;   0x0200E3B0 alloc.next     0x0200E3B4 alloc.end
 ;   0x0200E3B8 descriptors   0x0200E3BC contextos
-;   0x0200E3C4 contexto idle
+;   0x0200E3C4 idle base     0x0200E3C8 worker ctx base
+;   0x0200E3CC worker stack  0x0200E3D0 frame phys base
+;   0x0200E3D4 frame L2 base 0x0200E3D8 core count
+;   0x0200E3DC worker cap    0x0200E3E0 sched_ready
+;   0x0200E3E4 busy base     0x0200E3E8 frame L2[4]
+;   0x0200E400 request_ctx[16] 0x0200E440 request_id[16]
+;   0x0200E480 core_busy[64]   0x0200E4C0 next_ctx[64]
+;   0x0200E5C0 worker_ctx[4]   0x0200E5D0 request_slot[16]
 ;
 ; Page tables:
 ;   0x02000000 L1
@@ -49,13 +57,14 @@
 ;   0x023F0000..0x023FEFFF 15 L2 del alias completo 0x90400000..0x93FFFFFF
 ;   0x023FF000 pila del kernel
 ;
-; Mapa V4-3a.1 (virtual -> fisico):
+; Mapa V4-3b (virtual -> fisico):
 ;   bus:        0x052EE000 pila -> 0x028D1000; 0x052F0000 codigo -> 0x028D2000
 ;   bus heap:   0x05400000..0x055FFFFF -> 0x02900000..0x02AFFFFF
 ;   politica p: 0x06000000+(p-1)*0x20000 codigo/pila -> frames dinamicos
 ;   compartida: 0x052C0000 -> 0x028C0000 (solo bus)
-;   marco:      0x053D0000..0x053DFFFF -> 0x028C1000..0x028D0FFF (bus y politicas)
-;   heap:       0x02B00000..0x05FFFFFF, asignado por paginas bajo demanda
+;   marcos:     0x053C0000..0x053FFFFF -> 4 frames dinamicos de 64 KiB
+;   pilas core: 0x80800000 + core*0x1000 -> 0x02C00000 + core*0x1000
+;   heap:       0x02C40000..0x05FFFFFF, asignado por paginas bajo demanda
 ;
 ; El kernel acepta bus + politicas con memSize <= 0x10000, loadAddress
 ; alineada y su rango sin tocar la guarda de pila. Fuera de ese contrato falla
@@ -68,13 +77,42 @@ start:
     CSRR R1, COREID
     CMP R1, 0
     JZ core0
+    JMP secondary
 
-park:
+; Cores 1..N-1: esperan kernel_ready con la MMU apagada. La IPI de liberacion
+; se reconoce en el stub de BIOS; al ver el flag, encienden la MMU y entran al
+; kernel con su pila reservada.
+secondary:
+    MOV R9, 0x02000000
+    MOV R1, bios_tvec
+    CSRW TVEC, R1
+    MOV R1, 0xFFFEFFFF
+    MOV R2, 0x01002004
+    MOV [R2], R1
     CSRR R1, STATUS
     OR R1, 1
     CSRW STATUS, R1
+wait_kernel:
     HALT
-    JMP park
+    MOV R1, [R9 + 0xE044]
+    CMP R1, 0
+    JZ wait_kernel
+
+    MOV R1, 0x02000000
+    CSRW PTBR, R1
+    CSRR R1, STATUS
+    OR R1, 0x10
+    CSRW STATUS, R1
+    SFENCE.VMA
+
+    MOV R9, 0x90000000
+    CSRR R1, COREID
+    SHL R1, 12
+    MOV SP, 0x80800000
+    ADD SP, R1
+    ADD SP, 0xFF0
+    MOV R5, [R9 + 0xE018]
+    JMP R5
 
 core0:
     MOV R0, 0
@@ -328,6 +366,22 @@ copy_bytes:
     JNZ copy_bytes
     RET
 
+; Stub de BIOS para la IPI de linea 16 (vector 32). El hardware salta a
+; TVEC + 4*32; el JMP de 7 bytes cubre el vector y el ACK vive en offset 128.
+.align 256
+bios_tvec:
+    JMP bios_trap
+    .space 121
+    JMP bios_wake
+    .space 121
+bios_wake:
+    MOV R1, 0x00010000
+    MOV R2, 0x01002008
+    MOV [R2], R1
+    ERET
+bios_trap:
+    JMP bios_trap
+
 .section .boot
 .org 0x80000000
 .entry boot
@@ -349,75 +403,50 @@ boot_copy:
     MOV R1, 1
     MOV [R9 + 0xE044], R1
 
+    ; Despertar a los secundarios que duermen en el BIOS.
+    MOV R1, 0xFF10
+    MOV R2, 0x01002010
+    MOV [R2], R1
+
     SFENCE.VMA
     MOV R5, [R9 + 0xE018]
     JMP R5
 
 
-; Kernel V4-3a.1: carga bus (PIDENT 0) + N politicas (PIDENT 1..N) con
+; Kernel V4-3b: carga bus (PIDENT 0) + N politicas (PIDENT 1..N) con
 ; descriptores, contextos, frames y tablas asignados dinamicamente. Captura
 ; IRQ 5, transporta entrada cruda y peticiones de suscripcion, y ejecuta al
-; suscriptor pedido por el bus. No decide routing ni orden.
+; suscriptor pedido por el bus. El bus principal reparte eventos en contextos
+; trabajadores sobre los cores secundarios. No decide routing ni orden.
 .section .kernel
 .org 0x80001000
 .entry kmain
 
-; Cada entrada del vector ocupa 4 bytes. Las libres contienen ECALL para que un
-; trap no manejado encadene doble falta. Los vectores 7 y 21 usan JMP de 7
-; bytes y solapan el slot siguiente, que este slice no usa.
+; Vectores usados: 0 (trap generico), 7 (ECALL), 21 (IRQ 5) y 32 (IPI 16).
+; Cada JMP ocupa 7 bytes; el .space lleva al offset exacto del siguiente.
 trap_table:
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
+    JMP generic_trap
+    .space 21
     JMP trap_entry
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
-    ECALL
-    .space 1
+    .space 49
     JMP trap_entry
-    .space 1
-    ECALL
-    .space 1
+    .space 37
+    JMP trap_entry
+    .space 121
 
 kmain:
     MOV R9, 0x90000000
+    CSRR R1, COREID
+    CMP R1, 0
+    JZ kmain_core0
+    JMP kmain_secondary
+kmain_core0:
     MOV SP, 0x903FF000
     MOV R1, trap_table
     CSRW TVEC, R1
 
-    ; Desenmascarar solo la IRQ 5 (mailbox) en el banco del core 0.
+    ; Desenmascarar solo IRQ 5 (mailbox) al principio. La IPI 16 del BIOS
+    ; sigue pendiente y se desenmascara cuando bus e idle ya existen.
     MOV R1, 0x01002004
     MOV R2, 0xFFFFFFDF
     MOV [R1], R2
@@ -430,7 +459,7 @@ kmain:
     MOV R1, 0
     MOV [R9 + 0xE380], R1   ; bus_waiting
     MOV [R9 + 0xE384], R1   ; startup_started
-    MOV [R9 + 0xE388], R1   ; activation_active
+    MOV [R9 + 0xE388], R1   ; activation_active (historico)
     MOV [R9 + 0xE38C], R1   ; activation_pident
     MOV [R9 + 0xE390], R1   ; blocked_ctx
     MOV [R9 + 0xE394], R1   ; blocked_request_id
@@ -438,15 +467,45 @@ kmain:
     MOV [R9 + 0xE39C], R1   ; policy_count
     MOV [R9 + 0xE3A0], R1   ; startup_next
     MOV [R9 + 0xE084], R1   ; program.count
+    MOV [R9 + 0xE3C8], R1   ; worker_ctx_base
+    MOV [R9 + 0xE3CC], R1   ; worker_stack_base
+    MOV [R9 + 0xE3D0], R1   ; frame_phys_base
+    MOV [R9 + 0xE3D4], R1   ; frame_l2_phys_base
+    MOV [R9 + 0xE3E0], R1   ; sched_ready
+    MOV [R9 + 0xE3E4], R1   ; busy_base
+    MOV [R9 + 0xE3F8], R1   ; spawn_pending
 
-    ; Heap fisico: arranca tras el heap fijo del bus (0x02900000..0x02AFFFFF).
-    ; El limite sale de SYSINFO.RAM_SIZE; si no cabe, alloc_pages falla.
+    ; Arrays auxiliares: request_ctx/request_id, core_busy, next_ctx,
+    ; worker_ctx_ptr y request_slot. 0xE400..0xE60F.
+    MOV R1, 0x9000E400
+    MOV R2, 0
+    MOV R3, 132
+zero_aux:
+    MOV [R1], R2
+    ADD R1, 4
+    SUB R3, 1
+    JNZ zero_aux
+
+    ; CORE_COUNT y capacidad de trabajadores: min(cores-1, 4).
+    MOV R1, 0x01005014
+    MOV R1, [R1]
+    MOV [R9 + 0xE3D8], R1
+    SUB R1, 1
+    CMP R1, 4
+    JLS worker_cap_ok
+    MOV R1, 4
+worker_cap_ok:
+    MOV [R9 + 0xE3DC], R1
+
+    ; Heap fisico: 0x02C00000..0x02C3FFFF queda reservado para pilas de
+    ; kernel de los cores 1..63; el heap arranca en 0x02C40000. El limite
+    ; sale de SYSINFO.RAM_SIZE; si no cabe, alloc_pages falla.
     MOV R1, 0x01005000
     MOV R2, [R1 + 0]
     MOV R3, 0x02000000
     ADD R2, R3
     MOV [R9 + 0xE3B4], R2
-    MOV R1, 0x02B00000
+    MOV R1, 0x02C40000
     MOV [R9 + 0xE3B0], R1
 
     ; Primera pasada: contar PROGRAM y validar el limite de formato.
@@ -495,12 +554,120 @@ scan_count_next:
     ADD R2, 0x8E000000
     MOV [R9 + 0xE3BC], R2
 
-    ; Contexto idle: una pagina propia, fuera del array de procesos.
-    MOV R1, 1
+    ; Contextos idle: uno por core, fuera del array de procesos.
+    MOV R4, [R9 + 0xE3D8]
+    MOV R1, R4
+    SHL R1, 7
+    ADD R1, 0xFFF
+    SHR R1, 12
     CALL alloc_pages
     MOV R2, R1
     ADD R2, 0x8E000000
     MOV [R9 + 0xE3C4], R2
+
+    ; Inicializar cada idle con su pila de kernel. Core 0 usa 0x903FF000;
+    ; los demas usan 0x80800000 + core*0x1000 + 0xFF0.
+    MOV R11, 0
+    MOV R12, [R9 + 0xE3D8]
+    MOV R13, [R9 + 0xE3C4]
+idle_init_loop:
+    MOV R10, R11
+    SHL R10, 7
+    ADD R10, R13
+    MOV R1, 0x903FF000
+    CMP R11, 0
+    JZ idle_stack_ready
+    MOV R1, R11
+    SHL R1, 12
+    MOV R2, 0x80800000
+    ADD R1, R2
+    ADD R1, 0xFF0
+idle_stack_ready:
+    MOV R2, idle
+    MOV R3, 0
+    MOV R4, 0x02000000
+    MOV R5, 0xFFFFFFFF
+    CALL init_context
+    ADD R11, 1
+    CMP R11, R12
+    JAE idle_init_loop
+
+    ; Flag busy por PIDENT: una palabra por politica. Evita que dos
+    ; trabajadores reinicien la misma politica a la vez.
+    MOV R4, [R9 + 0xE39C]
+    MOV R1, R4
+    SHL R1, 2
+    ADD R1, 0xFFF
+    SHR R1, 12
+    CALL alloc_pages
+    MOV R2, R1
+    ADD R2, 0x8E000000
+    MOV [R9 + 0xE3E4], R2
+
+    ; Cuatro contextos y cuatro pilas de trabajador.
+    MOV R1, 1
+    CALL alloc_pages
+    MOV R2, R1
+    ADD R2, 0x8E000000
+    MOV [R9 + 0xE3C8], R2
+    MOV R1, 4
+    CALL alloc_pages
+    MOV R2, R1
+    ADD R2, 0x8E000000
+    MOV [R9 + 0xE3CC], R2
+
+    ; Cuatro frames de evento de 64 KiB y cuatro L2 de evento.
+    MOV R1, 64
+    CALL alloc_pages
+    MOV [R9 + 0xE3D0], R1
+    MOV R1, 4
+    CALL alloc_pages
+    MOV [R9 + 0xE3D4], R1
+
+    ; Construir las L2 de evento: slot s mapea 0x053C0000+s*0x10000
+    ; (indice L2 0x3C0+s*0x10) al frame fisico del slot.
+    MOV R11, 0
+    MOV R12, 4
+frame_l2_build:
+    MOV R1, [R9 + 0xE3D4]
+    MOV R2, R11
+    SHL R2, 12
+    ADD R1, R2
+    MOV R13, R1
+    MOV R2, R11
+    SHL R2, 2
+    MOV R3, 0x9000E3E8
+    ADD R3, R2
+    MOV [R3], R13
+
+    MOV R2, R13
+    ADD R2, 0x8E000000
+    MOV R1, R2
+    CALL zero_page
+
+    MOV R1, R13
+    ADD R1, 0x8E000000
+    MOV R2, R11
+    SHL R2, 6
+    ADD R1, R2
+    MOV R2, 0xF00
+    ADD R1, R2
+    MOV R2, [R9 + 0xE3D0]
+    MOV R3, R11
+    SHL R3, 16
+    ADD R2, R3
+    MOV R3, 16
+frame_l2_pages:
+    MOV R4, R2
+    OR R4, 0x2D
+    MOV [R1], R4
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R3, 1
+    JNZ frame_l2_pages
+    ADD R11, 1
+    CMP R11, R12
+    JAE frame_l2_build
 
     ; Segunda pasada: copiar los campos de la TOC a los descriptores.
     MOV R0, 0
@@ -530,23 +697,6 @@ scan_fill_next:
     ADD R3, 64
     SUB R2, 1
     JNZ scan_fill
-
-    ; L2 compartida solo para el marco: mismas paginas fisicas en todas las
-    ; politicas. El bus usa su propia L2 y mapea ademas la pagina compartida.
-    MOV R1, 0x90100000
-    CALL zero_page
-    MOV R1, 0x90100000
-    ADD R1, 0xF40
-    MOV R2, 0x028C1000
-    MOV R3, 16
-frame_l2_loop:
-    MOV R4, R2
-    OR R4, 0x2D
-    MOV [R1], R4
-    ADD R1, 4
-    ADD R2, 0x1000
-    SUB R3, 1
-    JNZ frame_l2_loop
 
     ; Cargar cada programa en frames dinamicos y construir su L1/L2.
     MOV R6, 0
@@ -630,6 +780,14 @@ load_common:
     ADD R6, 1
     JMP load_loop
 load_done:
+    ; El bus y las politicas ya estan cargados. Publicar la capacidad de
+    ; trabajadores en la pagina compartida (offset reservado 0x2C) para que
+    ; el bus no lea SYSINFO, que es solo supervisor.
+    MOV R1, 0x804C002C
+    MOV R2, [R9 + 0xE3DC]
+    MOV [R1 + 0], R2
+    MOV R1, 1
+    MOV [R9 + 0xE3E0], R1
 
     ; Contexto inicial del bus.
     MOV R5, [R9 + 0xE3B8]
@@ -640,10 +798,55 @@ load_done:
     MOV R4, [R5 + 0x20]
     MOV R5, 0xFFFFFFFF
     CALL init_context
+
+    ; El contexto del bus ya existe. Deshabilitar interrupciones mientras se
+    ; expone la IPI 16: la IPI pendiente del BIOS se entregara despues del
+    ; ERET, con SCRATCH apuntando al bus. Despues despertar a los secundarios.
+    CSRR R1, STATUS
+    AND R1, 0xFFFFFFFE
+    CSRW STATUS, R1
+    MOV R1, 0x01002004
+    MOV R2, 0xFFFCFFDF
+    MOV [R1], R2
+    MOV R1, 0xFF10
+    MOV R2, 0x01002010
+    MOV [R2], R1
+
     MOV R10, [R9 + 0xE3BC]
     MOV R1, 0
     MOV [R10 + 0], R1
     JMP restore_context
+
+; Entrada de los cores secundarios. El BIOS ya encendio la MMU y dejo la pila
+; en 0x80800000 + core*0x1000. Esperan sched_ready y quedan idle.
+kmain_secondary:
+    MOV R9, 0x90000000
+    MOV R1, trap_table
+    CSRW TVEC, R1
+    MOV R1, 0
+    CSRW PIDENT, R1
+    MOV R1, 0xFFFFFFFF
+    CSRW MIDENT, R1
+    ; Esperar sched_ready sin interrupciones: E3C4 (contextos idle) aun no
+    ; existe cuando el secundario entra al kernel. SCRATCH debe fijarse
+    ; despues de que el core 0 haya inicializado el contexto idle.
+    MOV R1, 0x12
+    CSRW STATUS, R1
+kmain_sec_wait:
+    MOV R1, [R9 + 0xE3E0]
+    CMP R1, 0
+    JZ kmain_sec_wait
+    MOV R10, [R9 + 0xE3C4]
+    CSRR R1, COREID
+    SHL R1, 7
+    ADD R10, R1
+    CSRW SCRATCH, R10
+    MOV R1, 0xFFFEFFFF
+    MOV R2, 0x01002004
+    MOV [R2], R1
+    MOV R1, 0x13
+    CSRW STATUS, R1
+    JMP idle
 
 ; ---------------------------------------------------------------------------
 ; Carga un programa. R5 = descriptor, R6 = indice. Valida PRG3, copia el
@@ -943,8 +1146,9 @@ map_store:
     OR R2, 0x2D
     MOV [R1], R2
 
-    ; Entradas L1: el bus apunta a su L2; cada politica comparte la L2 del
-    ; marco en el indice 20 y usa su L2 propia para codigo/pila.
+    ; Entradas L1: el bus apunta a su L2; cada politica apunta el indice 20
+    ; a la L2 del evento activo (slot 0 por defecto) y usa su L2 propia para
+    ; codigo/pila.
     MOV R5, [R9 + 0xE0CC]
     MOV R4, [R5 + 0x20]
     ADD R4, 0x8E000000
@@ -959,10 +1163,14 @@ map_store:
     MOV R1, 0x028C0000
     OR R1, 0x2D
     MOV [R11 + 0xB00], R1
+
+    ; Cuatro frames de 64 KiB: 0x053C0000..0x053FFFFF, indices L2
+    ; 0x3C0..0x3FF (offset de bytes 0xF00), fisicos contiguos desde
+    ; frame_phys_base.
     MOV R1, R11
-    ADD R1, 0xF40
-    MOV R2, 0x028C1000
-    MOV R3, 16
+    ADD R1, 0xF00
+    MOV R2, [R9 + 0xE3D0]
+    MOV R3, 64
 bus_frame_loop:
     MOV R6, R2
     OR R6, 0x2D
@@ -995,7 +1203,7 @@ bus_heap_loop:
     JNZ bus_heap_loop
     JMP load_program_done
 map_policy_l1:
-    MOV R1, 0x02100000
+    MOV R1, [R9 + 0xE3E8]
     OR R1, 1
     MOV [R4 + 80], R1
     MOV R1, [R5 + 0x0C]
@@ -1102,6 +1310,18 @@ start_policy:
     MOV R8, [R9 + 0xE3B8]
     ADD R5, R8
     MOV R8, R5
+
+    ; Reclamar el flag busy de la politica con AMOSWAP; el arranque no
+    ; puede solaparse con otra activacion de la misma politica.
+    MOV R1, [R9 + 0xE3E4]
+    MOV R2, R7
+    SHL R2, 2
+    ADD R1, R2
+    MOV R2, 1
+    AMOSWAP.W R3, R2, [R1]
+    CMP R3, 0
+    JNZ start_policy_bad
+
     CALL reset_policy
     MOV R10, [R9 + 0xE3BC]
     MOV R2, R7
@@ -1114,10 +1334,14 @@ start_policy:
     MOV R4, [R5 + 0x20]
     MOV R5, 0xFFFFFFFF
     CALL init_context
+
+    ; init_context limpia el contexto; el llamante y el tipo se fijan
+    ; despues. kind=0 identifica el arranque.
+    MOV R1, [R9 + 0xE3BC]
+    MOV [R10 + 0x60], R1
     MOV R1, 0
+    MOV [R10 + 0x64], R1
     MOV [R10 + 0], R1
-    MOV R1, 0
-    MOV [R9 + 0xE388], R1
     FENCE
     JMP restore_context
 start_policy_bad:
@@ -1154,12 +1378,24 @@ trap_entry:
     CSRR R1, PTBR
     MOV [R10 + 0x54], R1
     MOV R9, 0x90000000
+    CSRR R1, COREID
+    CMP R1, 0
+    JZ trap_core0_stack
+    SHL R1, 12
+    MOV SP, 0x80800000
+    ADD SP, R1
+    ADD SP, 0xFF0
+    JMP trap_stack_ready
+trap_core0_stack:
     MOV SP, 0x903FF000
+trap_stack_ready:
     CSRR R1, CAUSE
     CMP R1, 7
     JZ syscall
     CMP R1, 21
     JZ mailbox_irq
+    CMP R1, 32
+    JZ ipi_handler
     JMP unexpected_trap
 
 ; Restaura el contexto apuntado por R10 y retorna a user mode.
@@ -1211,6 +1447,10 @@ syscall:
     JZ sys_reply
     CMP R1, 0x13
     JZ sys_activate
+    CMP R1, 0x14
+    JZ sys_spawn
+    CMP R1, 0x15
+    JZ sys_done
     MOV R1, 1
     MOV [R10 + 0], R1
     JMP restore_context
@@ -1227,9 +1467,20 @@ sys_exit:
 sys_exit_policy:
     MOV R9, 0x90000000
     MOV R2, [R10 + 0]
-    MOV R1, [R9 + 0xE388]
+
+    ; Liberar el flag busy de esta politica.
+    MOV R1, [R9 + 0xE3E4]
+    MOV R3, [R10 + 0x4C]
+    SHL R3, 2
+    ADD R1, R3
+    MOV R3, 0
+    MOV [R1], R3
+
+    MOV R1, [R10 + 0x64]
     CMP R1, 0
     JNE sys_exit_callback
+
+    ; Arranque: encadenar la siguiente politica.
     MOV R1, [R9 + 0xE384]
     CMP R1, 0
     JZ sys_exit_unexpected
@@ -1247,16 +1498,15 @@ sys_exit_policy:
 sys_exit_startup_done:
     MOV R1, 0
     MOV [R9 + 0xE380], R1
-    MOV [R9 + 0xE388], R1
     MOV R10, [R9 + 0xE3BC]
     MOV [R10 + 0], R1
     JMP restore_context
 sys_exit_callback:
-    MOV R1, 0
-    MOV [R9 + 0xE388], R1
-    MOV [R9 + 0xE380], R1
-    MOV R10, [R9 + 0xE3BC]
-    MOV [R10 + 0], R2
+    ; Volver al contexto trabajador que llamo a BUS_ACTIVATE.
+    MOV R7, [R10 + 0x60]
+    MOV [R7 + 0], R2
+    MOV R10, R7
+    FENCE
     JMP restore_context
 sys_exit_startup_bad:
     MOV R1, 0xBAD0000F
@@ -1304,10 +1554,37 @@ sys_wait_no_startup:
     MOV [R9 + 0xE380], R1
     JMP restore_context
 sys_wait_idle:
-    MOV R10, [R9 + 0xE3BC]
+    ; Cerrar la carrera entre el ultimo drenaje y el aparcamiento: si ya
+    ; hay entrada cruda, peticion o finalizacion, volver al bus sin dormir.
+    ; Si hay un spawn pendiente sin core libre, no despertar por la entrada
+    ; cruda: el bus debe esperar a que un trabajador libere su core.
+    MOV R1, 0x804C0000
+    MOV R2, 0x9000E3F8
+    MOV R2, [R2]
+    CMP R2, 0
+    JNZ sys_wait_check_req
+    MOV R2, [R1 + 4]
+    MOV R3, [R1 + 8]
+    CMP R2, R3
+    JNE sys_wait_return
+sys_wait_check_req:
+    MOV R2, [R1 + 0x0C]
+    MOV R3, [R1 + 0x10]
+    CMP R2, R3
+    JNE sys_wait_return
+    MOV R2, [R1 + 0x18]
+    CMP R2, 0
+    JNE sys_wait_return
+    MOV R10, [R9 + 0xE3C4]
     MOV R1, 0
     MOV [R10 + 0], R1
     JMP idle
+sys_wait_return:
+    MOV R1, 0
+    MOV [R9 + 0xE380], R1
+    MOV R10, [R9 + 0xE3BC]
+    MOV [R10 + 0], R1
+    JMP restore_context
 
 ; BUS_REGISTER / BUS_UNREGISTER: solo con el bus aparcado y fuera de callback.
 sys_register:
@@ -1333,9 +1610,13 @@ sys_enqueue_role:
     MOV R3, [R9 + 0xE380]
     CMP R3, 0
     JZ sys_enqueue_busy
-    MOV R3, [R9 + 0xE388]
-    CMP R3, 0
-    JNZ sys_enqueue_busy
+
+    ; Un llamante dentro de BUS_ACTIVATE (kind=1) no puede registrar:
+    ; el bus lo espera y se produciria un bloqueo mutuo. El arranque
+    ; (kind=0) si puede, porque el bus esta aparcado.
+    MOV R3, [R10 + 0x64]
+    CMP R3, 1
+    JZ sys_enqueue_busy
     MOV R11, 0x804C0000
     MOV R12, [R11 + 0x0C]
     MOV R13, [R11 + 0x10]
@@ -1385,9 +1666,21 @@ sys_enqueue_commit:
     MOV R6, [R11 + 0]
     OR R6, 2
     MOV [R11 + 0], R6
-    MOV [R9 + 0xE390], R10
-    MOV [R9 + 0xE394], R3
-    MOV [R9 + 0xE398], R5
+
+    ; Guardar el llamante, su request_id y la ranura del anillo para que
+    ; BUS_REPLY pueda reanudar exactamente a este contexto.
+    MOV R7, 0x9000E400
+    MOV R8, R12
+    SHL R8, 2
+    ADD R7, R8
+    MOV [R7 + 0], R10
+    MOV R7, 0x9000E440
+    ADD R7, R8
+    MOV [R7 + 0], R3
+    MOV R7, 0x9000E5D0
+    ADD R7, R8
+    MOV [R7 + 0], R12
+
     MOV R6, 0
     MOV [R9 + 0xE380], R6
     MOV R10, [R9 + 0xE3BC]
@@ -1408,35 +1701,56 @@ sys_enqueue_restart:
     MOV [R10 + 0], R1
     JMP restore_context
 
-; BUS_REPLY: reanuda al llamante bloqueado con status y reg_order. El bus queda
-; aparcado en esta llamada; la siguiente peticion lo reanuda.
+; BUS_REPLY: reanuda al llamante bloqueado con status y reg_order. Busca el
+; request_id en las 16 ranuras de espera; el bus queda aparcado.
 sys_reply:
     MOV R1, [R10 + 0x4C]
     CMP R1, 0
     JNE sys_reply_denied
     MOV R9, 0x90000000
     MOV R1, [R10 + 4]
-    MOV R2, [R9 + 0xE394]
-    CMP R2, 0
-    JZ sys_reply_not_found
-    CMP R1, R2
-    JNE sys_reply_not_found
-    MOV R3, [R9 + 0xE398]
-    MOV.H R4, [R3 + 0x0C]
-    MOV R5, [R3 + 0x10]
-    MOV R7, [R9 + 0xE390]
+    MOV R2, 0
+sys_reply_loop:
+    CMP R2, 16
+    JB sys_reply_not_found
+    MOV R3, R2
+    SHL R3, 2
+    MOV R4, 0x9000E440
+    ADD R4, R3
+    MOV R5, [R4 + 0]
+    CMP R5, R1
+    JZ sys_reply_found
+    ADD R2, 1
+    JMP sys_reply_loop
+sys_reply_found:
+    MOV R4, 0x9000E5D0
+    ADD R4, R3
+    MOV R6, [R4 + 0]
+    MUL R6, 20
+    MOV R7, 0x804C0000
+    ADD R6, R7
+    ADD R6, 0x140
+    MOV.H R4, [R6 + 0x0C]
+    MOV R5, [R6 + 0x10]
+    MOV R7, 0x9000E400
+    ADD R7, R3
+    MOV R7, [R7 + 0]
     MOV [R7 + 0], R4
     MOV [R7 + 4], R5
-    MOV R1, 0
-    MOV [R9 + 0xE394], R1
-    MOV [R9 + 0xE390], R1
-    MOV [R9 + 0xE398], R1
-    MOV [R9 + 0xE380], R1
+
+    ; Limpiar la ranura de espera.
+    MOV R4, 0x9000E400
+    ADD R4, R3
+    MOV R5, 0
+    MOV [R4 + 0], R5
+    MOV R4, 0x9000E440
+    ADD R4, R3
+    MOV [R4 + 0], R5
+    MOV R4, 0x9000E5D0
+    ADD R4, R3
+    MOV [R4 + 0], R5
     MOV R1, 1
     MOV [R9 + 0xE380], R1
-    MOV R10, [R9 + 0xE3BC]
-    MOV R1, 0
-    MOV [R10 + 0], R1
     MOV R10, R7
     FENCE
     JMP restore_context
@@ -1451,8 +1765,17 @@ sys_reply_denied:
     JMP restore_context
 
 ; BUS_ACTIVATE: valida identidad y marco; ejecuta al suscriptor pedido.
+; R10 es el contexto trabajador (o el bus principal en el camino inline).
 sys_activate:
     MOV R9, 0x90000000
+
+    ; Scratch por core: 0xE600 + COREID*32. Cada worker concurrente tiene
+    ; su propia copia de pid/frame/secuencia/slot/llamante/descriptor.
+    CSRR R12, COREID
+    SHL R12, 5
+    ADD R12, R9
+    ADD R12, 0xE600
+
     MOV R1, [R10 + 0x4C]
     CMP R1, 0
     JNE sys_activate_denied
@@ -1462,55 +1785,96 @@ sys_activate:
     MOV R3, [R9 + 0xE39C]
     CMP R2, R3
     JHI sys_activate_not_found
+
+    ; frame_va debe ser uno de los cuatro slots de 64 KiB.
     MOV R3, [R10 + 8]
-    AND R3, 0xF
+    MOV R4, R3
+    AND R4, 0xFFFF
     JNZ sys_activate_invalid
-    MOV R3, [R10 + 8]
-    CMP R3, 0x053D0000
-    JNE sys_activate_invalid
-    MOV R4, [R10 + 0x0C]
-    MOV [R9 + 0xE0E0], R2
-    MOV [R9 + 0xE0E4], R3
-    MOV [R9 + 0xE0E8], R4
-    MOV R5, 0x804C1000
-    MOV R6, [R5 + 8]
-    MOV [R9 + 0xE0EC], R6
+    MOV R4, R3
+    SUB R4, 0x053C0000
+    CMP R4, 0x40000
+    JB sys_activate_invalid
+    SHR R4, 16
+
+    MOV [R12 + 0], R2       ; pid
+    MOV [R12 + 4], R3       ; frame_va
+    MOV R5, [R10 + 0x0C]
+    MOV [R12 + 8], R5       ; event_seq
+    MOV [R12 + 0x0C], R4    ; slot
+    MOV [R12 + 0x10], R10   ; contexto llamante
+
+    ; Descriptor y contexto de la politica.
     MOV R5, R2
     SHL R5, 6
     MOV R8, [R9 + 0xE3B8]
-    ADD R5, R8
-    MOV R8, R5
+    ADD R8, R5
+    MOV [R12 + 0x14], R8
+
+    ; Reclamar la politica con AMOSWAP. Si otro trabajador la tiene, BUSY.
+    MOV R7, [R9 + 0xE3E4]
+    MOV R6, R2
+    SHL R6, 2
+    ADD R7, R6
+    MOV R6, 1
+    AMOSWAP.W R11, R6, [R7]
+    CMP R11, 0
+    JNZ sys_activate_busy
+
+    ; La L1 de la politica apunta al indice 20 a la L2 del evento. Esa L2
+    ; solo traduce el frame_va de este evento.
+    MOV R7, [R12 + 0x0C]
+    SHL R7, 2
+    MOV R11, 0x9000E3E8
+    ADD R11, R7
+    MOV R7, [R11]
+    OR R7, 1
+    MOV R11, [R8 + 0x20]
+    ADD R11, 0x8E000000
+    MOV [R11 + 80], R7
+
     CALL reset_policy
-    MOV R10, [R9 + 0xE3BC]
-    MOV R2, [R9 + 0xE0E0]
-    SHL R2, 7
-    ADD R10, R2
-    MOV R1, [R5 + 0x28]
+
+    ; Contexto de la politica: pid*128 + base.
+    MOV R10, [R12 + 0]
+    SHL R10, 7
+    MOV R1, [R9 + 0xE3BC]
+    ADD R10, R1
+    MOV R8, [R12 + 0x14]
+    MOV R1, [R8 + 0x28]
     ADD R1, 0x1000
-    MOV R2, [R5 + 0x08]
-    MOV R3, [R5 + 0x14]
-    MOV R4, [R5 + 0x20]
-    MOV R5, [R9 + 0xE0EC]
+    MOV R2, [R8 + 0x08]
+    MOV R3, [R8 + 0x14]
+    MOV R4, [R8 + 0x20]
+    MOV R5, [R12 + 4]
+    MOV R5, [R5 + 8]            ; mident de la cabecera del marco
     CALL init_context
-    MOV R1, [R9 + 0xE0EC]
-    MOV R2, [R9 + 0xE0E4]
-    MOV R3, [R9 + 0xE0E8]
+
+    ; Publicar el COREID real en el marco: la politica corre en modo usuario
+    ; y no puede leer COREID por CSR. El campo +0x24 es reservado del marco.
+    MOV R5, [R12 + 4]
+    CSRR R6, COREID
+    MOV [R5 + 0x24], R6
+
+    ; init_context limpia el contexto; fijar llamante y kind=1 despues.
+    MOV R10, [R12 + 0]
+    SHL R10, 7
+    MOV R1, [R9 + 0xE3BC]
+    ADD R10, R1
+    MOV R1, [R12 + 0x10]
+    MOV [R10 + 0x60], R1
+    MOV R1, 1
+    MOV [R10 + 0x64], R1
+
+    ; R0=1, R1=mident, R2=frame_va, R3=event_seq.
+    MOV R2, [R12 + 4]
+    MOV R1, [R2 + 8]
+    MOV R3, [R12 + 8]
     MOV R4, 1
     MOV [R10 + 0], R4
     MOV [R10 + 4], R1
     MOV [R10 + 8], R2
     MOV [R10 + 0x0C], R3
-    MOV R1, 1
-    MOV [R9 + 0xE388], R1
-    MOV R1, [R9 + 0xE0E0]
-    MOV [R9 + 0xE38C], R1
-    MOV R10, [R9 + 0xE3BC]
-    MOV R1, 0
-    MOV [R10 + 0], R1
-    MOV R10, [R9 + 0xE0E0]
-    SHL R10, 7
-    MOV R2, [R9 + 0xE3BC]
-    ADD R10, R2
     FENCE
     JMP restore_context
 sys_activate_range_bad:
@@ -1528,6 +1892,233 @@ sys_activate_denied:
 sys_activate_not_found:
     MOV R1, 5
     MOV [R10 + 0], R1
+    JMP restore_context
+sys_activate_busy:
+    MOV R1, 6
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; BUS_SPAWN: solo el bus principal crea un trabajador para un slot libre.
+; R1 = entry, R2 = slot, R3 = core hint (0 = cualquiera). Devuelve R1 = core.
+sys_spawn:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JNE sys_spawn_denied
+    MOV R1, [R9 + 0xE3BC]
+    CMP R10, R1
+    JNE sys_spawn_denied
+    MOV R13, [R10 + 4]
+    MOV R11, [R10 + 8]
+    CMP R11, 4
+    JB sys_spawn_invalid
+
+    ; El slot debe estar libre.
+    MOV R2, R11
+    SHL R2, 2
+    MOV R3, 0x9000E5C0
+    ADD R3, R2
+    MOV R4, [R3 + 0]
+    CMP R4, 0
+    JNZ sys_spawn_busy
+
+    ; Respetar el core hint cuando no es cero; si esta ocupado o fuera de
+    ; rango, no se busca otro core: el bus reintenta o falla explicitamente.
+    MOV R15, [R10 + 0x0C]
+    CMP R15, 0
+    JZ sys_spawn_find_any
+    MOV R5, [R9 + 0xE3D8]
+    CMP R15, 1
+    JAE sys_spawn_invalid
+    CMP R15, R5
+    JB sys_spawn_invalid
+    MOV R6, 0x9000E480
+    ADD R6, R15
+    MOV.B R7, [R6 + 0]
+    CMP R7, 0
+    JNZ sys_spawn_busy
+    MOV R4, R15
+    JMP sys_spawn_found
+
+    ; Sin hint, buscar el primer core secundario libre.
+sys_spawn_find_any:
+    MOV R4, 1
+    MOV R5, [R9 + 0xE3D8]
+sys_spawn_find:
+    CMP R4, R5
+    JB sys_spawn_busy
+    MOV R6, 0x9000E480
+    ADD R6, R4
+    MOV.B R7, [R6 + 0]
+    CMP R7, 0
+    JZ sys_spawn_found
+    ADD R4, 1
+    JMP sys_spawn_find
+sys_spawn_found:
+    MOV R7, 1
+    MOV.B [R6 + 0], R7
+    MOV R12, R4
+
+    ; Contexto y pila del slot.
+    MOV R10, [R9 + 0xE3C8]
+    MOV R2, R11
+    SHL R2, 7
+    ADD R10, R2
+    MOV R1, [R9 + 0xE3CC]
+    MOV R2, R11
+    SHL R2, 12
+    ADD R1, R2
+    ADD R1, 0x1000
+    MOV R2, R13
+    MOV R3, 0
+    MOV R4, [R9 + 0xE3B8]
+    MOV R4, [R4 + 0x20]
+    MOV R5, 0xFFFFFFFF
+    CALL init_context
+    MOV [R10 + 0], R11
+
+    ; Publicar el contexto y avisar al core elegido con IPI 16.
+    MOV R2, R11
+    SHL R2, 2
+    MOV R3, 0x9000E5C0
+    ADD R3, R2
+    MOV [R3 + 0], R10
+    MOV R2, R12
+    SHL R2, 2
+    MOV R3, 0x9000E4C0
+    ADD R3, R2
+    MOV [R3 + 0], R10
+    FENCE
+    MOV R1, R12
+    SHL R1, 8
+    OR R1, 16
+    MOV R2, 0x01002010
+    MOV [R2], R1
+
+    ; Volver al bus principal con el core asignado.
+    MOV R1, 0
+    MOV [R9 + 0xE3F8], R1
+    MOV R10, [R9 + 0xE3BC]
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    MOV [R10 + 4], R12
+    FENCE
+    JMP restore_context
+sys_spawn_busy:
+    MOV R1, 1
+    MOV [R9 + 0xE3F8], R1
+    MOV R1, 6
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_spawn_invalid:
+    MOV R1, 1
+    MOV [R10 + 0], R1
+    JMP restore_context
+sys_spawn_denied:
+    MOV R1, 2
+    MOV [R10 + 0], R1
+    JMP restore_context
+
+; BUS_DONE: el trabajador publica su estado, libera el core y queda idle.
+sys_done:
+    MOV R1, [R10 + 0x4C]
+    CMP R1, 0
+    JNE sys_done_bad
+    MOV R11, [R10 + 4]
+    CMP R11, 4
+    JB sys_done_bad
+    MOV R12, [R10 + 8]
+    MOV R2, R11
+    SHL R2, 2
+    MOV R3, 0x9000E5C0
+    ADD R3, R2
+    MOV R4, [R3 + 0]
+    CMP R4, R10
+    JNE sys_done_bad
+
+    ; Estado por slot y bitmap de finalizacion en la pagina compartida.
+    MOV R5, 0x804C0000
+    MOV R6, R11
+    SHL R6, 2
+    ADD R5, R6
+    ADD R5, 0x1C
+    MOV [R5 + 0], R12
+    FENCE
+    MOV R5, 0x804C0018
+    MOV R6, 1
+    SHL R6, R11
+    AMOOR.W R7, R6, [R5]
+
+    ; Liberar el slot y el core.
+    MOV R2, R11
+    SHL R2, 2
+    MOV R3, 0x9000E5C0
+    ADD R3, R2
+    MOV R4, 0
+    MOV [R3 + 0], R4
+    CSRR R1, COREID
+    MOV R2, 0x9000E480
+    ADD R2, R1
+    MOV.B [R2 + 0], R4
+    FENCE
+
+    ; Despertar al core 0 para que consuma la finalizacion.
+    MOV R1, 16
+    MOV R2, 0x01002010
+    MOV [R2], R1
+    JMP idle
+sys_done_bad:
+    MOV R1, 0xBAD00014
+    JMP fail
+
+; IPI 16: un core secundario entra al contexto trabajador publicado; el core 0
+; despierta al bus si estaba aparcado. El trap ya guardo el contexto actual.
+ipi_handler:
+    MOV R9, 0x90000000
+    MOV R1, 0x00010000
+    MOV R2, 0x01002008
+    MOV [R2], R1
+    CSRR R1, COREID
+    CMP R1, 0
+    JZ ipi_core0
+    MOV R2, R1
+    SHL R2, 2
+    MOV R3, 0x9000E4C0
+    ADD R3, R2
+    MOV R4, [R3 + 0]
+    CMP R4, 0
+    JZ ipi_secondary_idle
+    MOV R5, 0
+    MOV [R3 + 0], R5
+    MOV R10, R4
+    FENCE
+    JMP restore_context
+ipi_secondary_idle:
+    ; Sin trabajador pendiente: si el core estaba idle, seguir idle en
+    ; supervisor. Restaurar el contexto idle con ERET lo ejecutaria en modo
+    ; usuario y la primera instruccion de idle fallaria.
+    MOV R5, R1
+    SHL R5, 7
+    MOV R6, [R9 + 0xE3C4]
+    ADD R6, R5
+    CMP R10, R6
+    JNE ipi_resume_current
+    JMP idle
+ipi_core0:
+    MOV R2, [R9 + 0xE3C4]
+    CMP R10, R2
+    JNE ipi_resume_current
+    MOV R1, [R9 + 0xE380]
+    CMP R1, 0
+    JZ ipi_resume_current
+    MOV R1, 0
+    MOV [R9 + 0xE380], R1
+    MOV R10, [R9 + 0xE3BC]
+    MOV R1, 0
+    MOV [R10 + 0], R1
+    FENCE
+    JMP restore_context
+ipi_resume_current:
+    FENCE
     JMP restore_context
 
 ; IRQ 5: convertir el mailbox en descriptor crudo y despertar al bus.
@@ -1565,6 +2156,7 @@ mailbox_irq:
     MOV R6, 0
     MOV [R5 + 0x0C], R6
     MOV [R11 + 0x04], R8
+    FENCE
     MOV R6, [R11 + 0]
     OR R6, 1
     MOV [R11 + 0], R6
@@ -1598,11 +2190,14 @@ raw_overflow:
     MOV R1, 0xBAD0000D
     JMP fail
 
-; Espera del kernel: SCRATCH apunta al contexto idle para no pisar al bus.
-; PIDENT 0 identifica al bus y no concede HOST; idle no llama a HOST.
+; Espera del kernel: SCRATCH apunta al contexto idle del core para no pisar
+; al bus. PIDENT 0 identifica al bus y no concede HOST; idle no llama a HOST.
 idle:
     MOV R9, 0x90000000
+    CSRR R1, COREID
+    SHL R1, 7
     MOV R10, [R9 + 0xE3C4]
+    ADD R10, R1
     CSRW SCRATCH, R10
     MOV R1, 0
     CSRW PIDENT, R1
@@ -1614,6 +2209,7 @@ idle:
     JMP idle
 
 ; Trap inesperado: ECALL en supervisor encadena doble falta.
+generic_trap:
 unexpected_trap:
     ECALL
 
@@ -1672,8 +2268,50 @@ bus_main:
     MOV [R10 + 8], R1
     MOV [R10 + 0x0C], R1
     MOV [R10 + 0x10], R1
+    MOV [R10 + 0x18], R1
+    MOV [R10 + 0x1C], R1
+    MOV [R10 + 0x20], R1
+    MOV [R10 + 0x24], R1
+    MOV [R10 + 0x28], R1
     MOV R1, 1
     MOV [R10 + 0x14], R1
+
+    ; Capacidad de trabajadores publicada por el kernel en la pagina
+    ; compartida (offset reservado 0x2C). Con cero se usa el camino
+    ; secuencial de V4-3a; no se simula paralelismo.
+    MOV R1, 0x052C002C
+    MOV R1, [R1]
+    MOV R2, worker_capacity
+    MOV [R2], R1
+
+    MOV R2, worker_state
+    MOV R3, 0
+    MOV [R2 + 0], R3
+    MOV [R2 + 4], R3
+    MOV [R2 + 8], R3
+    MOV [R2 + 0x0C], R3
+    MOV R2, worker_seq
+    MOV [R2 + 0], R3
+    MOV [R2 + 4], R3
+    MOV [R2 + 8], R3
+    MOV [R2 + 0x0C], R3
+    MOV R2, worker_snap
+    MOV [R2 + 0], R3
+    MOV [R2 + 4], R3
+    MOV [R2 + 8], R3
+    MOV [R2 + 0x0C], R3
+    MOV R2, worker_count
+    MOV [R2 + 0], R3
+    MOV [R2 + 4], R3
+    MOV [R2 + 8], R3
+    MOV [R2 + 0x0C], R3
+    MOV R2, snapshot_next
+    MOV [R2], R3
+    MOV R2, active_workers
+    MOV [R2], R3
+    MOV R2, dispatch_count
+    MOV [R2], R3
+
 bus_wait:
     MOV R0, 1
     ECALL
@@ -1682,11 +2320,21 @@ bus_wait:
     CMP R2, 0
     JNZ bus_wait
 bus_drain:
+    CALL bus_completions
+    MOV R1, bus_stopped
+    MOV R2, [R1]
+    CMP R2, 0
+    JNZ bus_wait
+    CALL bus_retry_spawn
+    CMP R0, 0
+    JNZ bus_check_req
     MOV R10, 0x052C0000
     MOV R1, [R10 + 4]
     MOV R2, [R10 + 8]
     CMP R1, R2
     JNE bus_raw
+bus_check_req:
+    MOV R10, 0x052C0000
     MOV R1, [R10 + 0x0C]
     MOV R2, [R10 + 0x10]
     CMP R1, R2
@@ -1696,7 +2344,8 @@ bus_drain:
     JMP bus_wait
 
 ; ---------------------------------------------------------------------------
-; Entrada cruda: R11 pagina compartida, R2 tail; construir marco y despachar.
+; Entrada cruda. Con workers, reserva un slot, congela la instantanea y crea
+; el trabajador; sin workers, usa el camino secuencial de V4-3a.
 bus_raw:
     MOV R11, 0x052C0000
     MOV R2, [R11 + 8]
@@ -1704,22 +2353,148 @@ bus_raw:
     SHL R3, 4
     ADD R3, R11
     ADD R3, 0x40
-    MOV R4, R2
+    MOV R4, [R3 + 0]
+    CMP R4, 1
+    JNE bus_raw_consume
+    MOV R5, [R3 + 4]
+    MOV R6, [R3 + 8]
+    CMP R6, 0
+    JZ bus_raw_consume
+    CMP R6, 0xFFFF
+    JZ bus_raw_consume
+
+    MOV R4, worker_capacity
+    MOV R4, [R4]
+    CMP R4, 0
+    JZ bus_raw_inline
+
+    CALL bus_free_slot
+    CMP R0, 0xFFFFFFFF
+    JNE bus_raw_slot
+
+    ; Sin slot libre: atender peticiones o esperar a que termine un worker.
+    MOV R1, [R11 + 0x0C]
+    MOV R2, [R11 + 0x10]
+    CMP R1, R2
+    JNE bus_req
+    MOV R1, active_workers
+    MOV R2, [R1]
+    CMP R2, 0
+    JZ bus_fail
+    JMP bus_wait
+
+bus_raw_slot:
+    MOV R12, R0
+    MOV R4, [R11 + 8]
     ADD R4, 1
     AND R4, 15
     MOV [R11 + 8], R4
 
-    MOV R4, [R3 + 0]
-    CMP R4, 1
-    JNE bus_drain
-    MOV R5, [R3 + 4]
-    MOV R6, [R3 + 8]
-    CMP R6, 0
-    JZ bus_drain
-    CMP R6, 0xFFFF
-    JZ bus_drain
+    MOV R10, event_seq
+    MOV R13, [R10]
+    CMP R13, 0
+    JZ bus_fail
+    MOV R9, R13
+    ADD R9, 1
+    MOV [R10], R9
 
+    MOV R8, R12
+    SHL R8, 16
+    MOV R9, 0x053C0000
+    ADD R8, R9
+    CALL bus_build_frame
+
+    MOV R1, snapshot_next
+    MOV R1, [R1]
+    MOV R2, 0x05500000
+    ADD R2, R1
+    MOV R3, snapshot_write
+    MOV [R3], R2
+    PUSH R12
+    CALL bus_snapshot
+    POP R12
+    CMP R0, 0xFFFFFFFF
+    JZ bus_fail
+    MOV R9, R0
+    MOV R1, snapshot_next
+    MOV R2, [R1]
+
+    MOV R3, worker_snap
+    MOV R4, R12
+    SHL R4, 2
+    ADD R3, R4
+    MOV [R3 + 0], R2
+    MOV R3, worker_count
+    ADD R3, R4
+    MOV [R3 + 0], R9
+    MOV R3, worker_seq
+    ADD R3, R4
+    MOV [R3 + 0], R13
+    MOV R3, worker_state
+    ADD R3, R4
+    MOV R4, 2
+    MOV [R3 + 0], R4
+
+    MOV R3, R9
+    SHL R3, 3
+    ADD R2, R3
+    MOV [R1 + 0], R2
+    MOV R3, active_workers
+    MOV R4, [R3]
+    ADD R4, 1
+    MOV [R3 + 0], R4
+
+    FENCE
+    MOV R1, bus_worker
+    MOV R2, R12
+    MOV R3, 0
+    MOV R0, 0x14
+    ECALL
+    CMP R0, 0
+    JZ bus_raw_spawned
+    CMP R0, 6
+    JNE bus_fail
+
+    ; Sin core libre: el slot queda preparado (state=2). bus_drain
+    ; reintentara el spawn cuando un trabajador libere su core.
+    JMP bus_drain
+bus_raw_spawned:
+    MOV R1, worker_state
+    MOV R2, R12
+    SHL R2, 2
+    ADD R1, R2
+    MOV R3, 3
+    MOV [R1 + 0], R3
+    JMP bus_drain
+
+bus_raw_consume:
+    MOV R4, [R11 + 8]
+    ADD R4, 1
+    AND R4, 15
+    MOV [R11 + 8], R4
+    JMP bus_drain
+
+; Camino secuencial: un solo core, sin contextos trabajadores.
+bus_raw_inline:
+    MOV R4, [R11 + 8]
+    ADD R4, 1
+    AND R4, 15
+    MOV [R11 + 8], R4
+
+    MOV R10, event_seq
+    MOV R13, [R10]
+    CMP R13, 0
+    JZ bus_fail
+    MOV R9, R13
+    ADD R9, 1
+    MOV [R10], R9
     MOV R8, 0x053D0000
+    CALL bus_build_frame
+    CALL bus_dispatch_inline
+    JMP bus_drain
+
+; R8 = marco, R5 = mident, R6 = event_type, R13 = event_seq.
+bus_build_frame:
     MOV R9, 32
     SHL R9, 16
     OR R9, R6
@@ -1727,35 +2502,21 @@ bus_raw:
     MOV R9, 0
     MOV [R8 + 4], R9
     MOV [R8 + 8], R5
-    MOV R10, event_seq
-    MOV R9, [R10]
-    CMP R9, 0
-    JZ bus_fail
-    MOV R12, R9
-    ADD R12, 1
-    MOV [R10], R12
-    MOV [R8 + 0x0C], R9
-    MOV R9, 0
+    MOV [R8 + 0x0C], R13
     MOV [R8 + 0x10], R9
     MOV [R8 + 0x14], R9
-    MOV R13, [R10]
-    SUB R13, 1
-
-    ; Payload de contrato del fixture: 4 bytes en 0x20, reiniciados por evento.
     MOV R9, 32
     MOV [R8 + 0x18], R9
     MOV R9, 4
     MOV [R8 + 0x1C], R9
     MOV R9, 0
     MOV [R8 + 0x20], R9
+    RET
 
-    CALL bus_dispatch
-    JMP bus_drain
-
-; R8 = marco, R13 = event_seq. Construye una instantanea inmutable de los
-; suscriptores que coinciden y los ejecuta en orden. Cada BUS_ACTIVATE vuelve
-; al bus cuando el suscriptor sale; el marco sigue intacto.
-bus_dispatch:
+; R8 = marco, R13 = event_seq. Congela la instantanea en snapshot_write.
+; Devuelve R0 = count o 0xFFFFFFFF si el arena de 1 MiB se agota.
+bus_snapshot:
+    PUSH R13
     PUSH LR
     MOV R1, 0
     MOV R2, dispatch_rl
@@ -1772,8 +2533,14 @@ snapshot_loop:
     MOV R2, [R2]
     MOV R3, R2
     SHL R3, 3
-    MOV R4, 0x05500000
+    MOV R4, snapshot_write
+    MOV R4, [R4]
     ADD R4, R3
+    MOV R5, R4
+    ADD R5, 8
+    MOV R6, 0x05600000
+    CMP R5, R6
+    JHI snapshot_full
     MOV [R4 + 0], R1
     MOV R3, dispatch_order
     MOV R3, [R3]
@@ -1785,6 +2552,29 @@ snapshot_loop:
     MOV [R2], R3
     JMP snapshot_loop
 snapshot_done:
+    MOV R0, dispatch_count
+    MOV R0, [R0]
+    MOV R1, snapshot_write
+    MOV R1, [R1]
+    SUB R1, 0x05500000
+    POP LR
+    POP R13
+    RET
+snapshot_full:
+    MOV R0, 0xFFFFFFFF
+    POP LR
+    POP R13
+    RET
+
+; Camino secuencial: construye y ejecuta la instantanea en el core actual.
+bus_dispatch_inline:
+    PUSH LR
+    MOV R1, snapshot_write
+    MOV R2, 0x05500000
+    MOV [R1], R2
+    CALL bus_snapshot
+    CMP R0, 0xFFFFFFFF
+    JZ bus_fail
     MOV R6, 0
 dispatch_loop:
     MOV R1, dispatch_count
@@ -1801,14 +2591,181 @@ dispatch_loop:
     MOV R0, 0x13
     ECALL
     CMP R0, 0
-    JNE bus_dispatch_failed
+    JNE bus_fail
     ADD R6, 1
     JMP dispatch_loop
 dispatch_done:
     POP LR
     RET
-bus_dispatch_failed:
+
+; R0 = primer slot libre o 0xFFFFFFFF.
+bus_free_slot:
+    MOV R1, worker_state
+    MOV R2, 0
+free_slot_loop:
+    CMP R2, 4
+    JB free_slot_none
+    MOV R3, R2
+    SHL R3, 2
+    ADD R3, R1
+    MOV R4, [R3 + 0]
+    CMP R4, 0
+    JZ free_slot_found
+    ADD R2, 1
+    JMP free_slot_loop
+free_slot_found:
+    MOV R0, R2
+    RET
+free_slot_none:
+    MOV R0, 0xFFFFFFFF
+    RET
+
+; Reintenta los slots preparados (state=2) que aun no tienen core.
+; R0 = 1 si queda alguno pendiente; 0 si todos arrancaron.
+bus_retry_spawn:
+    PUSH R13
+    MOV R12, 0
+retry_spawn_loop:
+    CMP R12, 4
+    JB retry_spawn_none
+    MOV R1, worker_state
+    MOV R2, R12
+    SHL R2, 2
+    ADD R1, R2
+    MOV R3, [R1 + 0]
+    CMP R3, 2
+    JNE retry_spawn_next
+    MOV R1, bus_worker
+    MOV R2, R12
+    MOV R3, 0
+    MOV R0, 0x14
+    ECALL
+    CMP R0, 0
+    JZ retry_spawn_ok
+    CMP R0, 6
+    JNE bus_fail
+    MOV R0, 1
+    POP R13
+    RET
+retry_spawn_ok:
+    MOV R1, worker_state
+    MOV R2, R12
+    SHL R2, 2
+    ADD R1, R2
+    MOV R3, 3
+    MOV [R1 + 0], R3
+retry_spawn_next:
+    ADD R12, 1
+    JMP retry_spawn_loop
+retry_spawn_none:
+    MOV R0, 0
+    POP R13
+    RET
+
+; Consume el bitmap worker_done. Un status distinto de cero falla el bus.
+bus_completions:
+    PUSH R13
+    MOV R10, 0x052C0000
+    MOV R1, [R10 + 0x18]
+    CMP R1, 0
+    JZ comp_done
+    MOV R2, R1
+    XOR R2, 0xFFFFFFFF
+    MOV R3, 0x052C0018
+    AMOAND.W R4, R2, [R3]
+    MOV R5, 0
+comp_loop:
+    CMP R5, 4
+    JB comp_done
+    MOV R6, 1
+    SHL R6, R5
+    MOV R7, R1
+    AND R7, R6
+    JZ comp_next
+    MOV R7, 0x052C0000
+    MOV R8, R5
+    SHL R8, 2
+    ADD R7, R8
+    ADD R7, 0x1C
+    MOV R9, [R7 + 0]
+    CMP R9, 0
+    JNZ comp_fail
+    MOV R7, worker_state
+    ADD R7, R8
+    MOV R9, 0
+    MOV [R7 + 0], R9
+    MOV R7, active_workers
+    MOV R8, [R7]
+    SUB R8, 1
+    MOV [R7 + 0], R8
+comp_next:
+    ADD R5, 1
+    JMP comp_loop
+comp_done:
+    MOV R7, active_workers
+    MOV R8, [R7]
+    CMP R8, 0
+    JNE comp_ret
+    MOV R7, snapshot_next
+    MOV R8, 0
+    MOV [R7 + 0], R8
+comp_ret:
+    POP R13
+    RET
+comp_fail:
     JMP bus_fail
+
+; Trabajador de bus. R0 = slot; recorre la instantanea del evento.
+bus_worker:
+    MOV R12, R0
+    MOV R1, worker_seq
+    MOV R2, R12
+    SHL R2, 2
+    ADD R1, R2
+    MOV R13, [R1 + 0]
+    MOV R1, worker_snap
+    ADD R1, R2
+    MOV R10, [R1 + 0]
+    ADD R10, 0x05500000
+    MOV R1, worker_count
+    ADD R1, R2
+    MOV R11, [R1 + 0]
+    MOV R9, R12
+    SHL R9, 16
+    MOV R8, 0x053C0000
+    ADD R8, R9
+    MOV R7, 0
+worker_loop:
+    CMP R7, R11
+    JB worker_done
+    MOV R1, R7
+    SHL R1, 3
+    ADD R1, R10
+    MOV R1, [R1 + 0]
+    MOV R2, R8
+    MOV R3, R13
+    MOV R0, 0x13
+    ECALL
+    CMP R0, 0
+    JNE worker_busy
+    ADD R7, 1
+    JMP worker_loop
+worker_busy:
+    CMP R0, 6
+    JNE worker_fail
+    JMP worker_loop
+worker_done:
+    MOV R1, R12
+    MOV R2, 0
+    MOV R0, 0x15
+    ECALL
+    JMP worker_done
+worker_fail:
+    MOV R1, R12
+    MOV R2, R0
+    MOV R0, 0x15
+    ECALL
+    JMP worker_fail
 
 ; R8 = marco. Devuelve R0=1 y R1=pid del siguiente suscriptor, y avanza el
 ; cursor (dispatch_rl, dispatch_order). Orden: (runlevel, reg_order).
@@ -2078,6 +3035,34 @@ subscription_high:
     .word 0
 subscription_count:
     .word 0
+worker_capacity:
+    .word 0
+snapshot_next:
+    .word 0
+snapshot_write:
+    .word 0
+active_workers:
+    .word 0
+worker_state:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+worker_seq:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+worker_snap:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
+worker_count:
+    .word 0
+    .word 0
+    .word 0
+    .word 0
 
 ; ---------------------------------------------------------------------------
 .section .program.policy1
@@ -2171,6 +3156,7 @@ policy3_main:
     ECALL
     JMP policy3_hang
 policy3_event:
+    MOV R12, R2
     MOV R3, [R2 + 4]
     CMP R3, 1
     JNE policy3_chain
@@ -2181,8 +3167,10 @@ policy3_event:
     CMP R3, 1
     JNE policy3_no_decision
     MOV R4, [R2 + 8]
-    CMP R4, 1
-    JNE policy3_no_decision
+    CMP R4, 0
+    JZ policy3_no_decision
+    CMP R4, 0xFFFFFFFF
+    JZ policy3_no_decision
 
     MOV R2, read_args
     MOV R3, 52
@@ -2204,20 +3192,73 @@ policy3_event:
     MOV.B R7, [R8]
     CMP R7, 0x62
     JZ blocked
+    MOV R6, 0
+    JMP policy3_decide
+blocked:
+    MOV R6, 1
+    JMP policy3_decide
+read_failed:
+    MOV R6, 2
+    JMP policy3_decide
+policy3_chain:
+    MOV R6, 2
+    JMP policy3_decide
+
+; En el camino inline (core 0) la razon depende del contenido. En un worker
+; (core 1..63) se copia la plantilla a un buffer escribible del marco y se
+; sustituye la razon por "coreNN" con el COREID real.
+policy3_decide:
+    MOV R7, [R12 + 0x24]
+    CMP R7, 0
+    JNZ policy3_dynamic
+    CMP R6, 0
+    JZ policy3_static_deliver
+    CMP R6, 1
+    JZ policy3_static_cancel
+    MOV R2, decision_chain
+    MOV R3, 45
+    JMP decide
+policy3_static_deliver:
     MOV R2, decision_deliver
     MOV R3, 51
     JMP decide
-blocked:
+policy3_static_cancel:
     MOV R2, decision_cancel
     MOV R3, 52
     JMP decide
-read_failed:
-    MOV R2, decision_error
-    MOV R3, 50
-    JMP decide
-policy3_chain:
-    MOV R2, decision_chain
-    MOV R3, 45
+policy3_dynamic:
+    MOV R8, R12
+    ADD R8, 0x40
+    MOV R9, decision_deliver
+    MOV R10, 51
+policy3_copy:
+    MOV.B R11, [R9]
+    MOV.B [R8], R11
+    ADD R9, 1
+    ADD R8, 1
+    SUB R10, 1
+    JNZ policy3_copy
+    MOV R8, R12
+    ADD R8, 0x40
+    MOV.B [R8 + 21], R6
+    MOV R9, 0x63
+    MOV.B [R8 + 45], R9
+    MOV R9, 0x6F
+    MOV.B [R8 + 46], R9
+    MOV R9, 0x72
+    MOV.B [R8 + 47], R9
+    MOV R9, 0x65
+    MOV.B [R8 + 48], R9
+    MOV R9, R7
+    DIVU R9, 10
+    MOV R10, R7
+    MODU R10, 10
+    ADD R9, 0x30
+    ADD R10, 0x30
+    MOV.B [R8 + 49], R9
+    MOV.B [R8 + 50], R10
+    MOV R2, R8
+    MOV R3, 51
     JMP decide
 policy3_no_decision:
     MOV R0, 0

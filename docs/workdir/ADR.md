@@ -1,6 +1,6 @@
 # ADR — TextFormatter Suite v1.0 (pre-release)
 
-Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-25
+Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-27
 
 > **Documento vivo:** se actualiza en el mismo cambio que introduce una decisión de arquitectura.
 > Solo conserva decisiones vigentes; el historial cerrado, las fases y el estado operativo viven en
@@ -1352,8 +1352,8 @@ es multinúcleo intra-VM; se añaden §1.9, §6.1 y §7.12, y se corrigen §4 (e
 (bus de eventos formales en userspace) y se deroga §6.7/§9.4 en la propiedad lógica de la cola:
 el kernel conserva la captura IRQ, la cola de ingreso y `MIDENT`; el despacho lógico vive en
 userspace. **Enmendada el 2026-11-25:** §6.2.3 fija el despachador secuencial y el mapa dinámico de
-V4-3a.1 (`PIDENT` de 32 bits, capacidad derivada de la RAM/tablas/TOC); V4-3b (paralelismo entre
-eventos) queda pendiente.
+V4-3a.1 (`PIDENT` de 32 bits, capacidad derivada de la RAM/tablas/TOC). **Enmendada el
+2026-11-26:** se añade §6.2.4 con los trabajadores de bus y el paralelismo entre eventos.
 **Alcance (ADR-038, 2026-11-15):** este contrato rige el motor `iflow-32`; no prohíbe la línea
 separada `iflow-16`, que se rige por ADR-038 y conserva **un único vCPU por diseño**.
 
@@ -1510,7 +1510,7 @@ allí con `U = 1`, `R/W`, cambia `PTBR`, ejecuta al suscriptor y vuelve al bus c
 inexistente, un fault o un watchdog devuelven `INVALID`, `NOT_FOUND`, `FAULT` o `WATCHDOG`,
 respectivamente. La salida normal de un programa fuera de un callback usa el mismo `USER_EXIT`;
 V4-3a alinea el kernel y los fixtures con ese número. El mapa concreto de marcos se fija en
-§6.2.3; la selección de core y el paralelismo entre eventos quedan para V4-3b.
+§6.2.3 y §6.2.4; la selección de core y el paralelismo entre eventos se fijan en §6.2.4.
 
 **Capacidades.** Cada proceso conserva su `PIDENT` y el conjunto declarado en su `PRG3`. El host
 resuelve la concesión por la identidad SHA-256 de la imagen ROM verificada y la intersección con
@@ -1532,8 +1532,8 @@ suscriptor, sin decisión o con error, el resultado es fallo cerrado; nunca éxi
 
 **Entrega V4.** V4-1 queda fijado en §6.2.1 (layout, tabla y `ECALL`); V4-2 define la cola de
 ingreso y el puente kernel → bus; V4-3a.1 fija el despachador secuencial, el mapa dinámico y los
-contadores anchos en §6.2.3; V4-3b añade el paralelismo entre eventos; V4-4 cubre las pruebas de
-orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción, `DECISION_CONFLICT` y
+contadores anchos en §6.2.3; V4-3b fija el paralelismo entre eventos en §6.2.4; V4-4 cubre las
+pruebas de orden, herencia, cancelación, `EVENT_ANY`, conflicto de suscripción, `DECISION_CONFLICT` y
 aislamiento multicore. La corrección V4-3a.1 elimina los topes provisionales de 16 bits/63/256 y
 generaliza el cargador a un número de políticas limitado por la RAM.
 
@@ -1543,7 +1543,7 @@ generaliza el cargador a un número de políticas limitado por la RAM.
 y generaliza el cargador a un bus y un número de políticas limitado por la RAM —bus primero y
 políticas después—: arranca el bus, deja que cada política se registre y transporta cada mensaje del
 host como entrada cruda. Un ROM con menos de dos `PROGRAM` falla con `BAD_COUNT`. El paralelismo
-entre eventos es V4-3b.
+entre eventos se fija en §6.2.4.
 
 **`BUS_WAIT`.** El bus solo cede la CPU con `ECALL BUS_WAIT` (`0x001`, `PIDENT = 0`). El kernel
 aparca su contexto, cambia al llamante o al planificador y lo reanuda cuando hay una entrada cruda
@@ -1586,8 +1586,8 @@ máximo de suscripciones.
 `BUS_WAIT`. Si el bus está despachando o el llamante está dentro de `BUS_ACTIVATE`, el kernel
 devuelve `BUSY`; el llamante decide reintentar. Esto evita el bloqueo mutuo entre un suscriptor y
 el bus que lo espera. Cada política de ejemplo registra durante su arranque, antes de salir; la
-suscripción vive en la tabla del bus, no en la vida del proceso. V4-3b podrá procesar peticiones
-mientras otro core despacha.
+suscripción vive en la tabla del bus, no en la vida del proceso. V4-3b procesa peticiones mientras
+otro core despacha (§6.2.4).
 
 **`BUS_ACTIVATE`.** El kernel valida que `PIDENT` esté en `1..0xFFFFFFFE` (V4-3a generaliza la
 única política de V4-2), la alineación de `frame_va` a 16 y que sea el marco fijo
@@ -1662,9 +1662,66 @@ en `0x023F0000..0x023FEFFF`; el alias `0x80400000..0x80BFFFFF` cubre 8 MiB. El k
 dinámico sustituye el stride físico fijo de V4-3a.
 
 **Concurrencia.** V4-3a despacha cada evento en el core 0; los demás cores no participan y quedan
-en `HALT`. V4-3b deberá permitir eventos distintos en paralelo o intercalados en cores distintos,
-con contexto aislado, sin relajar la serialización de un mismo evento. V4-3 no se declara cerrado
-hasta completar V4-3b.
+en `HALT`. V4-3b implementa trabajadores de bus en guest: eventos distintos se ejecutan en
+paralelo o intercalados en cores distintos, con contexto aislado, sin relajar la serialización de
+un mismo evento. El diseño vinculante está en §6.2.4.
+
+#### 6.2.4. Trabajadores de bus y paralelismo entre eventos de V4-3b (fijado 2026-11-26)
+
+**Alcance.** El bus principal sigue en el core 0, con `PIDENT 0` y sin `HOST`. Cada evento se
+congela en una instantánea inmutable y se entrega a un contexto trabajador del mismo bus, que
+ejecuta la cadena completa en un core secundario. El bus principal no abandona su contexto: puede
+atender peticiones de suscripción mientras los trabajadores despachan. Un mismo evento tiene un
+único trabajador y una única instantánea; por tanto, nunca se entrega en paralelo a dos procesos y
+la herencia de payload/`cancelled` sigue siendo estrictamente secuencial.
+
+**Capacidad.** El número de trabajadores simultáneos es `min(CORE_COUNT - 1, 4)`; los cuatro
+slots son una capacidad de implementación derivada de los frames y de las tablas, no un tope
+contractual de programas, políticas o suscripciones. Si no hay slot o core libre, el bus conserva
+la entrada cruda y devuelve `BUSY`/espera; no descarta el evento. `CORE_COUNT = 1` conserva el
+despacho secuencial de V4-3a porque no existe un core secundario; no se presenta como paralelismo.
+Con `CORE_COUNT >= 2` el bus usa trabajadores.
+
+**ABI.** Se añaden dos servicios `ECALL` solo para `PIDENT 0`:
+
+| `R0` | Servicio | Argumentos | Resultado |
+|---|---|---|---|
+| `0x14` | `BUS_SPAWN` | `R1 = entry`, `R2 = slot (0..3)`, `R3 = core hint (0 = cualquiera)` | `R0 = 0`, `R1 = core`; `BUSY` si no hay core o slot |
+| `0x15` | `BUS_DONE` | `R1 = slot`, `R2 = status` | No vuelve; el core queda idle |
+
+`BUS_SPAWN` solo lo llama el contexto principal del bus. `BUS_DONE` solo lo llama el contexto
+trabajador del slot. Un `R3` distinto de cero se valida contra `CORE_COUNT`: si el core está ocupado
+devuelve `BUSY` y si está fuera de rango es argumento inválido. El kernel mantiene un contexto y una
+pila por slot, marca el core ocupado y envía una IPI de línea 16 al core elegido. La finalización
+escribe el bitmap `worker_done` y el estado en la página compartida (`+0x18`), marca el core libre y
+envía una IPI al core 0. El bus principal consume el bitmap, libera el slot y, si no quedan
+trabajadores, reinicia el arena de instantáneas.
+
+**Aislamiento del marco.** El bus usa cuatro frames de evento de 64 KiB en
+`0x053C0000..0x053FFFFF` (slots 0..3) y cuatro L2 de evento. La L1 de cada política apunta su
+índice 20 a la L2 del evento activo, que mapea únicamente el `frame_va` de ese evento; una política
+no puede traducir el marco de otro evento. El bus principal mapea los cuatro slots en su propia L2.
+El kernel valida que `frame_va` sea uno de los cuatro slots alineados a 64 KiB y selecciona la L2
+correspondiente antes de `BUS_ACTIVATE`. El resto de la validación de `BUS_ACTIVATE` no cambia.
+
+**Serialización por política.** El kernel mantiene un flag `busy` por `PIDENT`, independiente del
+contexto, porque `init_context` limpia el contexto al entrar. Un segundo trabajador que intenta
+activar la misma política recibe `BUSY` y reintenta; así una política nunca corre dos eventos a la
+vez, aunque eventos distintos sí corran en cores distintos.
+
+**Mapa físico y heap.** Los cuatro frames (64 páginas) y las cuatro L2 de evento se asignan desde
+el heap del kernel. El heap arranca en `0x02C40000`; `0x02C00000..0x02C3FFFF` queda reservado para
+las pilas de kernel de los cores 1..63, accesibles por el alias `0x80800000`. El heap fijo del bus
+no cambia: tabla en `0x05400000`, snapshot en `0x05500000`, 1 MiB cada uno. La instantánea se asigna
+por bump pointer y se reinicia solo cuando no quedan trabajadores; si el arena se agota, el evento
+falla con `FULL` y no se escribe fuera del rango.
+
+**Arranque y host.** El BIOS libera los cores 1..N-1 tras `kernel_ready` y cada secundario entra al
+kernel con su pila y su `TVEC`. El kernel publica `sched_ready` cuando el bus y las políticas están
+cargados. El host ejecuta un slice por core en paralelo y considera terminada una unidad solo
+cuando todos los cores están en `HALT`; así ninguna política posterior a la decisión puede mutar el
+journal ya confirmado. El router admite `route()` concurrentes con `MIDENT` únicos, serializa solo
+la publicación del mailbox y mantiene el `machineLock` para ciclo de vida, no para toda la ruta.
 
 ### 11. Consecuencias
 
@@ -1713,9 +1770,10 @@ hasta completar V4-3b.
 - No incluye compresión de frames, ASID, páginas grandes, hot-reload de ROM ni verificación
   criptográfica de firmas dentro de la VM.
 - El layout del evento, la tabla y el ABI de suscripción quedan fijados en §6.2.1; la cola de
-  ingreso y el puente, en §6.2.2; el mapa de marcos y el despachador secuencial, en §6.2.3. No
-  promete paralelismo entre eventos hasta que V4-3b lo implemente. La identidad del proceso bus
-  queda fijada en §6.2: `PIDENT 0`, primer `PROGRAM`, sin `HOST`.
+  ingreso y el puente, en §6.2.2; el mapa de marcos y el despachador secuencial, en §6.2.3; los
+  trabajadores de bus y el paralelismo entre eventos, en §6.2.4. Un mismo evento sigue siendo
+  estrictamente secuencial. La identidad del proceso bus queda fijada en §6.2: `PIDENT 0`, primer
+  `PROGRAM`, sin `HOST`.
 - El multinúcleo intra-VM de `iflow-32` **sí** es contrato desde la enmienda de 2026-11-16; su
   implementación es V3-2 y no se promete en V1/V2. `iflow-16` no implementa multinúcleo.
 - No define benchmarks de «networking empresarial»; se medirán con V6 y no se asumen.
