@@ -34,3 +34,13 @@ export type {
   FeatureStatus,
   SourceLocation,
 } from './contract';
+
+export { lex, mapSource } from './frontend';
+export type {
+  LexResult,
+  LiteralEncoding,
+  MappedChar,
+  SourceMapResult,
+  Token,
+  TokenKind,
+} from './frontend';

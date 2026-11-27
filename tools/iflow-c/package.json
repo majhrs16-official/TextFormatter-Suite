@@ -7,8 +7,9 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "npm run test:contract",
-    "test:contract": "node test/contract/run.js"
+    "test": "npm run test:contract && npm run test:lexer",
+    "test:contract": "node test/contract/run.js",
+    "test:lexer": "node test/frontend/lexer/run.js"
   },
   "devDependencies": {
     "typescript": "^5.0.0"
