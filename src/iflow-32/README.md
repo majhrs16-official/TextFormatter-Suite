@@ -1,30 +1,16 @@
 # iflow-32 — VM de 32 bits (núcleo v3)
 
-> **Estado:** motor v3 integrado en el hub; V3-1 (tiempo, quantum y watchdog configurable)
+> **Estado:** motor v3 integrado en el hub. V3-1 (tiempo, quantum y watchdog configurable)
 > implementado; V3-2 completado (`CORE_COUNT` 1..64, `COREID`, `SYSINFO`, atómicas, PIC por core,
 > IPI, `TARGET`, vista `CoreMemory` por core, `MachineRuntime` por core, journal concurrente por
-> mensaje, backend `.flowasm` v3 `iflow-as -f iflow-32` con ROM `FLOWROM` v3/`PRG3` y kernel guest
-> con scheduler, IPI y TLB shootdown); V3-3 completado (snapshot COW, apagado y reinicio en
-> frío con NVRAM persistente); V4 loader slice completado (el kernel guest carga los `PROGRAM`,
-> mapea `W^X`, entra en modo usuario y ejecuta `HOST MESSAGE_ID` y `HOST ROUTE_DECISION`); V4
-> hub/Router slice completado (`Iflow32Activator`, `Iflow32Router` y `V3HostBridge`: una política
-> `.flow` real decide por `message.content` y el hub obtiene un `RouteOutcome`); V4-2 completado
-> (bus de eventos en userspace, `PIDENT 0`, página compartida, anillos de entrada cruda y
-> peticiones, `BUS_WAIT`/`BUS_REGISTER`/`BUS_UNREGISTER`/`BUS_REPLY`/`BUS_ACTIVATE`, política
-> `PIDENT 1` registrada al arrancar y reactivada por evento); V4-3a implementado (herencia de
-> marco/`cancelled`/payload y una única decisión por unidad); V4-3a.1 completado (`PIDENT` de 32
-> bits, bus + N políticas sin tope de 64/63, descriptores/contextos y tablas L1/L2/frames por
-> política asignados dinámicamente desde la RAM, petición de 20 B, suscripción de 16 B e
-> instantánea inmutable por evento ordenada por `(runlevel, reg_order)`);
-> kernel persistente completado (arranque único, mailbox `TYPE_MESSAGE` + IRQ 5, `MIDENT` por
-> unidad y retorno a `HALT` tras el `ECALL`); aislamiento por unidad completado (el kernel recopia
-> el segmento de cada política, hace zero-fill hasta `memSize` y limpia su página de pila antes de
-> cada activación); datos/bss reales completados (el ensamblador v3 emite `.data`/`.bss` en `PRG3`
-> y la política verifica que los datos vuelven de la ROM y el bss se zeroa en cada unidad); load
-> addresses arbitrarias completadas; identidad V4 (`V3HostBridge` rechaza `PIDENT 0` y registra
-> las políticas `1..0xFFFFFFFE`; `0xFFFFFFFF` es inválido). Faltan V4-3b (paralelismo e intercalado
-> entre eventos distintos) y V4-4 (pruebas de orden, herencia, cancelación y aislamiento multicore),
-> además del scheduler de procesos guest.
+> mensaje, backend `.flowasm` v3 `iflow-as -f iflow-32` con ROM `FLOWROM` v3/`PRG3`); V3-3
+> completado (snapshot COW, apagado y reinicio en frío con NVRAM persistente); V4 completo: loader,
+> hub/Router, kernel persistente, datos/bss, load addresses arbitrarias, aislamiento por unidad,
+> bus de eventos V4-2, V4-3a.1 (`PIDENT` de 32 bits y capacidad dinámica), V4-3b (trabajadores de
+> bus y paralelismo entre eventos), V4-4 (orden, herencia, cancelación, `EVENT_ANY`, conflicto y
+> `DECISION_CONFLICT`) y aceptación V4. El scheduler de procesos guest está validado por
+> `GuestSchedulerTest`: tres contextos, timer IRQ 0, round-robin y `CORE_COUNT` 1/2. La suite y el
+> gate están verdes.
 >
 > Este módulo implementa el contrato de ADR-037: ISA v3 de 32 bits, MMU paginada, bus MMIO,
 > dispositivos, PIC/timer y ABI `HOST` v3. No comparte núcleo, decoder, MMU, formato ROM ni ABI con
@@ -142,8 +128,9 @@ con `REJECT` y el motivo explícito. No hay política por defecto ni ROM embebid
   y commit solo en `DELIVER`. El backend `.flowasm` v3 (`tools/iflow-compiler/src/v3`, formato
   `iflow-32` de `iflow-as`) entrega secciones tipadas, directivas, encoder completo, ROM `FLOWROM`
   v3 y `PRG3`; `RomParser` acepta la ROM emitida y `InstructionDecoder` la decodifica. El kernel
-  guest valida el scheduler con cola `AMOADD.W`, la IPI broadcast de línea 16, `SFENCE.VMA` y el
-  TLB shootdown, y los secundarios esperan la liberación con `HALT` y una IPI. `MachineRuntime`
+  guest valida el multinúcleo con cola `AMOADD.W`, la IPI broadcast de línea 16, `SFENCE.VMA` y el
+  TLB shootdown (`MulticoreKernelTest`), y el scheduler de procesos con timer IRQ 0, tres contextos
+  y round-robin (`GuestSchedulerTest`). `MachineRuntime`
   conserva RAM, registros, timer y page tables entre slices y mensajes mientras la VM sigue
   encendida; `snapshotMemory()` toma un snapshot COW por frame solo con todos los cores detenidos y
   rechaza la operación si alguno ejecuta, `powerOff()` devuelve únicamente la NVRAM confirmada y
@@ -189,4 +176,5 @@ con `REJECT` y el motivo explícito. No hay política por defecto ni ROM embebid
   capacidades incorrectas, `loadAddress` no alineada o fuera del rango, `memSize` mayor o datos que
   compartan página con código fallan con un marcador `BADxxxxxx` explícito, sin relocación ni
   fallback. Si el heap o las tablas se agotan, el kernel falla con `out_of_memory`; no reutiliza un
-  `PID` en silencio. V4-3b (paralelismo entre eventos) sigue pendiente.
+  `PID` en silencio. V4-3b y V4-4 están completados; el scheduler guest se cubre con
+  `GuestSchedulerTest` y `scheduler.rom`.

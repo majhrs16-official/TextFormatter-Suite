@@ -41,8 +41,9 @@ Estado verificado:
   V4-3b implementado: eventos distintos se ejecutan en paralelo o intercalados en contextos
   trabajadores del bus sobre cores secundarios, con frame/L2 por evento, flag `busy` por política y
   serialización estricta de un mismo evento; `CORE_COUNT = 1` conserva el camino inline. El TOC v3
-  admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-4 implementado; el
-  scheduler de procesos guest sigue pendiente. Su suite y el gate están verdes.
+  admite 65535 entradas (máximo 65532 `PROGRAM`) en parser y assembler. V4-4 y la aceptación V4
+  están cerrados; el scheduler de procesos guest se valida con `GuestSchedulerTest` (timer IRQ 0,
+  tres contextos y round-robin). La suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   (paridad de mensaje) sigue pendiente.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
@@ -59,14 +60,13 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 (pruebas de contrato) implementado; aceptación V4 (mensaje real por pipeline con política `.flow` v3, ambas líneas seleccionables y sin fallback) implementada | Scheduler de procesos guest | Ninguno | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
-| **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
+| **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | Ninguno | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
-| **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
+| **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere el puente VM/Wasm | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
-| **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | V4 y gate de `iflow-32` | Propuesta PL-5 |
-| **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | V4, revisión legal y modelo de memoria | Propuesta PL-6 |
+| **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
+| **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
 | **T5–T7** | Pendientes | Regresión bug→test, fuzzing y JMH | Ninguno | Este PLAN |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
@@ -105,7 +105,7 @@ Completado:
   de 20 B, la suscripción de 16 B y la capacidad dinámica. La tabla se congela por evento.
 - Identidad del host: `V3HostBridge` recibe un mapa `PIDENT → ProgramIdentity`, rechaza `PIDENT 0`
   y `0xFFFFFFFF`, y registra las políticas `1..0xFFFFFFFE`; `POLICY_PIDENT = 1` es la primera.
-  Cubierto por `V3HostBridgeTest`; el scheduler guest queda fuera de esta aceptación.
+  Cubierto por `V3HostBridgeTest`; el scheduler guest se cubre aparte con `GuestSchedulerTest`.
 - **V4-2 completado:** el kernel carga el bus y las políticas, captura la IRQ 5 del mailbox,
   normaliza la entrada cruda en la página compartida (`0x052C0000`), despierta al bus y
   transporta las peticiones de suscripción. El bus (`PIDENT 0`, sin `HOST`) mantiene su tabla
@@ -146,14 +146,17 @@ Completado:
   mantiene `iflow-32` como backend activo y expone `iflow-16` como router seleccionable y funcional
   (pass-through), sin usarlo en el despacho. El caso bloqueado falla cerrado si el hub cayera a la
   línea de 16 bits, que sí entregaría ese texto.
+- **Scheduler de procesos guest completado:** `scheduler.flowasm`/`scheduler.rom` arrancan por
+  BIOS/BOOT/KERNEL y crean tres procesos con contexto y pila propios. El timer periódico de IRQ 0
+  interrumpe, el handler guarda GPR/SP/PC/STATUS/FLAGS, reconoce la IRQ, elige el siguiente proceso
+  por round-robin y restaura con `ERET`; el host solo ejecuta slices y no elige procesos.
+  `GuestSchedulerTest` cubre `CORE_COUNT = 1` y `2`, nueve ticks, ocho cambios de contexto,
+  contadores por proceso, guardias de registros y ausencia de traps inesperados.
 - **TOC v3 ampliado:** `RomParser` y el assembler aceptan hasta 65535 entradas (máximo 65532
   `PROGRAM`); el runtime carga hasta ese máximo según la RAM y las tablas. La regresión está
   cubierta por `RomParserTest.acceptsTocAboveLegacyLimit` y `test/v3/run.js`.
 
-Pendiente:
-
-- **Scheduler de procesos guest:** planificación de procesos guest y cierre final de V4, cuando se
-  solicite. La aceptación de pipeline ya está cubierta.
+**Cierre V4:** aceptación de pipeline y scheduler guest completos; no queda trabajo abierto en V4.
 
 ## V5 — herramientas de ensamblado
 
@@ -305,8 +308,8 @@ queda como fallback offline y como intercambio explícito de una suite completa.
 idempotencia de QoS 1, techo ZIP, contrato de telemetría, topología multi servidor, pruebas de fallo,
 separación de `sync-websocket` y conservación del ZIP de PL-4.
 
-**Bloqueos:** no se implementa mientras V4 y el gate de `iflow-32` sigan abiertos. Requiere aceptar
-la propuesta y resolver `mirrors.yml`, protocolo, autorización y telemetría.
+**Bloqueos:** V4 está cerrado y el gate de `iflow-32` está verde. Sigue requiriendo aceptar la
+propuesta y resolver `mirrors.yml`, protocolo, autorización y telemetría.
 
 ## PL-6 — caches, HOST sync, partición persistente y editor de nodos
 
@@ -355,8 +358,8 @@ y el plan de implementación cuando el diseño esté cerrado.
 | 2. Debate | Alcance, alternativas, coste, riesgos, licencias e impacto en ISA/ABI, ROM, MMU, caches y editor | Decisiones cerradas | Pendiente |
 | 3. Planificación | ADR aceptado y plan de implementación por fases | ADR + fases + tests + gate | Pendiente |
 
-**Bloqueos:** V4 y gate de `iflow-32`; revisión legal y de formato para ext4/FAT32; coherencia y
-modelo de memoria para caches; IR y formato guardado para el editor de nodos.
+**Bloqueos:** revisión legal y de formato para ext4/FAT32; coherencia y modelo de memoria para
+caches; IR y formato guardado para el editor de nodos.
 
 ## Revisiones manuales AUD-1/AUD-2
 
@@ -412,7 +415,7 @@ declaran solo al cerrar este ciclo.
 ## Bloqueos y autorizaciones
 
 - V6 bloqueado por V5; no se inicia contra el ISA v2.
-- PL-5 y PL-6 bloqueados por V4 y por el gate de `iflow-32`.
+- PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
   cambio de rutas, esquema o contrato en ellos se pregunta antes.

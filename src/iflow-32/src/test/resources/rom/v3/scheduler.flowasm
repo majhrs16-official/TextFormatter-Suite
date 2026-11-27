@@ -1,0 +1,488 @@
+; iflow-32 guest process scheduler fixture (V4 scheduler slice).
+;
+; BIOS (core 0): POST minimo, escaneo de la TOC, page tables y MMU.
+; BOOT: copia KERNEL de ROM a RAM y salta al kernel.
+; KERNEL: crea tres procesos con contexto y pila propios, arma el timer
+; periodico en la linea IRQ 0 y reparte la CPU por round-robin. El handler
+; guarda el contexto interrumpido, elige el siguiente proceso y lo restaura
+; con ERET. Cada proceso incrementa su contador y un registro guardia; el
+; test comprueba que los tres avanzaron y que hubo ocho cambios de contexto.
+;
+; Scratch (RAM fisica, identidad tras encender la MMU):
+;   0x0200E000 boot.offset      0x0200E004 boot.size
+;   0x0200E008 boot.entry       0x0200E00C boot.loadAddress
+;   0x0200E010 kernel.offset    0x0200E014 kernel.size
+;   0x0200E018 kernel.entry     0x0200E01C kernel.loadAddress
+;   0x0200E020 kernel.memSize   0x0200E030 boot marker
+;   0x0200E034 trap marker      0x0200E100 process[0].count
+;   0x0200E104 process[1].count 0x0200E108 process[2].count
+;   0x0200E110 ticks            0x0200E114 done
+;   0x0200E118 current          0x0200E11C switches
+;   0x0200E130 process[0].guard 0x0200E134 process[1].guard
+;   0x0200E138 process[2].guard
+;
+; Contextos (80 B, alineados a 0x80):
+;   0x0200F000 proceso 0        0x0200F080 proceso 1
+;   0x0200F100 proceso 2
+;   0x00 R0..0x3C R15, 0x40 SP, 0x44 PC, 0x48 STATUS, 0x4C FLAGS
+;
+; Page tables:
+;   0x02000000 L1
+;   0x02001000..0x02004000 L2 ROM (16 MiB, identidad R/X)
+;   0x02005000 L2 RAM (4 MiB, identidad R/W/U)
+;   0x02006000 L2 kernel (4 MiB, R/X)
+;   0x02010000 copia de BOOT (4 KiB)
+;   0x02020000 copia de KERNEL (hasta 4 MiB)
+
+.section .bios
+.org 0x00001000
+.entry start
+start:
+    CSRR R1, COREID
+    CMP R1, 0
+    JZ core0
+
+park:
+    CSRR R1, STATUS
+    OR R1, 1
+    CSRW STATUS, R1
+    HALT
+
+core0:
+    MOV R0, 0
+    MOV R9, 0x02000000
+    MOV R14, 0x023FF000
+
+    ; Escanear la TOC: cabecera en ROM fisica 0.
+    MOV R1, [R0 + 28]
+    MOV R2, [R0 + 32]
+    AND R2, 0xFFFF
+    MOV R3, R1
+scan:
+    MOV.B R4, [R3]
+    CMP R4, 2
+    JNE scan_kernel
+    MOV R5, [R3 + 4]
+    MOV [R9 + 0xE000], R5
+    MOV R5, [R3 + 8]
+    MOV [R9 + 0xE004], R5
+    MOV R5, [R3 + 16]
+    MOV [R9 + 0xE008], R5
+    MOV R5, [R3 + 12]
+    MOV [R9 + 0xE00C], R5
+    JMP scan_next
+scan_kernel:
+    CMP R4, 3
+    JNE scan_next
+    MOV R5, [R3 + 4]
+    MOV [R9 + 0xE010], R5
+    MOV R5, [R3 + 8]
+    MOV [R9 + 0xE014], R5
+    MOV R5, [R3 + 16]
+    MOV [R9 + 0xE018], R5
+    MOV R5, [R3 + 12]
+    MOV [R9 + 0xE01C], R5
+    MOV R5, [R3 + 20]
+    MOV [R9 + 0xE020], R5
+scan_next:
+    ADD R3, 64
+    SUB R2, 1
+    JNZ scan
+
+    ; Limites de este slice: BOOT en una pagina, KERNEL en 4 MiB.
+    MOV R1, [R9 + 0xE004]
+    CMP R1, 0x1000
+    JHI boot_too_big
+    MOV R1, [R9 + 0xE020]
+    CMP R1, 0x400000
+    JHI kernel_too_big
+
+    ; L1: ROM 0..16 MiB, RAM 0x02000000, kernel 0x80000000.
+    MOV R1, 0x02000000
+    MOV R11, 0x02001000
+    OR R11, 1
+    MOV [R1 + 0], R11
+    MOV R11, 0x02002000
+    OR R11, 1
+    MOV [R1 + 4], R11
+    MOV R11, 0x02003000
+    OR R11, 1
+    MOV [R1 + 8], R11
+    MOV R11, 0x02004000
+    OR R11, 1
+    MOV [R1 + 12], R11
+    MOV R11, 0x02005000
+    OR R11, 1
+    MOV [R1 + 32], R11
+    MOV R11, 0x02006000
+    OR R11, 1
+    MOV [R1 + 2048], R11
+
+    ; L2 ROM: 4 tablas de 1024 paginas R/X.
+    MOV R12, 1024
+    MOV R1, 0x02001000
+    MOV R2, 0x00000000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02002000
+    MOV R2, 0x00400000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02003000
+    MOV R2, 0x00800000
+    CALL fill_rx
+    MOV R12, 1024
+    MOV R1, 0x02004000
+    MOV R2, 0x00C00000
+    CALL fill_rx
+
+    ; L2 RAM: 1024 paginas R/W/U.
+    MOV R12, 1024
+    MOV R1, 0x02005000
+    MOV R2, 0x02000000
+    CALL fill_rw
+
+    ; L2 kernel: pagina 0 para BOOT, 1..1023 para KERNEL.
+    MOV R1, 0x02006000
+    MOV R2, 0x02010000
+    MOV R3, R2
+    OR R3, 0x15
+    MOV [R1], R3
+    MOV R12, 1023
+    MOV R1, 0x02006004
+    MOV R2, 0x02020000
+    CALL fill_rx
+
+    ; Copiar BOOT a RAM y saltar a su direccion virtual.
+    MOV R1, [R9 + 0xE000]
+    MOV R2, 0x02010000
+    MOV R3, [R9 + 0xE004]
+    CALL copy_bytes
+
+    MOV R1, 0x02000000
+    CSRW PTBR, R1
+    CSRR R1, STATUS
+    OR R1, 0x10
+    CSRW STATUS, R1
+    MOV R5, [R9 + 0xE008]
+    JMP R5
+
+boot_too_big:
+    MOV R1, 0xBAD00001
+    MOV [R9 + 0xE030], R1
+    HALT
+kernel_too_big:
+    MOV R1, 0xBAD00002
+    MOV [R9 + 0xE030], R1
+    HALT
+
+; R1 = tabla, R2 = primer frame, R12 = paginas. PTE R/X.
+fill_rx:
+    MOV R3, R2
+    OR R3, 0x15
+    MOV [R1], R3
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R12, 1
+    JNZ fill_rx
+    RET
+
+; R1 = tabla, R2 = primer frame, R12 = paginas. PTE R/W/U.
+fill_rw:
+    MOV R3, R2
+    OR R3, 0x2D
+    MOV [R1], R3
+    ADD R1, 4
+    ADD R2, 0x1000
+    SUB R12, 1
+    JNZ fill_rw
+    RET
+
+; R1 = origen, R2 = destino, R3 = bytes.
+copy_bytes:
+    MOV.B R4, [R1]
+    MOV.B [R2], R4
+    ADD R1, 1
+    ADD R2, 1
+    SUB R3, 1
+    JNZ copy_bytes
+    RET
+
+.section .boot
+.org 0x80000000
+.entry boot
+boot:
+    MOV R9, 0x02000000
+
+    ; Copiar KERNEL de ROM (identidad) a su frame RAM.
+    MOV R1, [R9 + 0xE010]
+    MOV R2, 0x02020000
+    MOV R3, [R9 + 0xE014]
+boot_copy:
+    MOV.B R4, [R1]
+    MOV.B [R2], R4
+    ADD R1, 1
+    ADD R2, 1
+    SUB R3, 1
+    JNZ boot_copy
+
+    SFENCE.VMA
+    MOV R5, [R9 + 0xE018]
+    JMP R5
+
+.section .kernel
+.org 0x80001000
+.entry kmain
+
+; Tabla de vectores de 7 bytes por JMP. El timer usa la linea 0, vector 16,
+; en el offset 64; el vector 32 queda como salvaguarda de IPI no usada.
+trap_table:
+    JMP generic_trap
+    .space 57
+    JMP timer_trap
+    .space 57
+    JMP generic_trap
+    .space 121
+
+kmain:
+    MOV R9, 0x0200E000
+    MOV SP, 0x023FF000
+    MOV R1, trap_table
+    CSRW TVEC, R1
+
+    ; Supervisor + MMU, interrupciones desactivadas durante el montaje.
+    MOV R1, 0x12
+    CSRW STATUS, R1
+
+    ; Marcadores del test y estado inicial del scheduler.
+    MOV R1, 0x600D0001
+    MOV [R9 + 0x30], R1
+    MOV R1, 0
+    MOV [R9 + 0x34], R1
+    MOV [R9 + 0x100], R1
+    MOV [R9 + 0x104], R1
+    MOV [R9 + 0x108], R1
+    MOV [R9 + 0x110], R1
+    MOV [R9 + 0x114], R1
+    MOV [R9 + 0x118], R1
+    MOV [R9 + 0x11C], R1
+    MOV [R9 + 0x130], R1
+    MOV [R9 + 0x134], R1
+    MOV [R9 + 0x138], R1
+
+    ; Tres contextos con pila propia.
+    MOV R1, 0x0200F000
+    MOV R2, 0x023F0000
+    MOV R3, 0
+    CALL init_context
+    MOV R1, 0x0200F080
+    MOV R2, 0x023E0000
+    MOV R3, 1
+    CALL init_context
+    MOV R1, 0x0200F100
+    MOV R2, 0x023D0000
+    MOV R3, 2
+    CALL init_context
+
+    ; Desenmascarar la linea 0 del PIC del core 0.
+    MOV R1, 0xFFFFFFFE
+    MOV R2, 0x01002004
+    MOV [R2], R1
+
+    ; Timer periodico de 5000 ns, dirigido al core 0.
+    MOV R1, 0
+    MOV R2, 0x0100100C
+    MOV [R2], R1
+    MOV R1, 5000
+    MOV R2, 0x01001014
+    MOV [R2], R1
+    MOV R1, 0
+    MOV [R2 + 4], R1
+    MOV R2, 0x0100101C
+    MOV R1, [R2]
+    ADD R1, 5000
+    MOV R2, 0x01001000
+    MOV [R2], R1
+    MOV R1, 0
+    MOV [R2 + 4], R1
+    MOV R1, 1
+    MOV [R2 + 0x10], R1
+    MOV R1, 7
+    MOV [R2 + 0x08], R1
+
+    ; Arrancar el proceso 0 por el mismo camino de restauracion.
+    MOV R10, 0x0200F000
+    JMP restore_context
+
+; Guarda el contexto interrumpido y cambia al siguiente proceso.
+timer_trap:
+    CSRRW R10, SCRATCH, R10
+    MOV [R10 + 0x00], R0
+    MOV [R10 + 0x04], R1
+    MOV [R10 + 0x08], R2
+    MOV [R10 + 0x0C], R3
+    MOV [R10 + 0x10], R4
+    MOV [R10 + 0x14], R5
+    MOV [R10 + 0x18], R6
+    MOV [R10 + 0x1C], R7
+    MOV [R10 + 0x20], R8
+    MOV [R10 + 0x24], R9
+    MOV [R10 + 0x2C], R11
+    MOV [R10 + 0x30], R12
+    MOV [R10 + 0x34], R13
+    MOV R1, SP
+    MOV [R10 + 0x38], R1
+    MOV [R10 + 0x3C], R15
+    CSRR R1, SCRATCH
+    MOV [R10 + 0x28], R1
+    CSRR R1, EPC
+    MOV [R10 + 0x44], R1
+    CSRR R1, STATUS
+    MOV [R10 + 0x48], R1
+    CSRR R1, FLAGS
+    MOV [R10 + 0x4C], R1
+
+    ; Reconocer la IRQ 0 y limpiar el flag del timer.
+    MOV R1, 1
+    MOV R2, 0x01002008
+    MOV [R2], R1
+    MOV R2, 0x01001010
+    MOV [R2], R1
+
+    ; El handler corre en la pila del kernel, no en la del proceso.
+    MOV R14, 0x023FF000
+    MOV R9, 0x0200E000
+
+    MOV R1, [R9 + 0x110]
+    ADD R1, 1
+    MOV [R9 + 0x110], R1
+    CMP R1, 9
+    JGE sched_stop
+
+    ; Round-robin sobre tres procesos.
+    MOV R1, [R9 + 0x118]
+    ADD R1, 1
+    CMP R1, 3
+    JAE scheduler_index_ok
+    MOV R1, 0
+scheduler_index_ok:
+    MOV [R9 + 0x118], R1
+    MOV R2, [R9 + 0x11C]
+    ADD R2, 1
+    MOV [R9 + 0x11C], R2
+    SHL R1, 7
+    ADD R1, 0x0200F000
+    MOV R10, R1
+    JMP restore_context
+
+; Fin del fixture: timer y PIC apagados, core dormido sin IRQ pendiente.
+sched_stop:
+    MOV R1, 1
+    MOV [R9 + 0x114], R1
+    MOV R1, 0xFFFFFFFF
+    MOV R2, 0x01002004
+    MOV [R2], R1
+    MOV R1, 0
+    MOV R2, 0x01001008
+    MOV [R2], R1
+    MOV R1, 0x13
+    CSRW STATUS, R1
+    HALT
+
+; Restaura el contexto apuntado por R10 y retorna a ese proceso.
+restore_context:
+    MOV R1, [R10 + 0x44]
+    CSRW EPC, R1
+    MOV R1, [R10 + 0x48]
+    CSRW STATUS, R1
+    MOV R1, [R10 + 0x4C]
+    CSRW FLAGS, R1
+    MOV R1, [R10 + 0x40]
+    MOV SP, R1
+    MOV R1, [R10 + 0x04]
+    MOV R2, [R10 + 0x08]
+    MOV R3, [R10 + 0x0C]
+    MOV R4, [R10 + 0x10]
+    MOV R5, [R10 + 0x14]
+    MOV R6, [R10 + 0x18]
+    MOV R7, [R10 + 0x1C]
+    MOV R8, [R10 + 0x20]
+    MOV R9, [R10 + 0x24]
+    MOV R11, [R10 + 0x2C]
+    MOV R12, [R10 + 0x30]
+    MOV R13, [R10 + 0x34]
+    MOV R15, [R10 + 0x3C]
+    MOV R0, [R10 + 0x00]
+    CSRW SCRATCH, R10
+    MOV R10, [R10 + 0x28]
+    FENCE
+    ERET
+
+; Cualquier trap distinto del timer deja un marcador y detiene el core.
+generic_trap:
+    MOV R9, 0x0200E000
+    MOV R1, 0xBAD00003
+    MOV [R9 + 0x30], R1
+    CSRR R1, CAUSE
+    MOV [R9 + 0x34], R1
+    MOV R1, 0xFFFFFFFF
+    MOV R2, 0x01002004
+    MOV [R2], R1
+    MOV R1, 0
+    MOV R2, 0x01001008
+    MOV [R2], R1
+    MOV R1, 0x13
+    CSRW STATUS, R1
+    HALT
+
+; R1 = contexto, R2 = tope de pila, R3 = indice del proceso.
+init_context:
+    MOV R4, R1
+    MOV R5, 0
+    MOV R6, 0x14
+init_context_zero:
+    MOV [R4], R5
+    ADD R4, 4
+    SUB R6, 1
+    JNZ init_context_zero
+
+    MOV R4, 0x1000
+    ADD R4, R3
+    MOV [R1 + 0x1C], R4
+    MOV [R1 + 0x20], R3
+    MOV R4, 0x0200E000
+    MOV [R1 + 0x24], R4
+    MOV [R1 + 0x38], R2
+    MOV R4, proc_entry
+    MOV [R1 + 0x44], R4
+    MOV R4, 0x3E
+    MOV [R1 + 0x48], R4
+    MOV R4, 0
+    MOV [R1 + 0x4C], R4
+    RET
+
+; Cuerpo comun de los tres procesos. R8 identifica el proceso, R7 es el
+; guardia que debe sobrevivir a cada cambio de contexto y R9 la base scratch.
+proc_entry:
+    MOV R9, 0x0200E000
+proc_loop:
+    MOV R1, R8
+    SHL R1, 2
+    ADD R1, 0x0200E100
+    MOV R2, [R1]
+    ADD R2, 1
+    MOV [R1], R2
+
+    ADD R7, 1
+    MOV R3, R7
+    MOV R4, R8
+    SHL R4, 2
+    ADD R4, 0x0200E130
+    MOV [R4], R3
+
+    MOV R3, 0
+proc_spin:
+    ADD R3, 1
+    CMP R3, 0x400
+    JAE proc_spin
+    JMP proc_loop
