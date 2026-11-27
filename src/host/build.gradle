@@ -35,12 +35,22 @@ dependencies {
     testImplementation project(':src:chattranslator')
     testImplementation project(':src:iflow')
     testImplementation project(':src:iflow-16')
+    testImplementation project(':src:iflow-32')
     testImplementation project(':src:iflow-firewall')
     testImplementation project(':src:transport')
     testImplementation project(':src:gtranslate')
     testImplementation project(':src:ltranslate')
     testImplementation 'net.kyori:adventure-text-minimessage:4.17.0'
     testImplementation 'net.kyori:adventure-text-serializer-plain:4.17.0'
+}
+
+// V4 acceptance reuses the assembled v3 ROM fixture from the engine tests.
+sourceSets {
+    test {
+        resources {
+            srcDir project(':src:iflow-32').file('src/test/resources')
+        }
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

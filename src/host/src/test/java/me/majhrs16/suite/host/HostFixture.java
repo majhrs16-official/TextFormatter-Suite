@@ -2,9 +2,11 @@ package me.majhrs16.suite.host;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.IflowHub;
@@ -65,6 +67,7 @@ final class HostFixture {
 
         private final PipelineEngine engine;
         private final DeliveryExecutor executor;
+        private final IflowHub hub;
         private final Router router;
         private final ChannelRegistry channels;
         private final TranslationService translation;
@@ -72,11 +75,12 @@ final class HostFixture {
         private final ChatDelivery delivery;
         private final ActorDirectory actors;
 
-        private Pipeline(PipelineEngine engine, DeliveryExecutor executor, Router router,
-                         ChannelRegistry channels, TranslationService translation,
+        private Pipeline(PipelineEngine engine, DeliveryExecutor executor, IflowHub hub,
+                         Router router, ChannelRegistry channels, TranslationService translation,
                          HostConfig config, ChatDelivery delivery, ActorDirectory actors) {
             this.engine = engine;
             this.executor = executor;
+            this.hub = hub;
             this.router = router;
             this.channels = channels;
             this.translation = translation;
@@ -87,6 +91,10 @@ final class HostFixture {
 
         PipelineEngine engine() {
             return engine;
+        }
+
+        IflowHub hub() {
+            return hub;
         }
 
         Router router() {
@@ -147,6 +155,24 @@ final class HostFixture {
     static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
                               PlaceholderResolver placeholders, PluginLogger logger,
                               ChatDelivery delivery, ActorDirectory actors) {
+        return bootstrap(configDir, permissions, placeholders, logger, delivery, actors,
+                (channels, translation) -> hub(router(configDir, channels, permissions,
+                        placeholders, translation, logger)));
+    }
+
+    static Pipeline bootstrapWithHub(Path configDir, PermissionChecker permissions,
+                                     PlaceholderResolver placeholders, PluginLogger logger,
+                                     ChatDelivery delivery, ActorDirectory actors,
+                                     IflowHub hub) {
+        Objects.requireNonNull(hub, "hub");
+        return bootstrap(configDir, permissions, placeholders, logger, delivery, actors,
+                (channels, translation) -> hub);
+    }
+
+    private static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
+                                      PlaceholderResolver placeholders, PluginLogger logger,
+                                      ChatDelivery delivery, ActorDirectory actors,
+                                      BiFunction<ChannelRegistry, TranslationService, IflowHub> hubFactory) {
         ConfigLoader.LoadResult<HostConfig> configResult =
                 ConfigLoader.loadConfig(configDir, logger);
         if (!configResult.isValid() && logger != null) {
@@ -163,14 +189,16 @@ final class HostFixture {
 
         TranslatorManager translators = BackendConfig.load(configDir);
         TranslationService translation = new TranslationService(translators);
-        Router router = router(configDir, channels, permissions, placeholders, translation, logger);
+        IflowHub hub = Objects.requireNonNull(
+                hubFactory.apply(channels, translation), "hub");
+        Router router = hub.router();
 
         TextFormatter formatter = TextFormatters.create(channels, translation, placeholders, logger);
         DeliveryExecutor executor = new DeliveryExecutor(
                 delivery == null ? NoopDelivery.INSTANCE : delivery,
                 channels, config.soundEnabled(), logger);
         List<PipelineStage> published = List.of(
-                new RouteStage(hub(router)),
+                new RouteStage(hub),
                 new FormatStage(formatter),
                 new LocalSyncStage(executor));
 
@@ -201,7 +229,7 @@ final class HostFixture {
         RecipientResolver recipients = new RecipientResolver(effectiveActors, permissions, logger);
         PipelineEngine engine = new PipelineEngine(
                 plan, resolved, skipped, recipients, environment, 1L);
-        return new Pipeline(engine, executor, router, channels, translation,
+        return new Pipeline(engine, executor, hub, router, channels, translation,
                 config, effectiveDelivery, effectiveActors);
     }
 

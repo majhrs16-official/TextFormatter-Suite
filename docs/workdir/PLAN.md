@@ -59,7 +59,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 (pruebas de contrato) implementado | Aceptación con un mensaje real que cruce el pipeline con una política `.flow` v3 | Ninguno; aceptación V4 pendiente | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
+| **V4 — `iflow-32`** | Loader, hub/Router, aislamiento y contrato de bus cerrados; V4-1 fijado; V4-2 implementado; V4-3a.1 (PID u32, capacidad dinámica y despachador secuencial) implementado; V4-3b (trabajadores de bus y paralelismo/intercalado entre eventos) implementado; V4-4 (pruebas de contrato) implementado; aceptación V4 (mensaje real por pipeline con política `.flow` v3, ambas líneas seleccionables y sin fallback) implementada | Scheduler de procesos guest | Ninguno | ADR-037 §6.2/§6.2.1/§6.2.2/§6.2.3/§6.2.4, ADR-038, `docs/prompts/diseno/iflow-32-dispatch-event.md` |
 | **V5 — herramientas v3** | Assembler `.flowasm` v3 adelantado en V3-2a | Firmware completo, ejemplos y validador | V4 para el corpus | ADR-037 |
 | **V6 — compilador C** | Diseño aceptado; implementación pendiente | C0 (subconjunto y ABI) cuando V5 cierre | Bloqueado por V5 | ADR-023 |
 | **W3.5 — paridad** | Contrato cerrado en ADR-031/ADR-036; implementación pendiente | Matriz `.flow` v3 ↔ `.wasm`, tests negativos y conformidad cruzada | Requiere V4 y el puente VM/Wasm | ADR-031, ADR-036 |
@@ -105,7 +105,7 @@ Completado:
   de 20 B, la suscripción de 16 B y la capacidad dinámica. La tabla se congela por evento.
 - Identidad del host: `V3HostBridge` recibe un mapa `PIDENT → ProgramIdentity`, rechaza `PIDENT 0`
   y `0xFFFFFFFF`, y registra las políticas `1..0xFFFFFFFE`; `POLICY_PIDENT = 1` es la primera.
-  Cubierto por `V3HostBridgeTest`; el scheduler guest sigue pendiente.
+  Cubierto por `V3HostBridgeTest`; el scheduler guest queda fuera de esta aceptación.
 - **V4-2 completado:** el kernel carga el bus y las políticas, captura la IRQ 5 del mailbox,
   normaliza la entrada cruda en la página compartida (`0x052C0000`), despierta al bus y
   transporta las peticiones de suscripción. El bus (`PIDENT 0`, sin `HOST`) mantiene su tabla
@@ -140,14 +140,20 @@ Completado:
   `Iflow32RouterTest.acceptsEventAnyAndRejectsOverlappingRegistration()`,
   `Iflow32RouterTest.keepsFirstDecisionWhenSecondConflicts()` y
   `Iflow32RouterTest.runsDistinctEventsInParallelAcrossSecondaryCores()`.
+- **Aceptación V4 completada:** `Iflow32PipelineAcceptanceTest` activa los activadores reales de
+  `iflow-32`, `iflow-16` y el hub, construye el `PipelineEngine` real sobre `route`/`format`/`sync` y
+  despacha un mensaje real. La política `.flow` v3 cancela `block me` y entrega `allow me`; el hub
+  mantiene `iflow-32` como backend activo y expone `iflow-16` como router seleccionable y funcional
+  (pass-through), sin usarlo en el despacho. El caso bloqueado falla cerrado si el hub cayera a la
+  línea de 16 bits, que sí entregaría ese texto.
 - **TOC v3 ampliado:** `RomParser` y el assembler aceptan hasta 65535 entradas (máximo 65532
   `PROGRAM`); el runtime carga hasta ese máximo según la RAM y las tablas. La regresión está
   cubierta por `RomParserTest.acceptsTocAboveLegacyLimit` y `test/v3/run.js`.
 
 Pendiente:
 
-- **Aceptación de V4:** un mensaje real atraviesa el pipeline con una política `.flow` v3; `iflow-16`
-  sigue soportada y seleccionable; no hay despacho dual ni fallback entre líneas.
+- **Scheduler de procesos guest:** planificación de procesos guest y cierre final de V4, cuando se
+  solicite. La aceptación de pipeline ya está cubierta.
 
 ## V5 — herramientas de ensamblado
 
