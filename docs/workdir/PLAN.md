@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados; C1 en curso con el lexer C11 cerrado | C1 (preprocesador, parser y AST tipado) | C0 cerrado | ADR-023 |
+| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados; C1 en curso con lexer y preprocesador C11 cerrados | C1 (parser y AST tipado) | C0 cerrado | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -191,9 +191,12 @@ subconjunto, exclusiones, modelo de programa, optimización, CLI y códigos de d
 contrato es inmutable y determinista. C1 construye el frontend sobre esos datos sin redefinirlos.
 
 **C1 en curso:** el lexer de preprocesador está en `src/frontend/lexer.ts`, con traducción de
-trígrafos, empalmes de línea, comentarios, literales, dígrafos, UCN y ubicaciones físicas.
-`test/frontend/lexer/run.js` cubre tokens, flags de directiva/macro y errores explícitos. Faltan
-preprocesador, parser y AST tipado.
+trígrafos, empalmes de línea, comentarios, literales, dígrafos, UCN y ubicaciones físicas. El
+preprocesador está en `src/frontend/preprocessor.ts` y `pp-expression.ts`: macros de objeto/función,
+`#`/`##`, includes, `#pragma once`, guardas, condicionales, `#undef`, `#error` y expresiones
+enteras de 64 bits con cortocircuito. `test/frontend/lexer/run.js` y
+`test/frontend/preprocessor/run.js` cubren los caminos válidos y los errores explícitos. Faltan
+parser y AST tipado.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 

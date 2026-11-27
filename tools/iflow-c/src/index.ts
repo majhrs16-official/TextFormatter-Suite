@@ -35,11 +35,13 @@ export type {
   SourceLocation,
 } from './contract';
 
-export { lex, mapSource } from './frontend';
+export { evaluateExpression, lex, mapSource, preprocess } from './frontend';
 export type {
   LexResult,
   LiteralEncoding,
   MappedChar,
+  PreprocessOptions,
+  PreprocessResult,
   SourceMapResult,
   Token,
   TokenKind,

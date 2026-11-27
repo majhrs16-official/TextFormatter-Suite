@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 en curso: lexer cerrado.
+> **Estado**: C0 cerrado (contrato). C1 en curso: lexer y preprocesador cerrados.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -57,18 +57,20 @@ npm run build
 npm test
 ```
 
-`npm test` ejecuta los tests de contrato y del lexer sobre `dist/`. El runner de
-contrato verifica tamaños, alineación, registros, pila, retornos, features,
-exclusiones, diagnósticos, CLI y determinismo. El runner del lexer cubre tokens,
-ubicaciones, comentarios, empalmes de línea, trígrafos, dígrafos, prefijos de
-literal, nombres universales y errores explícitos.
+`npm test` ejecuta los tests de contrato, lexer y preprocesador sobre `dist/`. El
+runner de contrato verifica tamaños, alineación, registros, pila, retornos,
+features, exclusiones, diagnósticos, CLI y determinismo. El runner del lexer
+cubre tokens, ubicaciones, comentarios, empalmes de línea, trígrafos, dígrafos,
+prefijos de literal, nombres universales y errores explícitos. El runner del
+preprocesador cubre macros de objeto/función, `#`/`##`, includes, `#pragma once`,
+guardas, condicionales, expresiones y errores explícitos.
 
 ## Fases
 
 | Fase | Alcance | Estado |
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
-| C1 | Preprocesador, lexer, parser y AST tipado | En curso: lexer cerrado |
+| C1 | Preprocesador, lexer, parser y AST tipado | En curso: lexer y preprocesador cerrados |
 | C2 | IR de tres direcciones y backend `.flowasm` | Pendiente |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
