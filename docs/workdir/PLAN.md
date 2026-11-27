@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados; C1 en curso con lexer y preprocesador C11 cerrados | C1 (parser y AST tipado) | C0 cerrado | ADR-023 |
+| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados; C1 en curso con lexer, preprocesador y parser C11 cerrados | C1 (AST tipado y análisis semántico) | C0 cerrado | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -194,9 +194,12 @@ contrato es inmutable y determinista. C1 construye el frontend sobre esos datos 
 trígrafos, empalmes de línea, comentarios, literales, dígrafos, UCN y ubicaciones físicas. El
 preprocesador está en `src/frontend/preprocessor.ts` y `pp-expression.ts`: macros de objeto/función,
 `#`/`##`, includes, `#pragma once`, guardas, condicionales, `#undef`, `#error` y expresiones
-enteras de 64 bits con cortocircuito. `test/frontend/lexer/run.js` y
-`test/frontend/preprocessor/run.js` cubren los caminos válidos y los errores explícitos. Faltan
-parser y AST tipado.
+enteras de 64 bits con cortocircuito. El parser está en `src/frontend/parser.ts` y el AST
+sintáctico en `src/frontend/ast.ts`: declaradores con precedencia, typedefs y sombreado por
+alcance, agregados, inicializadores, expresiones, control de flujo, `_Static_assert`, asm inline y
+diagnósticos explícitos para las exclusiones. `test/frontend/lexer/run.js`,
+`test/frontend/preprocessor/run.js` y `test/frontend/parser/run.js` cubren los caminos válidos y
+los errores explícitos. Faltan el AST tipado y el análisis semántico.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 

@@ -35,7 +35,8 @@ export type {
   SourceLocation,
 } from './contract';
 
-export { evaluateExpression, lex, mapSource, preprocess } from './frontend';
+export { evaluateExpression, lex, mapSource, parse, preprocess } from './frontend';
+export type * from './frontend';
 export type {
   LexResult,
   LiteralEncoding,

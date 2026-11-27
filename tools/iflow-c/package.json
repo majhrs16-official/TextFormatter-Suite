@@ -7,10 +7,11 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "test": "npm run test:contract && npm run test:lexer && npm run test:preprocessor",
+    "test": "npm run test:contract && npm run test:lexer && npm run test:preprocessor && npm run test:parser",
     "test:contract": "node test/contract/run.js",
     "test:lexer": "node test/frontend/lexer/run.js",
-    "test:preprocessor": "node test/frontend/preprocessor/run.js"
+    "test:preprocessor": "node test/frontend/preprocessor/run.js",
+    "test:parser": "node test/frontend/parser/run.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
