@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 en curso: lexer, preprocesador y parser cerrados.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -15,7 +15,8 @@ sigue siendo el único codificador de instrucciones y el único productor de ROM
 El host nunca compila C.
 
 C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contrato
-vive en `src/contract.ts` como datos inmutables y se verifica con tests.
+vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
+entrega el frontend completo hasta el AST tipado; todavía no emite `.flowasm`.
 
 ## Contrato C0
 
@@ -57,23 +58,26 @@ npm run build
 npm test
 ```
 
-`npm test` ejecuta los tests de contrato, lexer, preprocesador y parser sobre
-`dist/`. El runner de contrato verifica tamaños, alineación, registros, pila,
-retornos, features, exclusiones, diagnósticos, CLI y determinismo. El runner del
-lexer cubre tokens, ubicaciones, comentarios, empalmes de línea, trígrafos,
-dígrafos, prefijos de literal, nombres universales y errores explícitos. El
-runner del preprocesador cubre macros de objeto/función, `#`/`##`, includes,
-`#pragma once`, guardas, condicionales, expresiones y errores explícitos. El
-runner del parser cubre declaradores, typedefs y su sombreado, agregados,
-inicializadores, expresiones, control de flujo, `_Static_assert`, asm inline y
-los diagnósticos de exclusión y sintaxis.
+`npm test` ejecuta los tests de contrato, lexer, preprocesador, parser y
+semántico sobre `dist/`. El runner de contrato verifica tamaños, alineación,
+registros, pila, retornos, features, exclusiones, diagnósticos, CLI y
+determinismo. El runner del lexer cubre tokens, ubicaciones, comentarios,
+empalmes de línea, trígrafos, dígrafos, prefijos de literal, nombres universales
+y errores explícitos. El runner del preprocesador cubre macros de objeto/función,
+`#`/`##`, includes, `#pragma once`, guardas, condicionales, expresiones y errores
+explícitos. El runner del parser cubre declaradores, typedefs y su sombreado,
+agregados, inicializadores, expresiones, control de flujo, `_Static_assert`, asm
+inline y los diagnósticos de exclusión y sintaxis. El runner semántico cubre
+tipos, layouts, ámbitos, linkage, expresiones, conversiones, inicializadores,
+elisión de llaves, designadores, control de flujo, asm inline, `_Static_assert`
+y los diagnósticos con fase y ubicación.
 
 ## Fases
 
 | Fase | Alcance | Estado |
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
-| C1 | Preprocesador, lexer, parser y AST tipado | En curso: lexer, preprocesador y parser cerrados |
+| C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
 | C2 | IR de tres direcciones y backend `.flowasm` | Pendiente |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |

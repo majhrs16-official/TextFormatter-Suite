@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-11-27.
+> Última actualización: 2026-11-30.
 
 ## Estado operativo
 
@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 cerrado: contrato, subconjunto y ABI congelados; C1 en curso con lexer, preprocesador y parser C11 cerrados | C1 (AST tipado y análisis semántico) | C0 cerrado | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados: contrato, subconjunto, ABI, lexer, preprocesador, parser, AST tipado y semántico | C2 (IR de tres direcciones y backend) | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -190,16 +190,19 @@ subconjunto, exclusiones, modelo de programa, optimización, CLI y códigos de d
 `tools/iflow-c/test/contract/run.js` verifica los valores contra ADR-023 y el contrato v3; el
 contrato es inmutable y determinista. C1 construye el frontend sobre esos datos sin redefinirlos.
 
-**C1 en curso:** el lexer de preprocesador está en `src/frontend/lexer.ts`, con traducción de
+**Cierre C1:** el lexer de preprocesador está en `src/frontend/lexer.ts`, con traducción de
 trígrafos, empalmes de línea, comentarios, literales, dígrafos, UCN y ubicaciones físicas. El
 preprocesador está en `src/frontend/preprocessor.ts` y `pp-expression.ts`: macros de objeto/función,
 `#`/`##`, includes, `#pragma once`, guardas, condicionales, `#undef`, `#error` y expresiones
 enteras de 64 bits con cortocircuito. El parser está en `src/frontend/parser.ts` y el AST
 sintáctico en `src/frontend/ast.ts`: declaradores con precedencia, typedefs y sombreado por
 alcance, agregados, inicializadores, expresiones, control de flujo, `_Static_assert`, asm inline y
-diagnósticos explícitos para las exclusiones. `test/frontend/lexer/run.js`,
-`test/frontend/preprocessor/run.js` y `test/frontend/parser/run.js` cubren los caminos válidos y
-los errores explícitos. Faltan el AST tipado y el análisis semántico.
+diagnósticos explícitos para las exclusiones. El AST tipado y el análisis semántico viven en
+`src/frontend/typed-ast.ts`, `ctype.ts`, `literals.ts` y `semantic.ts`: tipos canónicos, layouts,
+ámbitos, typedefs y tags, linkage y duración, expresiones y conversiones, plegado de constantes,
+inicializadores con elisión de llaves y designadores, control de flujo, asm inline y
+`_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
+los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -443,7 +446,7 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado; C0 cerrado contra el ISA v3. C1 inicia cuando se autorice; nunca contra v2.
+- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 es el siguiente trabajo; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
