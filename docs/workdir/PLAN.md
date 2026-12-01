@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar y de agregados verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -204,23 +204,36 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
-**C2 en curso:** primer slice escalar. `src/ir/` define el IR de tres direcciones
-independiente del target, el builder de bloques y temporales, el lowering desde el AST tipado y el
-verificador estructural. `src/backend/` asigna frame con spill de todos los registros virtuales y
-emite `.flowasm` v3 con el ABI C v3: argumentos de derecha a izquierda, relleno de 4 bytes con
-recuento impar, limpieza del llamador, retorno en `R0` y scratch fijo `R0`/`R1`/`R2`. El slice
-cubre enteros de 32 bits, `_Bool`, `enum`, punteros, arrays/`struct`/`union` por campo, control de
-flujo completo (incluidos `case`/`label` anidados en bucles o condicionales), funciones y llamadas,
-globales, literales de cadena, `.data`/`.bss` y conversiones escalares.
+**C2 en curso:** slices escalar y de agregados. `src/ir/` define el IR de tres
+direcciones independiente del target, el builder de bloques y temporales, el
+lowering desde el AST tipado y el verificador estructural. `src/backend/` asigna
+frame con spill de todos los registros virtuales y emite `.flowasm` v3 con el ABI
+C v3: argumentos de derecha a izquierda, relleno de 4 bytes con recuento impar,
+limpieza del llamador, retorno en `R0` y scratch fijo `R0`/`R1`/`R2`, más `R3`
+para el bucle de copia byte a byte.
 
-`test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el frame, el ABI, los datos,
-las cadenas, el determinismo y la aceptación real del `.flowasm` por el assembler v3. El runner de
-emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no se salta la verificación.
-El backend emite `.entry main`; el `crt0` y el enlace con `libiflow` son C3.
+El slice escalar cubre enteros de 32 bits, `_Bool`, `enum`, punteros, control de
+flujo completo (incluidos `case`/`label` anidados en bucles o condicionales),
+funciones y llamadas, globales, literales de cadena, `.data`/`.bss` y
+conversiones escalares. El slice de agregados cubre `struct`/`union`/arrays por
+campo, inicialización local con zero-fill y escritura recursiva de subobjetos,
+inicialización global aplanada a piezas, elisión de llaves, designadores,
+cadenas, copia de agregados, condicionales y expresiones coma de agregados, y
+acceso a miembros sobre valores rvalue.
 
-Fuera del slice y con `IFC0008` localizado: valores `float`, `double` y 64 bits, atómicos, asm
-inline, `static` de bloque, literales compuestos, copias e inicializadores agregados y agregados por
-valor. C2 no está cerrado; falta completar ese resto antes de pasar a C3–C5.
+`test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
+frame, el ABI, los datos, las cadenas, la inicialización y copia de agregados, el
+determinismo y la aceptación real del `.flowasm` por el assembler v3. El runner
+de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no se
+salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace con
+`libiflow` son C3.
+
+Fuera del slice y con `IFC0008` localizado: valores `float`, `double` y 64 bits,
+atómicos, asm inline, `static` de bloque, literales compuestos y agregados por
+valor. Los inicializadores globales de agregados se aplanan a piezas; una
+expresión agregada no constante o un solapamiento parcial de designadores falla
+con `IFC0008`. C2 no está cerrado; falta completar ese resto antes de pasar a
+C3–C5.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -464,8 +477,8 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con el primer slice escalar
-  verificado; nunca contra v2.
+- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices escalar y de
+  agregados verificados; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

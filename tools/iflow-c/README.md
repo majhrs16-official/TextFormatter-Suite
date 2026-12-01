@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` para el primer slice escalar.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar y de agregados verificados.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -17,16 +17,18 @@ El host nunca compila C.
 C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contrato
 vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
 entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
-direcciones y un backend `.flowasm` v3 para el primer slice escalar; todavía no
-cierra el alcance completo de C2.
+direcciones y un backend `.flowasm` v3 con slices escalar y de agregados;
+todavía no cierra el alcance completo de C2.
 
-## C2 en curso: slice escalar
+## C2 en curso: slices escalar y de agregados
 
 El slice implementado baja a IR y emite `.flowasm` v3 para:
 
 - enteros de 32 bits con signo y sin signo, `_Bool`, `char`, `short`, `int`,
   `long`, `enum` y punteros de 32 bits;
-- arrays, `struct` y `union` direccionables, con acceso campo a campo;
+- arrays, `struct` y `union` direccionables, con acceso campo a campo,
+  inicialización local/global con elisión de llaves y designadores, cadenas,
+  copia de agregados y valores condicionales de agregados;
 - declaraciones locales, parámetros, funciones, llamadas directas y por puntero;
 - `if`, `while`, `do/while`, `for`, `switch` con `case`/`default`, `goto`,
   `break` y `continue`, incluidos destinos anidados en bucles o condicionales;
@@ -38,7 +40,7 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
 El ABI C v3 se aplica con argumentos de derecha a izquierda, relleno de 4 bytes
 cuando el número de argumentos es impar, limpieza del llamador y retorno en
 `R0`. El baseline usa frame por función, spill de todos los registros virtuales
-y `R0`/`R1`/`R2` como scratch fijo.
+y `R0`/`R1`/`R2` como scratch fijo, más `R3` para el bucle de copia byte a byte.
 
 El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
@@ -46,8 +48,10 @@ codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
 `double` y 64 bits, atómicos, ensamblador inline, `static` de bloque, literales
-compuestos, copias e inicializadores agregados y agregados por valor. Falta
-completar el resto de C2 antes de cerrarlo.
+compuestos y agregados por valor. Los inicializadores globales de agregados se
+aplanan a piezas de datos; una expresión agregada no constante o un solapamiento
+parcial de designadores falla con `IFC0008`. Falta completar el resto de C2 antes
+de cerrarlo.
 
 ## Contrato C0
 
@@ -109,7 +113,8 @@ layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
 de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
 diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
 exclusiones explícitas, el frame, el ABI de llamadas, datos/`.bss`, cadenas,
-determinismo y la aceptación real del `.flowasm` por el assembler v3.
+inicialización y copia de agregados, determinismo y la aceptación real del
+`.flowasm` por el assembler v3.
 
 ## Fases
 
@@ -117,7 +122,7 @@ determinismo y la aceptación real del `.flowasm` por el assembler v3.
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
-| C2 | IR de tres direcciones y backend `.flowasm` | En curso: primer slice escalar |
+| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar y de agregados |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |

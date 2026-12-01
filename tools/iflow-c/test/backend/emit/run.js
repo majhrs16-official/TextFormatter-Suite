@@ -208,6 +208,55 @@ int main(void) { return duff(1) + nested(1, 1); }
   }
 });
 
+test('emits aggregate initialization and byte copies accepted by the assembler', () => {
+  const module = compile(`
+struct inner { int value; char name[4]; };
+struct outer { int id; struct inner inner; int values[2]; };
+struct outer global = {
+  .id = 7,
+  .inner = { .value = 8, .name = "ab" },
+  .values = { [1] = 9 },
+};
+int main(void) {
+  struct outer local = global;
+  char text[4] = "ab";
+  char other[4] = "cd";
+  local.inner = global.inner;
+  local = global;
+  return local.inner.name[0] + text[0] + other[0];
+}
+`, 'aggregate');
+  const text = emitModule(module);
+  assert.ok(text.includes('MOV.B R3, [R1]'));
+  assert.ok(text.includes('MOV.B [R0], R2'));
+  assert.ok(text.includes('.byte 97, 98, 0'));
+  assert.ok(text.includes('global:'));
+  const result = assemble(text);
+  const names = new Set(result.symbols.map(symbol => symbol.name));
+  for (const name of ['main', 'global', '$iflow$str_1', '$iflow$str_2']) {
+    assert.ok(names.has(name), `assembler lost symbol ${name}`);
+  }
+});
+
+test('emits aggregate pointer data accepted by the assembler', () => {
+  const module = compile(`
+struct links { const char *text; int *cursor; int value; };
+int values[2] = { 1, 2 };
+struct links links = { .text = "hi", .cursor = values, .value = 3 };
+int main(void) {
+  return links.text[0] + links.cursor[0] + links.value;
+}
+`, 'links');
+  const text = emitModule(module);
+  assert.ok(text.includes('.word $iflow$str_1'));
+  assert.ok(text.includes('.word values'));
+  const result = assemble(text);
+  const names = new Set(result.symbols.map(symbol => symbol.name));
+  for (const name of ['main', 'values', 'links', '$iflow$str_1']) {
+    assert.ok(names.has(name), `assembler lost symbol ${name}`);
+  }
+});
+
 test('rejects a module whose entry function is missing', () => {
   const module = compile(`
 int main(void) { return 0; }

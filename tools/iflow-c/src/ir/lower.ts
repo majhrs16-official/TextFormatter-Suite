@@ -1,11 +1,11 @@
 /**
  * Typed AST → three-address IR.
  *
- * This is the first C2 slice. It lowers every scalar integer, pointer, enum,
- * control-flow, call and global/string construct. Aggregates are addressable
- * and can be loaded/stored field by field, but aggregate copies, floating
- * point, 64-bit values, atomics and inline assembly fail with a located
- * lowering diagnostic instead of being miscompiled.
+ * This is the C2 scalar and aggregate slice. It lowers every scalar integer,
+ * pointer, enum, control-flow, call and global/string construct, plus aggregate
+ * initialization, assignment, conditional values and byte copies. Floating
+ * point, 64-bit values, atomics, inline assembly and aggregate parameters or
+ * returns fail with a located lowering diagnostic instead of being miscompiled.
  */
 
 import {
@@ -20,6 +20,7 @@ import {
   createPrimitiveType,
   formatCType,
   hasQualifier,
+  isAggregateType,
   isArrayType,
   isAtomicType,
   isEnumType,
@@ -34,11 +35,14 @@ import {
   usualArithmeticType,
   valueType,
   VOID_TYPE,
+  type CArrayType,
   type CFunctionType,
   type CType,
 } from '../frontend/ctype';
 import { IrBuilder } from './builder';
 import type {
+  IrAggregateValue,
+  IrDataPiece,
   IrFunction,
   IrGlobal,
   IrGlobalInitializer,
@@ -57,6 +61,16 @@ export interface LowerResult {
 
 interface LocalStorage {
   readonly address: IrRegister;
+  readonly type: CType;
+}
+
+interface AggregateAddress {
+  readonly address: IrValue;
+  readonly volatile: boolean;
+}
+
+interface InitializerTarget {
+  readonly offset: number;
   readonly type: CType;
 }
 
@@ -441,11 +455,57 @@ class Lowerer {
   }
 
   private lowerLocalInitializer(
-    address: IrRegister,
+    address: IrValue,
     type: CType,
     initializer: typed.TypedInitializer,
   ): void {
     const target = valueType(type);
+    const volatile = hasQualifier(type, 'volatile');
+    if (initializer.kind === 'expression-initializer'
+      && isArrayType(target)
+      && this.isCharacterArray(target)
+      && initializer.expression.kind === 'string-literal') {
+      this.zeroAddress(address, target, volatile, initializer.location);
+      this.copyStringInitializer(
+        address,
+        target,
+        initializer.expression,
+        volatile,
+        initializer.location,
+      );
+      return;
+    }
+    if (isAggregateType(target)) {
+      if (initializer.kind === 'list-initializer') {
+        this.zeroAddress(address, target, volatile, initializer.location);
+        this.lowerLocalAggregateList(address, target, initializer);
+        return;
+      }
+      if (isStructType(target)
+        && sameCType(valueType(initializer.expression.type), target)) {
+        const value = this.lowerExpression(initializer.expression);
+        if (value.kind !== 'aggregate') {
+          this.unsupported(
+            initializer.location,
+            `initializer for '${formatCType(type)}'`,
+          );
+          return;
+        }
+        this.copyAggregate(
+          address,
+          value.address,
+          target,
+          volatile || value.volatile,
+          initializer.location,
+        );
+        return;
+      }
+      this.unsupported(
+        initializer.location,
+        `initializer for '${formatCType(type)}'`,
+      );
+      return;
+    }
     if (initializer.kind === 'list-initializer') {
       if (initializer.items.length !== 1
         || initializer.items[0].kind !== 'expression-initializer') {
@@ -455,26 +515,288 @@ class Lowerer {
         );
         return;
       }
-      this.lowerLocalInitializer(address, type, initializer.items[0]);
+      this.lowerLocalInitializerAt(
+        address,
+        type,
+        initializer.items[0],
+        initializer.location,
+      );
       return;
     }
-    if (!this.isScalarValueType(target)) {
-      this.unsupported(
-        initializer.location,
-        `initializer for '${formatCType(type)}'`,
+    this.lowerLocalInitializerAt(address, type, initializer, initializer.location);
+  }
+
+  /**
+   * Writes one initializer into an already zeroed aggregate. Nested brace
+   * groups do not zero again: the root object is cleared once before the walk.
+   */
+  private lowerLocalInitializerAt(
+    address: IrValue,
+    type: CType,
+    initializer: typed.TypedInitializer,
+    location: SourceLocation,
+  ): void {
+    const target = valueType(type);
+    const volatile = hasQualifier(type, 'volatile');
+    if (initializer.kind === 'expression-initializer'
+      && isArrayType(target)
+      && this.isCharacterArray(target)
+      && initializer.expression.kind === 'string-literal') {
+      this.copyStringInitializer(
+        address,
+        target,
+        initializer.expression,
+        volatile,
+        location,
+      );
+      return;
+    }
+    if (isAggregateType(target)) {
+      if (initializer.kind === 'list-initializer') {
+        this.lowerLocalAggregateList(address, target, initializer);
+        return;
+      }
+      if (isStructType(target)
+        && sameCType(valueType(initializer.expression.type), target)) {
+        const value = this.lowerExpression(initializer.expression);
+        if (value.kind !== 'aggregate') {
+          this.unsupported(location, `initializer for '${formatCType(type)}'`);
+          return;
+        }
+        this.copyAggregate(
+          address,
+          value.address,
+          target,
+          volatile || value.volatile,
+          location,
+        );
+        return;
+      }
+      this.unsupported(location, `initializer for '${formatCType(type)}'`);
+      return;
+    }
+    if (initializer.kind === 'list-initializer') {
+      if (initializer.items.length !== 1
+        || initializer.items[0].kind !== 'expression-initializer') {
+        this.unsupported(location, `initializer for '${formatCType(type)}'`);
+        return;
+      }
+      this.lowerLocalInitializerAt(
+        address,
+        type,
+        initializer.items[0],
+        location,
       );
       return;
     }
     const value = this.lowerExpression(initializer.expression);
-    const converted = this.convert(value, initializer.expression.type, target,
-      initializer.location);
+    const converted = this.convert(
+      value,
+      initializer.expression.type,
+      target,
+      location,
+    );
+    this.storeAddress(address, converted, target, volatile, location);
+  }
+
+  private lowerLocalAggregateList(
+    address: IrValue,
+    target: CType,
+    initializer: typed.TypedListInitializer,
+  ): void {
+    let cursor = 0;
+    for (const item of initializer.items) {
+      let child: InitializerTarget | null;
+      if (item.designators.length > 0) {
+        child = this.resolveInitializerDesignators(
+          target,
+          item.designators,
+          item.location,
+        );
+        if (child === null) {
+          continue;
+        }
+        const next = this.nextInitializerCursor(target, item.designators[0]);
+        if (next !== null) {
+          cursor = next;
+        }
+      } else {
+        child = this.sequentialInitializerTarget(target, cursor, item.location);
+        if (child === null) {
+          this.error(item.location, 'excess elements in aggregate initializer');
+          continue;
+        }
+        cursor += 1;
+      }
+      const childAddress = this.addByteOffset(
+        address,
+        child.offset,
+        item.location,
+      );
+      this.lowerLocalInitializerAt(
+        childAddress,
+        child.type,
+        item,
+        item.location,
+      );
+    }
+  }
+
+  private sequentialInitializerTarget(
+    target: CType,
+    cursor: number,
+    location: SourceLocation,
+  ): InitializerTarget | null {
+    if (isArrayType(target)) {
+      if (target.length !== null && cursor >= target.length) {
+        return null;
+      }
+      return {
+        offset: cursor * this.typeSize(target.element, location),
+        type: target.element,
+      };
+    }
+    if (isStructType(target)) {
+      if (cursor >= target.members.length) {
+        return null;
+      }
+      const member = target.members[cursor];
+      return { offset: member.offset, type: member.type };
+    }
+    return null;
+  }
+
+  private resolveInitializerDesignators(
+    target: CType,
+    designators: readonly typed.TypedDesignator[],
+    location: SourceLocation,
+  ): InitializerTarget | null {
+    let type = valueType(target);
+    let offset = 0;
+    for (const designator of designators) {
+      if (designator.kind === 'field') {
+        if (!isStructType(type)) {
+          this.error(designator.location, 'field designator requires an aggregate');
+          return null;
+        }
+        offset += designator.field.offset;
+        type = valueType(designator.field.type);
+        continue;
+      }
+      if (!isArrayType(type)) {
+        this.error(designator.location, 'array designator requires an array');
+        return null;
+      }
+      const index = Number(designator.index);
+      if (!Number.isSafeInteger(index) || index < 0) {
+        this.error(designator.location, 'array designator is out of range');
+        return null;
+      }
+      if (type.length !== null && index >= type.length) {
+        this.error(designator.location, 'array designator exceeds the array bound');
+        return null;
+      }
+      offset += index * this.typeSize(type.element, location);
+      type = valueType(type.element);
+    }
+    return { offset, type };
+  }
+
+  private nextInitializerCursor(
+    target: CType,
+    first: typed.TypedDesignator,
+  ): number | null {
+    if (isArrayType(target) && first.kind === 'array') {
+      const index = Number(first.index);
+      return Number.isSafeInteger(index) && index >= 0 ? index + 1 : null;
+    }
+    if (isStructType(target) && first.kind === 'field') {
+      let index = target.members.findIndex(
+        member => member.name === first.field.name,
+      );
+      if (index < 0) {
+        index = target.members.findIndex(member => (
+          member.anonymous
+          && first.field.offset >= member.offset
+          && first.field.offset < member.offset + (member.type.size ?? 0)
+        ));
+      }
+      return index >= 0 ? index + 1 : null;
+    }
+    return null;
+  }
+
+  private copyStringInitializer(
+    address: IrValue,
+    target: CArrayType,
+    expression: typed.TypedStringLiteralExpression,
+    volatile: boolean,
+    location: SourceLocation,
+  ): void {
+    if (target.length === null) {
+      this.error(location, 'string initializer target has no array bound');
+      return;
+    }
+    const size = Math.min(target.length, expression.bytes.length + 1);
+    if (size <= 0) {
+      return;
+    }
+    const source = this.stringAddress(expression);
+    this.emitMemoryCopy(address, source, size, volatile, location);
+  }
+
+  private copyAggregate(
+    dest: IrValue,
+    source: IrValue,
+    type: CType,
+    volatile: boolean,
+    location: SourceLocation,
+  ): void {
+    const size = this.typeSize(type, location);
+    if (size <= 0) {
+      this.error(location, `aggregate '${formatCType(type)}' has no positive size`);
+      return;
+    }
+    this.emitMemoryCopy(dest, source, size, volatile, location);
+  }
+
+  private zeroAddress(
+    address: IrValue,
+    type: CType,
+    volatile: boolean,
+    location: SourceLocation,
+  ): void {
+    const size = this.typeSize(type, location);
+    if (size <= 0) {
+      this.error(location, `aggregate '${formatCType(type)}' has no positive size`);
+      return;
+    }
     this.requireBuilder().emit({
-      kind: 'store',
-      address,
-      value: converted,
-      type: target,
-      volatile: hasQualifier(type, 'volatile'),
-      location: initializer.location,
+      kind: 'memzero',
+      dest: address,
+      size,
+      volatile,
+      location,
+    });
+  }
+
+  private emitMemoryCopy(
+    dest: IrValue,
+    source: IrValue,
+    size: number,
+    volatile: boolean,
+    location: SourceLocation,
+  ): void {
+    if (size <= 0) {
+      return;
+    }
+    this.requireBuilder().emit({
+      kind: 'memcpy',
+      dest,
+      source,
+      size,
+      volatile,
+      location,
     });
   }
 
@@ -1047,6 +1369,9 @@ class Lowerer {
   private lowerConditional(expression: typed.TypedConditionalExpression): IrValue {
     const builder = this.requireBuilder();
     const resultType = valueType(expression.type);
+    if (isStructType(resultType)) {
+      return this.lowerAggregateConditional(expression, resultType);
+    }
     const address = isVoidType(resultType)
       ? null
       : this.allocateMemory(resultType, expression.location);
@@ -1092,6 +1417,71 @@ class Lowerer {
     return address
       ? this.loadAddress(address, resultType, false, expression.location)
       : this.voidValue();
+  }
+
+  private lowerAggregateConditional(
+    expression: typed.TypedConditionalExpression,
+    resultType: CType,
+  ): IrAggregateValue {
+    const builder = this.requireBuilder();
+    const address = this.allocateMemory(resultType, expression.location);
+    const thenLabel = builder.newBlock('cond.agg.then');
+    const elseLabel = builder.newBlock('cond.agg.else');
+    const endLabel = builder.newBlock('cond.agg.end');
+    const condition = this.lowerConditionValue(expression.condition);
+    builder.terminate({
+      kind: 'branch',
+      condition,
+      whenTrue: thenLabel,
+      whenFalse: elseLabel,
+    });
+    builder.startBlock(thenLabel);
+    this.copyAggregateExpression(
+      address,
+      resultType,
+      expression.whenTrue,
+      expression.location,
+    );
+    if (!builder.isTerminated) {
+      this.terminateJump(endLabel);
+    }
+    builder.startBlock(elseLabel);
+    this.copyAggregateExpression(
+      address,
+      resultType,
+      expression.whenFalse,
+      expression.location,
+    );
+    if (!builder.isTerminated) {
+      this.terminateJump(endLabel);
+    }
+    builder.startBlock(endLabel);
+    return {
+      kind: 'aggregate',
+      address,
+      type: resultType,
+      volatile: false,
+    };
+  }
+
+  private copyAggregateExpression(
+    dest: IrValue,
+    type: CType,
+    expression: typed.TypedExpression,
+    location: SourceLocation,
+  ): void {
+    const value = this.lowerExpression(expression);
+    if (value.kind !== 'aggregate') {
+      this.unsupported(location, `aggregate value of '${formatCType(type)}'`);
+      return;
+    }
+    this.copyAggregate(
+      dest,
+      value.address,
+      type,
+      value.volatile,
+      location,
+    );
   }
 
   private lowerArithmetic(expression: typed.TypedBinaryExpression): IrValue {
@@ -1290,6 +1680,29 @@ class Lowerer {
     const builder = this.requireBuilder();
     const lvalue = this.lowerLValue(expression.left);
     const targetType = valueType(lvalue.type);
+    if (expression.operator === '=' && isStructType(targetType)) {
+      const value = this.lowerExpression(expression.right);
+      if (value.kind !== 'aggregate') {
+        this.unsupported(
+          expression.location,
+          `aggregate assignment to '${formatCType(targetType)}'`,
+        );
+        return this.voidValue();
+      }
+      this.copyAggregate(
+        lvalue.address,
+        value.address,
+        targetType,
+        lvalue.volatile || value.volatile,
+        expression.location,
+      );
+      return {
+        kind: 'aggregate',
+        address: lvalue.address,
+        type: targetType,
+        volatile: lvalue.volatile,
+      };
+    }
     if (expression.operator === '=') {
       const value = this.lowerExpression(expression.right);
       const converted = this.convert(
@@ -1410,6 +1823,14 @@ class Lowerer {
     if (isArrayType(lvalue.type) || isFunctionType(lvalue.type)) {
       return this.withType(lvalue.address, this.decay(lvalue.type, expression.location));
     }
+    if (isStructType(valueType(lvalue.type))) {
+      return {
+        kind: 'aggregate',
+        address: lvalue.address,
+        type: lvalue.type,
+        volatile: lvalue.volatile,
+      };
+    }
     return this.loadAddress(lvalue.address, lvalue.type, lvalue.volatile,
       expression.location);
   }
@@ -1469,7 +1890,7 @@ class Lowerer {
       case 'member': {
         const base = expression.arrow
           ? this.lowerExpression(expression.object)
-          : this.lowerLValue(expression.object).address;
+          : this.lowerObjectAddress(expression.object).address;
         const declaredObjectType = valueType(expression.object.type);
         const objectType = expression.arrow && isPointerType(declaredObjectType)
           ? declaredObjectType.target
@@ -1534,6 +1955,25 @@ class Lowerer {
     }
     this.error(expression.location, 'expression is not an lvalue');
     return this.invalidLValue(expression.location);
+  }
+
+  /**
+   * Dot access needs the storage of its object even when the object is an
+   * aggregate rvalue such as an assignment or a conditional.
+   */
+  private lowerObjectAddress(
+    expression: typed.TypedExpression,
+  ): AggregateAddress {
+    if (isStructType(valueType(expression.type))) {
+      const value = this.lowerExpression(expression);
+      if (value.kind === 'aggregate') {
+        return { address: value.address, volatile: value.volatile };
+      }
+      this.error(expression.location, 'aggregate object has no storage');
+      return { address: this.invalidLValue(expression.location).address, volatile: false };
+    }
+    const lvalue = this.lowerLValue(expression);
+    return { address: lvalue.address, volatile: lvalue.volatile };
   }
 
   private invalidLValue(location: SourceLocation): {
@@ -1718,104 +2158,226 @@ class Lowerer {
     initializer: typed.TypedInitializer,
     type: CType,
   ): IrGlobalInitializer | null {
+    const before = this.diagnostics.length;
     this.rejectUnsupportedValue(type, initializer.location);
+    if (this.diagnostics.length !== before) {
+      return null;
+    }
+    const target = valueType(type);
+    const size = this.typeSize(target, initializer.location);
+    if (size <= 0) {
+      this.error(
+        initializer.location,
+        `global initializer target '${formatCType(type)}' has no positive size`,
+      );
+      return null;
+    }
+    const pieces: IrDataPiece[] = [];
+    this.lowerGlobalInitializerAt(initializer, target, 0, pieces);
+    if (this.diagnostics.length !== before) {
+      return null;
+    }
+    return { size, pieces };
+  }
+
+  private lowerGlobalInitializerAt(
+    initializer: typed.TypedInitializer,
+    type: CType,
+    offset: number,
+    pieces: IrDataPiece[],
+  ): void {
     const target = valueType(type);
     if (initializer.kind === 'list-initializer') {
-      if (initializer.items.length === 1
-        && initializer.items[0].kind === 'expression-initializer') {
-        return this.lowerGlobalInitializer(initializer.items[0], type);
+      if (isAggregateType(target)) {
+        this.lowerGlobalAggregateList(initializer, target, offset, pieces);
+        return;
       }
+      if (initializer.items.length !== 1
+        || initializer.items[0].kind !== 'expression-initializer') {
+        this.unsupported(
+          initializer.location,
+          `global initializer for '${formatCType(type)}'`,
+        );
+        return;
+      }
+      this.lowerGlobalInitializerAt(initializer.items[0], type, offset, pieces);
+      return;
+    }
+    if (isArrayType(target)
+      && this.isCharacterArray(target)
+      && initializer.expression.kind === 'string-literal') {
+      this.copyGlobalString(target, initializer.expression, offset, pieces);
+      return;
+    }
+    if (isAggregateType(target)) {
       this.unsupported(
         initializer.location,
         `aggregate global initializer for '${formatCType(type)}'`,
       );
-      return null;
+      return;
     }
-    if (!this.isScalarValueType(target)) {
-      this.unsupported(
-        initializer.location,
-        `global initializer for '${formatCType(type)}'`,
-      );
-      return null;
-    }
-    const beforeExpression = this.diagnostics.length;
-    this.rejectUnsupportedValue(
-      initializer.expression.type,
+    const piece = this.lowerGlobalScalarPiece(
+      initializer.expression,
+      target,
+      offset,
       initializer.location,
     );
-    if (this.diagnostics.length !== beforeExpression) {
+    if (piece !== null) {
+      this.appendGlobalPiece(pieces, piece, initializer.location);
+    }
+  }
+
+  private lowerGlobalAggregateList(
+    initializer: typed.TypedListInitializer,
+    target: CType,
+    baseOffset: number,
+    pieces: IrDataPiece[],
+  ): void {
+    let cursor = 0;
+    for (const item of initializer.items) {
+      let child: InitializerTarget | null;
+      if (item.designators.length > 0) {
+        child = this.resolveInitializerDesignators(
+          target,
+          item.designators,
+          item.location,
+        );
+        if (child === null) {
+          continue;
+        }
+        const next = this.nextInitializerCursor(target, item.designators[0]);
+        if (next !== null) {
+          cursor = next;
+        }
+      } else {
+        child = this.sequentialInitializerTarget(target, cursor, item.location);
+        if (child === null) {
+          this.error(item.location, 'excess elements in aggregate initializer');
+          continue;
+        }
+        cursor += 1;
+      }
+      this.lowerGlobalInitializerAt(
+        item,
+        child.type,
+        baseOffset + child.offset,
+        pieces,
+      );
+    }
+  }
+
+  private copyGlobalString(
+    target: CArrayType,
+    expression: typed.TypedStringLiteralExpression,
+    offset: number,
+    pieces: IrDataPiece[],
+  ): void {
+    if (target.length === null) {
+      this.error(expression.location, 'string initializer target has no array bound');
+      return;
+    }
+    const size = Math.min(target.length, expression.bytes.length + 1);
+    if (size <= 0) {
+      return;
+    }
+    const bytes = expression.bytes.slice(0, size);
+    if (bytes.length < size) {
+      bytes.push(0);
+    }
+    this.appendGlobalPiece(pieces, { offset, bytes }, expression.location);
+  }
+
+  private lowerGlobalScalarPiece(
+    expression: typed.TypedExpression,
+    target: CType,
+    offset: number,
+    location: SourceLocation,
+  ): IrDataPiece | null {
+    const before = this.diagnostics.length;
+    this.rejectUnsupportedValue(target, location);
+    this.rejectUnsupportedValue(expression.type, location);
+    if (this.diagnostics.length !== before) {
       return null;
     }
-    const size = this.typeSize(target, initializer.location);
+    const size = this.typeSize(target, location);
     if (isPointerType(target)) {
-      if (initializer.expression.kind === 'string-literal') {
-        const string = this.stringAddress(initializer.expression);
+      if (expression.kind === 'string-literal') {
+        const string = this.stringAddress(expression);
         return {
-          size,
-          pieces: [{
-            offset: 0,
-            word: { symbol: (string as IrSymbolConstant).name },
-          }],
+          offset,
+          word: { symbol: (string as IrSymbolConstant).name },
         };
       }
-      if (initializer.expression.kind === 'unary'
-        && initializer.expression.operator === '&'
-        && initializer.expression.operand.kind === 'identifier') {
+      if (expression.kind === 'unary'
+        && expression.operator === '&'
+        && expression.operand.kind === 'identifier') {
         return {
-          size,
-          pieces: [{
-            offset: 0,
-            word: { symbol: initializer.expression.operand.symbol.name },
-          }],
+          offset,
+          word: { symbol: expression.operand.symbol.name },
         };
       }
-      if (initializer.expression.kind === 'identifier'
-        && initializer.expression.symbol.kind === 'variable'
-        && isArrayType(valueType(initializer.expression.symbol.type))) {
+      if (expression.kind === 'identifier'
+        && expression.symbol.kind === 'variable'
+        && isArrayType(valueType(expression.symbol.type))) {
         return {
-          size,
-          pieces: [{
-            offset: 0,
-            word: { symbol: initializer.expression.symbol.name },
-          }],
+          offset,
+          word: { symbol: expression.symbol.name },
         };
       }
-      if (initializer.expression.kind === 'identifier'
-        && initializer.expression.symbol.kind === 'function') {
+      if (expression.kind === 'identifier'
+        && expression.symbol.kind === 'function') {
         return {
-          size,
-          pieces: [{
-            offset: 0,
-            word: { symbol: initializer.expression.symbol.name },
-          }],
+          offset,
+          word: { symbol: expression.symbol.name },
         };
       }
     }
-    const constant = initializer.expression.constant;
+    const constant = expression.constant;
     if (!constant) {
       this.unsupported(
-        initializer.location,
-        `non-constant global initializer for '${formatCType(type)}'`,
+        location,
+        `non-constant global initializer for '${formatCType(target)}'`,
       );
       return null;
     }
     if (constant.kind !== 'integer') {
-      this.unsupported(
-        initializer.location,
-        'floating-point global initializer',
-      );
+      this.unsupported(location, 'floating-point global initializer');
       return null;
     }
     const normalized = sameCType(target, createPrimitiveType('_Bool'))
       ? (constant.value === 0n ? 0n : 1n)
       : constant.value;
     return {
-      size,
-      pieces: [{
-        offset: 0,
-        bytes: this.integerBytes(normalized, size),
-      }],
+      offset,
+      bytes: this.integerBytes(normalized, size),
     };
+  }
+
+  private appendGlobalPiece(
+    pieces: IrDataPiece[],
+    piece: IrDataPiece,
+    location: SourceLocation,
+  ): void {
+    const length = piece.bytes !== undefined ? piece.bytes.length : 4;
+    if (length === 0) {
+      return;
+    }
+    for (let index = 0; index < pieces.length; index += 1) {
+      const existing = pieces[index];
+      const existingLength = existing.bytes !== undefined
+        ? existing.bytes.length
+        : 4;
+      if (piece.offset === existing.offset && length === existingLength) {
+        pieces[index] = piece;
+        return;
+      }
+      if (piece.offset < existing.offset + existingLength
+        && existing.offset < piece.offset + length) {
+        this.unsupported(location, 'overlapping global initializer designators');
+        return;
+      }
+    }
+    pieces.push(piece);
   }
 
   private integerBytes(value: bigint, size: number): readonly number[] {
@@ -1896,6 +2458,14 @@ class Lowerer {
     return value.size;
   }
 
+  private isCharacterArray(type: CArrayType): boolean {
+    const element = valueType(type.element);
+    return isIntegerType(element)
+      && (element.name === 'char'
+        || element.name === 'signed char'
+        || element.name === 'unsigned char');
+  }
+
   private isScalarValueType(type: CType): boolean {
     const value = valueType(type);
     return isIntegerType(value)
@@ -1945,7 +2515,7 @@ class Lowerer {
     if (isAtomicType(type)) {
       return valueType(type);
     }
-    void location;
+
     return type;
   }
 

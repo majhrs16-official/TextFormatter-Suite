@@ -392,27 +392,162 @@ int main(void) { static int value; return value; }
   ));
 });
 
-test('posts a located IFC0008 for compound literals and aggregate copies', () => {
+test('posts a located IFC0008 for compound literals', () => {
   const compound = compile(`
 struct point { int x; int y; };
 int main(void) { return ((struct point){1, 2}).x; }
 `);
   assert.ok(compound.diagnostics.some(
-    item => item.message.includes('compound literal'),
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('compound literal'),
   ));
+});
 
-  const copy = compile(`
-struct point { int x; int y; };
+test('lowers local aggregate initializers with zero-fill, strings and designators', () => {
+  const module = valid(`
+struct inner { int value; char name[4]; };
+struct outer { int id; struct inner inner; int values[2]; };
 int main(void) {
-  struct point left;
-  struct point right;
-  left = right;
-  return left.x;
+  struct outer item = {
+    .id = 7,
+    .inner = { .value = 8, .name = "ab" },
+    .values = { [1] = 9 },
+  };
+  return item.inner.name[0];
 }
 `);
-  assert.ok(copy.diagnostics.some(
+  const main = functionNamed(module, 'main');
+  const instructions = main.blocks.flatMap(block => block.instructions);
+  const zeroes = instructions.filter(instruction => instruction.kind === 'memzero');
+  const copies = instructions.filter(instruction => instruction.kind === 'memcpy');
+  const stores = instructions.filter(instruction => instruction.kind === 'store');
+  assert.deepStrictEqual(zeroes.map(instruction => instruction.size), [20]);
+  assert.deepStrictEqual(copies.map(instruction => instruction.size), [3]);
+  assert.strictEqual(stores.length, 3);
+  assert.ok(copies[0].source.kind === 'symbol');
+  assert.ok(copies[0].source.name.startsWith('$iflow$str_'));
+});
+
+test('flattens global aggregate initializers into data pieces', () => {
+  const module = valid(`
+struct inner { int value; char name[4]; };
+struct outer { int id; struct inner inner; int values[2]; };
+struct outer item = {
+  .id = 7,
+  .inner = { .value = 8, .name = "ab" },
+  .values = { [1] = 9 },
+};
+struct outer duplicate = { .id = 1, .values = { 2, 3 }, .id = 4 };
+int main(void) { return item.id + duplicate.id; }
+`);
+  const item = module.globals.find(global => global.name === 'item');
+  assert.ok(item && item.initializer);
+  assert.strictEqual(item.initializer.size, 20);
+  assert.deepStrictEqual(item.initializer.pieces, [
+    { offset: 0, bytes: [7, 0, 0, 0] },
+    { offset: 4, bytes: [8, 0, 0, 0] },
+    { offset: 8, bytes: [97, 98, 0] },
+    { offset: 16, bytes: [9, 0, 0, 0] },
+  ]);
+  const duplicate = module.globals.find(global => global.name === 'duplicate');
+  assert.ok(duplicate && duplicate.initializer);
+  assert.deepStrictEqual(duplicate.initializer.pieces, [
+    { offset: 0, bytes: [4, 0, 0, 0] },
+    { offset: 12, bytes: [2, 0, 0, 0] },
+    { offset: 16, bytes: [3, 0, 0, 0] },
+  ]);
+});
+
+test('applies brace elision and union initializers', () => {
+  const module = valid(`
+struct pair { int x; int y; };
+struct box { struct pair pairs[2]; union { int value; char bytes[4]; } tag; };
+struct box global = { 1, 2, 3, 4, .tag = { .bytes = "ab" } };
+int main(void) {
+  struct box local = { 5, 6, 7, 8, .tag = { .bytes = "cd" } };
+  local.pairs[0] = global.pairs[1];
+  return local.tag.bytes[0] + global.tag.bytes[0];
+}
+`);
+  const global = module.globals.find(item => item.name === 'global');
+  assert.ok(global && global.initializer);
+  assert.deepStrictEqual(global.initializer.pieces, [
+    { offset: 0, bytes: [1, 0, 0, 0] },
+    { offset: 4, bytes: [2, 0, 0, 0] },
+    { offset: 8, bytes: [3, 0, 0, 0] },
+    { offset: 12, bytes: [4, 0, 0, 0] },
+    { offset: 16, bytes: [97, 98, 0] },
+  ]);
+  const main = functionNamed(module, 'main');
+  const instructions = main.blocks.flatMap(block => block.instructions);
+  const copies = instructions.filter(instruction => instruction.kind === 'memcpy');
+  assert.deepStrictEqual(copies.map(instruction => instruction.size), [3, 8]);
+});
+
+test('flattens pointer fields in global aggregate initializers', () => {
+  const module = valid(`
+struct links { const char *text; int *cursor; int value; };
+int values[2] = { 1, 2 };
+struct links links = { .text = "hi", .cursor = values, .value = 3 };
+int main(void) {
+  return links.text[0] + links.cursor[0] + links.value;
+}
+`);
+  const links = module.globals.find(item => item.name === 'links');
+  assert.ok(links && links.initializer);
+  assert.deepStrictEqual(links.initializer.pieces, [
+    { offset: 0, word: { symbol: '$iflow$str_1' } },
+    { offset: 4, word: { symbol: 'values' } },
+    { offset: 8, bytes: [3, 0, 0, 0] },
+  ]);
+});
+
+test('lowers aggregate copies, conditionals and comma expressions', () => {
+  const module = valid(`
+struct pair { int x; int y; };
+int main(void) {
+  struct pair a = { 1, 2 };
+  struct pair b = { 3, 4 };
+  struct pair c = (1 ? a : b);
+  struct pair d = (a, b);
+  a = b;
+  c = (1 ? a : b);
+  d = (a, b);
+  return (a = b).y + (c = a).x + d.y;
+}
+`);
+  const main = functionNamed(module, 'main');
+  const instructions = main.blocks.flatMap(block => block.instructions);
+  const copies = instructions.filter(instruction => instruction.kind === 'memcpy');
+  const zeroes = instructions.filter(instruction => instruction.kind === 'memzero');
+  assert.ok(copies.length >= 7);
+  assert.ok(copies.every(instruction => instruction.size === 8));
+  assert.ok(zeroes.length >= 2);
+  assert.ok(zeroes.every(instruction => instruction.size === 8));
+});
+
+test('rejects partial overlapping global designators explicitly', () => {
+  const result = compile(`
+struct label { char name[4]; int value; };
+struct label item = { .name = "ab", .name[1] = 'x' };
+int main(void) { return item.name[0]; }
+`);
+  assert.ok(result.diagnostics.some(
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('struct point'),
+      && item.message.includes('overlapping global initializer designators'),
+  ));
+});
+
+test('rejects non-constant global aggregate expressions explicitly', () => {
+  const result = compile(`
+struct pair { int x; int y; };
+struct pair source = { 1, 2 };
+struct pair copy = source;
+int main(void) { return copy.x; }
+`);
+  assert.ok(result.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('aggregate global initializer'),
   ));
 });
 

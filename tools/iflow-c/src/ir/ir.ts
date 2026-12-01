@@ -34,11 +34,26 @@ export interface IrSymbolConstant {
   readonly type: CType;
 }
 
+/**
+ * Aggregate rvalue represented by the address of its storage.
+ *
+ * C aggregate values have no scalar register representation. The baseline
+ * backend only consumes them through `memcpy`; a scalar instruction that
+ * receives one fails explicitly instead of loading the first field.
+ */
+export interface IrAggregateValue {
+  readonly kind: 'aggregate';
+  readonly address: IrValue;
+  readonly type: CType;
+  readonly volatile: boolean;
+}
+
 export type IrValue =
   | IrRegister
   | IrIntegerConstant
   | IrFloatingConstant
-  | IrSymbolConstant;
+  | IrSymbolConstant
+  | IrAggregateValue;
 
 export type IrUnaryOperator = '-' | '~' | '!';
 
@@ -135,6 +150,23 @@ export interface IrStoreInstruction extends IrInstructionBase {
   readonly volatile: boolean;
 }
 
+/** Byte copy between two aggregate storage regions. */
+export interface IrMemcpyInstruction extends IrInstructionBase {
+  readonly kind: 'memcpy';
+  readonly dest: IrValue;
+  readonly source: IrValue;
+  readonly size: number;
+  readonly volatile: boolean;
+}
+
+/** Zero-fill of an aggregate storage region. */
+export interface IrMemzeroInstruction extends IrInstructionBase {
+  readonly kind: 'memzero';
+  readonly dest: IrValue;
+  readonly size: number;
+  readonly volatile: boolean;
+}
+
 export interface IrCallInstruction extends IrInstructionBase {
   readonly kind: 'call';
   readonly dest: IrRegister | null;
@@ -153,6 +185,8 @@ export type IrInstruction =
   | IrCastInstruction
   | IrLoadInstruction
   | IrStoreInstruction
+  | IrMemcpyInstruction
+  | IrMemzeroInstruction
   | IrCallInstruction;
 
 export interface IrJumpTerminator {

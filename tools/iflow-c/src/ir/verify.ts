@@ -85,34 +85,47 @@ function verifyFunction(fn: IrFunction): readonly string[] {
     }
     for (const instruction of block.instructions) {
       for (const value of usesOf(instruction)) {
-        if (value.kind === 'register' && !defined.has(value.id)) {
-          problems.push(
-            `register %${value.id} used before definition in '${block.label}'`,
-          );
+        for (const register of registersIn(value)) {
+          if (!defined.has(register.id)) {
+            problems.push(
+              `register %${register.id} used before definition in '${block.label}'`,
+            );
+          }
         }
       }
     }
     if (block.terminator?.kind === 'branch') {
-      const condition = block.terminator.condition;
-      if (condition.kind === 'register' && !defined.has(condition.id)) {
-        problems.push(
-          `branch register %${condition.id} used before definition`,
-        );
+      for (const register of registersIn(block.terminator.condition)) {
+        if (!defined.has(register.id)) {
+          problems.push(
+            `branch register %${register.id} used before definition`,
+          );
+        }
       }
     }
     if (block.terminator?.kind === 'return'
-      && block.terminator.value?.kind === 'register'
-      && !defined.has(block.terminator.value.id)) {
-      problems.push(
-        `return register %${block.terminator.value.id} used before definition`,
-      );
+      && block.terminator.value !== null) {
+      for (const register of registersIn(block.terminator.value)) {
+        if (!defined.has(register.id)) {
+          problems.push(
+            `return register %${register.id} used before definition`,
+          );
+        }
+      }
     }
   }
   return problems;
 }
 
 function destinationOf(instruction: IrInstruction): IrRegister | null {
-  return instruction.kind === 'store' ? null : instruction.dest;
+  switch (instruction.kind) {
+    case 'store':
+    case 'memcpy':
+    case 'memzero':
+      return null;
+    default:
+      return instruction.dest;
+  }
 }
 
 function usesOf(instruction: IrInstruction): readonly IrValue[] {
@@ -133,9 +146,23 @@ function usesOf(instruction: IrInstruction): readonly IrValue[] {
       return [instruction.address];
     case 'store':
       return [instruction.address, instruction.value];
+    case 'memcpy':
+      return [instruction.dest, instruction.source];
+    case 'memzero':
+      return [instruction.dest];
     case 'call':
       return [instruction.callee, ...instruction.arguments];
   }
+}
+
+function registersIn(value: IrValue): readonly IrRegister[] {
+  if (value.kind === 'register') {
+    return [value];
+  }
+  if (value.kind === 'aggregate') {
+    return registersIn(value.address);
+  }
+  return [];
 }
 
 function targetsOf(block: IrBlock): readonly string[] {

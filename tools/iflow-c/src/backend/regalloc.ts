@@ -71,7 +71,14 @@ export function allocateFrame(fn: IrFunction): FrameLayout {
 }
 
 function destinationOf(instruction: IrInstruction): { id: number } | null {
-  return instruction.kind === 'store' ? null : instruction.dest;
+  switch (instruction.kind) {
+    case 'store':
+    case 'memcpy':
+    case 'memzero':
+      return null;
+    default:
+      return instruction.dest;
+  }
 }
 
 function alignUp(value: number, alignment: number): number {
