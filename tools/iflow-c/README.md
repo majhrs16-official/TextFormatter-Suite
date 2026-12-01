@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar y de agregados verificados.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados y de 64 bits verificados.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -17,15 +17,18 @@ El host nunca compila C.
 C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contrato
 vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
 entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
-direcciones y un backend `.flowasm` v3 con slices escalar y de agregados;
-todavía no cierra el alcance completo de C2.
+direcciones y un backend `.flowasm` v3 con slices escalar, de agregados y de
+64 bits; todavía no cierra el alcance completo de C2.
 
-## C2 en curso: slices escalar y de agregados
+## C2 en curso: slices escalar, de agregados y de 64 bits
 
 El slice implementado baja a IR y emite `.flowasm` v3 para:
 
 - enteros de 32 bits con signo y sin signo, `_Bool`, `char`, `short`, `int`,
   `long`, `enum` y punteros de 32 bits;
+- `long long` de 64 bits con signo y sin signo: cargas, almacenes, suma, resta,
+  negación, bitwise, desplazamientos, comparaciones, conversiones 32↔64,
+  constantes, parámetros y retorno en `R1:R0`;
 - arrays, `struct` y `union` direccionables, con acceso campo a campo,
   inicialización local/global con elisión de llaves y designadores, cadenas,
   copia de agregados, valores condicionales de agregados y literales
@@ -40,21 +43,24 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
 - conversiones escalares, operaciones aritméticas, comparaciones, lógica de
   cortocircuito y asignaciones compuestas.
 
-El ABI C v3 se aplica con argumentos de derecha a izquierda, relleno de 4 bytes
-cuando el número de argumentos es impar, limpieza del llamador y retorno en
-`R0`. El baseline usa frame por función, spill de todos los registros virtuales
-y `R0`/`R1`/`R2` como scratch fijo, más `R3` para el bucle de copia byte a byte.
+El ABI C v3 se aplica con argumentos de derecha a izquierda, slots de 4 bytes,
+8 bytes alineados a 8 para los de 64 bits, área de argumentos múltiplo de 8,
+limpieza del llamador y retorno en `R0`/`R1:R0`. El baseline usa frame por
+función, spill de todos los registros virtuales y `R0`–`R4` como scratch fijo,
+con `R3` para el bucle de copia byte a byte y `R3`/`R4` en las secuencias de
+64 bits.
 
 El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double` y 64 bits, atómicos, ensamblador inline y agregados por valor. Los
-inicializadores globales de agregados se aplanan a piezas de datos; una
-expresión agregada no constante, un inicializador agregado de archivo desde una
-expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
-completar el resto de C2 antes de cerrarlo.
+`double`, atómicos, ensamblador inline, agregados por valor y multiplicación,
+división o módulo de 64 bits. Los inicializadores globales de agregados se
+aplanan a piezas de datos; una expresión agregada no constante, un inicializador
+agregado de archivo desde una expresión o un solapamiento parcial de
+designadores falla con `IFC0008`. Falta completar el resto de C2 antes de
+cerrarlo.
 
 ## Contrato C0
 
@@ -115,9 +121,9 @@ los diagnósticos de exclusión y sintaxis. El runner semántico cubre tipos,
 layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
 de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
 diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
-exclusiones explícitas, el frame, el ABI de llamadas, datos/`.bss`, cadenas,
-inicialización y copia de agregados, determinismo y la aceptación real del
-`.flowasm` por el assembler v3.
+exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
+datos/`.bss`, cadenas, inicialización y copia de agregados, determinismo y la
+aceptación real del `.flowasm` por el assembler v3.
 
 ## Fases
 
@@ -125,7 +131,7 @@ inicialización y copia de agregados, determinismo y la aceptación real del
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
-| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar y de agregados |
+| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar, de agregados y de 64 bits |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |

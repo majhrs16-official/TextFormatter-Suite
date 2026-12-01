@@ -2,9 +2,10 @@
  * Baseline `.flowasm` v3 emitter.
  *
  * The emitter is deliberately simple and deterministic: every IR value lives
- * in the frame, R0/R1/R2 are fixed scratch registers and the C ABI v3 is
- * applied literally. It never hides a failure: values or types outside the C2
- * scalar slice throw instead of producing plausible-looking wrong code.
+ * in the frame, R0–R4 are fixed scratch registers (R0/R1 carry 64-bit pairs)
+ * and the C ABI v3 is applied literally. It never hides a failure: values or
+ * types outside the C2 slice throw instead of producing plausible-looking
+ * wrong code.
  */
 
 import type {
@@ -191,6 +192,7 @@ class ModuleEmitter {
 
 class FunctionEmitter {
   private readonly layout: FrameLayout;
+  private readonly argumentLayout: ArgumentLayout;
   private readonly blockLabels = new Map<string, string>();
   private labelCounter = 0;
 
@@ -199,6 +201,9 @@ class FunctionEmitter {
     private readonly lines: string[],
   ) {
     this.layout = allocateFrame(fn);
+    this.argumentLayout = computeArgumentLayout(
+      fn.type.parameters.map(parameter => parameter.type),
+    );
     for (const block of fn.blocks) {
       this.blockLabels.set(block.label, `$B${fn.name}_${this.blockLabels.size}`);
     }
@@ -230,7 +235,7 @@ class FunctionEmitter {
           this.line(`JMP ${this.blockLabel(terminator.target)}`);
           break;
         case 'branch': {
-          this.loadValue(terminator.condition, 'R0');
+          this.loadCondition(terminator.condition);
           this.line('CMP R0, 0');
           this.line(`JNZ ${this.blockLabel(terminator.whenTrue)}`);
           this.line(`JMP ${this.blockLabel(terminator.whenFalse)}`);
@@ -238,7 +243,11 @@ class FunctionEmitter {
         }
         case 'return':
           if (terminator.value !== null) {
-            this.loadValue(terminator.value, 'R0');
+            if (is64BitScalar(terminator.value.type)) {
+              this.loadValuePair(terminator.value, 'R0', 'R1');
+            } else {
+              this.loadValue(terminator.value, 'R0');
+            }
           }
           this.emitEpilogue();
           break;
@@ -261,38 +270,81 @@ class FunctionEmitter {
         break;
       }
       case 'param': {
-        this.line(
-          `MOV R0, [${FRAME_POINTER} + ${ARGUMENT_BASE_OFFSET + instruction.index * ARGUMENT_SLOT_BYTES}]`,
-        );
-        this.canonicalizeRegister(instruction.parameterType, 'R0');
-        this.storeRegister(instruction.dest.id, 'R0');
+        const offset = this.argumentLayout.offsets[instruction.index];
+        if (offset === undefined) {
+          throw new Error(
+            `missing argument slot ${instruction.index} in '${this.fn.name}'`,
+          );
+        }
+        const address = ARGUMENT_BASE_OFFSET + offset;
+        if (is64BitScalar(instruction.parameterType)) {
+          this.line(`MOV R0, [${FRAME_POINTER} + ${address}]`);
+          this.line(
+            `MOV R1, [${FRAME_POINTER} + ${address + ARGUMENT_SLOT_BYTES}]`,
+          );
+          this.storeValuePair(instruction.dest.id, 'R0', 'R1');
+        } else {
+          this.line(`MOV R0, [${FRAME_POINTER} + ${address}]`);
+          this.canonicalizeRegister(instruction.parameterType, 'R0');
+          this.storeRegister(instruction.dest.id, 'R0');
+        }
         break;
       }
       case 'copy':
-        this.loadValue(instruction.source, 'R0');
-        this.storeRegister(instruction.dest.id, 'R0');
+        if (is64BitScalar(instruction.dest.type)) {
+          this.loadValuePair(instruction.source, 'R0', 'R1');
+          this.storeValuePair(instruction.dest.id, 'R0', 'R1');
+        } else {
+          this.loadValue(instruction.source, 'R0');
+          this.storeRegister(instruction.dest.id, 'R0');
+        }
         break;
       case 'unary':
-        this.emitUnary(instruction.operator, instruction.operand, instruction.dest.id);
+        this.emitUnary(
+          instruction.operator,
+          instruction.operand,
+          instruction.type,
+          instruction.dest.id,
+        );
         break;
       case 'binary':
         this.emitBinary(instruction);
         break;
       case 'compare':
-        this.emitCompare(
-          instruction.operator,
-          instruction.left,
-          instruction.right,
-          instruction.signed,
+        if (is64BitScalar(instruction.operandType)) {
+          this.emitCompare64(
+            instruction.operator,
+            instruction.left,
+            instruction.right,
+            instruction.signed,
+            instruction.dest.id,
+          );
+        } else {
+          this.emitCompare(
+            instruction.operator,
+            instruction.left,
+            instruction.right,
+            instruction.signed,
+            instruction.dest.id,
+          );
+        }
+        break;
+      case 'cast':
+        this.emitCast(
+          instruction.from,
+          instruction.to,
+          instruction.source,
           instruction.dest.id,
         );
         break;
-      case 'cast':
-        this.loadValue(instruction.source, 'R0');
-        this.castRegister(instruction.from, instruction.to, 'R0');
-        this.storeRegister(instruction.dest.id, 'R0');
-        break;
       case 'load': {
+        if (is64BitScalar(instruction.type)) {
+          this.loadValue(instruction.address, 'R2');
+          this.line('MOV R0, [R2]');
+          this.line(`MOV R1, [R2 + ${ARGUMENT_SLOT_BYTES}]`);
+          this.storeValuePair(instruction.dest.id, 'R0', 'R1');
+          break;
+        }
         this.loadValue(instruction.address, 'R0');
         const suffix = sizeSuffix(widthOf(instruction.type));
         this.line(`MOV${suffix} R1, [R0]`);
@@ -301,6 +353,13 @@ class FunctionEmitter {
         break;
       }
       case 'store':
+        if (is64BitScalar(instruction.type)) {
+          this.loadValue(instruction.address, 'R2');
+          this.loadValuePair(instruction.value, 'R0', 'R1');
+          this.line('MOV [R2], R0');
+          this.line(`MOV [R2 + ${ARGUMENT_SLOT_BYTES}], R1`);
+          break;
+        }
         this.loadValue(instruction.address, 'R0');
         this.loadValue(instruction.value, 'R1');
         this.line(`MOV${sizeSuffix(widthOf(instruction.type))} [R0], R1`);
@@ -369,8 +428,13 @@ class FunctionEmitter {
   private emitUnary(
     operator: IrUnaryOperator,
     operand: IrValue,
+    type: CType,
     dest: number,
   ): void {
+    if (is64BitScalar(type)) {
+      this.emitUnary64(operator, operand, dest);
+      return;
+    }
     this.loadValue(operand, 'R0');
     switch (operator) {
       case '-':
@@ -388,7 +452,43 @@ class FunctionEmitter {
     this.storeRegister(dest, 'R0');
   }
 
+  private emitUnary64(
+    operator: IrUnaryOperator,
+    operand: IrValue,
+    dest: number,
+  ): void {
+    this.loadValuePair(operand, 'R0', 'R1');
+    switch (operator) {
+      case '-':
+        // Two's complement with an explicit borrow mask: C = 1 means
+        // "no borrow", so ADC with 0xFFFFFFFF yields 0 or -1.
+        this.line('MOV R2, 0');
+        this.line('SUB R2, R0');
+        this.line('MOV R3, 0');
+        this.line('ADC R3, 0xFFFFFFFF');
+        this.line('MOV R0, R2');
+        this.line('MOV R2, 0');
+        this.line('SUB R2, R1');
+        this.line('ADD R2, R3');
+        this.line('MOV R1, R2');
+        break;
+      case '~':
+        this.line('XOR R0, 0xFFFFFFFF');
+        this.line('XOR R1, 0xFFFFFFFF');
+        break;
+      case '!':
+        throw new Error(
+          '64-bit logical negation must be lowered as a comparison',
+        );
+    }
+    this.storeValuePair(dest, 'R0', 'R1');
+  }
+
   private emitBinary(instruction: Extract<IrInstruction, { kind: 'binary' }>): void {
+    if (is64BitScalar(instruction.operandType)) {
+      this.emitBinary64(instruction);
+      return;
+    }
     this.loadValue(instruction.left, 'R0');
     this.loadValue(instruction.right, 'R1');
     const operandType = valueType(instruction.operandType);
@@ -396,6 +496,105 @@ class FunctionEmitter {
     const mnemonic = binaryMnemonic(instruction.operator, signed);
     this.line(`${mnemonic} R0, R1`);
     this.storeRegister(instruction.dest.id, 'R0');
+  }
+
+  private emitBinary64(
+    instruction: Extract<IrInstruction, { kind: 'binary' }>,
+  ): void {
+    this.loadValuePair(instruction.left, 'R0', 'R1');
+    this.loadValuePair(instruction.right, 'R2', 'R3');
+    const operandType = valueType(instruction.operandType);
+    const signed = isIntegerType(operandType) ? operandType.signed : false;
+    switch (instruction.operator) {
+      case '+':
+        this.line('ADD R0, R2');
+        this.line('ADC R1, R3');
+        break;
+      case '-':
+        this.line('SUB R0, R2');
+        this.line('MOV R4, 0');
+        this.line('ADC R4, 0xFFFFFFFF');
+        this.line('SUB R1, R3');
+        this.line('ADD R1, R4');
+        break;
+      case '&':
+        this.line('AND R0, R2');
+        this.line('AND R1, R3');
+        break;
+      case '|':
+        this.line('OR R0, R2');
+        this.line('OR R1, R3');
+        break;
+      case '^':
+        this.line('XOR R0, R2');
+        this.line('XOR R1, R3');
+        break;
+      case '<<':
+        this.emitShiftLeft64();
+        break;
+      case '>>':
+        this.emitShiftRight64(signed);
+        break;
+      case '*':
+      case '/':
+      case '%':
+        throw new Error(
+          `64-bit operator '${instruction.operator}' is not implemented`,
+        );
+    }
+    this.storeValuePair(instruction.dest.id, 'R0', 'R1');
+  }
+
+  private emitShiftLeft64(): void {
+    const done = this.newLabel();
+    const highOnly = this.newLabel();
+    this.line('AND R2, 63');
+    this.line('CMP R2, 0');
+    this.line(`JZ ${done}`);
+    this.line('CMP R2, 32');
+    this.line(`JAE ${highOnly}`);
+    this.line('MOV R3, R0');
+    this.line('MOV R4, 32');
+    this.line('SUB R4, R2');
+    this.line('SHR R3, R4');
+    this.line('SHL R1, R2');
+    this.line('OR R1, R3');
+    this.line('SHL R0, R2');
+    this.line(`JMP ${done}`);
+    this.line(`${highOnly}:`);
+    this.line('SUB R2, 32');
+    this.line('MOV R1, R0');
+    this.line('SHL R1, R2');
+    this.line('MOV R0, 0');
+    this.line(`${done}:`);
+  }
+
+  private emitShiftRight64(arithmetic: boolean): void {
+    const done = this.newLabel();
+    const lowOnly = this.newLabel();
+    this.line('AND R2, 63');
+    this.line('CMP R2, 0');
+    this.line(`JZ ${done}`);
+    this.line('CMP R2, 32');
+    this.line(`JAE ${lowOnly}`);
+    this.line('MOV R3, R1');
+    this.line('MOV R4, 32');
+    this.line('SUB R4, R2');
+    this.line('SHL R3, R4');
+    this.line('SHR R0, R2');
+    this.line('OR R0, R3');
+    this.line(arithmetic ? 'SAR R1, R2' : 'SHR R1, R2');
+    this.line(`JMP ${done}`);
+    this.line(`${lowOnly}:`);
+    this.line('SUB R2, 32');
+    this.line('MOV R0, R1');
+    this.line(arithmetic ? 'SAR R0, R2' : 'SHR R0, R2');
+    if (arithmetic) {
+      this.line('SAR R1, 31');
+    } else {
+      this.line('MOV R1, 0');
+    }
+    this.line(`${done}:`);
   }
 
   private emitCompare(
@@ -416,19 +615,117 @@ class FunctionEmitter {
     this.storeRegister(dest, 'R0');
   }
 
+  private emitCompare64(
+    operator: IrCompareOperator,
+    left: IrValue,
+    right: IrValue,
+    signed: boolean,
+    dest: number,
+  ): void {
+    this.loadValuePair(left, 'R0', 'R1');
+    this.loadValuePair(right, 'R2', 'R3');
+    const whenTrue = this.newLabel();
+    const whenFalse = this.newLabel();
+    const end = this.newLabel();
+    const highTrue = signed ? 'JLT' : 'JB';
+    const highFalse = signed ? 'JGT' : 'JHI';
+    switch (operator) {
+      case '==':
+        this.line('CMP R0, R2');
+        this.line(`JNZ ${whenFalse}`);
+        this.line('CMP R1, R3');
+        this.line(`JNZ ${whenFalse}`);
+        this.line(`JMP ${whenTrue}`);
+        break;
+      case '!=':
+        this.line('CMP R0, R2');
+        this.line(`JNZ ${whenTrue}`);
+        this.line('CMP R1, R3');
+        this.line(`JNZ ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '<':
+        this.line('CMP R1, R3');
+        this.line(`${highTrue} ${whenTrue}`);
+        this.line(`${highFalse} ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JB ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '>':
+        this.line('CMP R1, R3');
+        this.line(`${highFalse} ${whenTrue}`);
+        this.line(`${highTrue} ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JHI ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '<=':
+        // left <= right is the negation of left > right.
+        this.line('CMP R1, R3');
+        this.line(`${highFalse} ${whenFalse}`);
+        this.line(`${highTrue} ${whenTrue}`);
+        this.line('CMP R0, R2');
+        this.line(`JHI ${whenFalse}`);
+        this.line(`JMP ${whenTrue}`);
+        break;
+      case '>=':
+        // left >= right is the negation of left < right.
+        this.line('CMP R1, R3');
+        this.line(`${highTrue} ${whenFalse}`);
+        this.line(`${highFalse} ${whenTrue}`);
+        this.line('CMP R0, R2');
+        this.line(`JB ${whenFalse}`);
+        this.line(`JMP ${whenTrue}`);
+        break;
+    }
+    this.line(`${whenTrue}:`);
+    this.line('MOV R0, 1');
+    this.line(`JMP ${end}`);
+    this.line(`${whenFalse}:`);
+    this.line('MOV R0, 0');
+    this.line(`${end}:`);
+    this.storeRegister(dest, 'R0');
+  }
+
   private emitCall(
     callee: IrValue,
     args: readonly IrValue[],
     resultType: CType,
     dest: number | null,
   ): void {
-    const padding = args.length % 2 === 0 ? 0 : 4;
-    if (padding > 0) {
-      this.line(`SUB ${STACK_POINTER}, ${padding}`);
+    const layout = computeArgumentLayout(args.map(arg => arg.type));
+    const slots: Array<{ argIndex: number; half: 0 | 1 } | null> =
+      new Array(layout.size / ARGUMENT_SLOT_BYTES).fill(null);
+    for (let index = 0; index < args.length; index += 1) {
+      const offset = layout.offsets[index];
+      if (argumentSlotSize(args[index].type) === 8) {
+        slots[offset / ARGUMENT_SLOT_BYTES] = { argIndex: index, half: 0 };
+        slots[offset / ARGUMENT_SLOT_BYTES + 1] = { argIndex: index, half: 1 };
+      } else {
+        slots[offset / ARGUMENT_SLOT_BYTES] = { argIndex: index, half: 0 };
+      }
     }
-    for (let index = args.length - 1; index >= 0; index -= 1) {
-      this.loadValue(args[index], 'R0');
-      this.line('PUSH R0');
+    for (let slot = slots.length - 1; slot >= 0; slot -= 1) {
+      const entry = slots[slot];
+      if (entry === null) {
+        this.line('MOV R0, 0');
+        this.line('PUSH R0');
+        continue;
+      }
+      const argument = args[entry.argIndex];
+      if (argumentSlotSize(argument.type) === 8) {
+        if (entry.half !== 1) {
+          throw new Error('malformed 64-bit argument layout');
+        }
+        this.loadValuePair(argument, 'R0', 'R1');
+        this.line('PUSH R1');
+        this.line('PUSH R0');
+        slot -= 1;
+      } else {
+        this.loadValue(argument, 'R0');
+        this.line('PUSH R0');
+      }
     }
     if (callee.kind === 'symbol') {
       this.line(`CALL ${callee.name}`);
@@ -436,13 +733,16 @@ class FunctionEmitter {
       this.loadValue(callee, 'R2');
       this.line('CALL R2');
     }
-    const cleanup = padding + args.length * ARGUMENT_SLOT_BYTES;
-    if (cleanup > 0) {
-      this.line(`ADD ${STACK_POINTER}, ${cleanup}`);
+    if (layout.size > 0) {
+      this.line(`ADD ${STACK_POINTER}, ${layout.size}`);
     }
     if (dest !== null) {
-      this.canonicalizeRegister(resultType, 'R0');
-      this.storeRegister(dest, 'R0');
+      if (is64BitScalar(resultType)) {
+        this.storeValuePair(dest, 'R0', 'R1');
+      } else {
+        this.canonicalizeRegister(resultType, 'R0');
+        this.storeRegister(dest, 'R0');
+      }
     }
   }
 
@@ -453,6 +753,48 @@ class FunctionEmitter {
     this.line(`JZ ${end}`);
     this.line('MOV R0, 1');
     this.line(`${end}:`);
+  }
+
+  private emitCast(
+    from: CType,
+    to: CType,
+    source: IrValue,
+    dest: number,
+  ): void {
+    const from64 = is64BitScalar(from);
+    const to64 = is64BitScalar(to);
+    if (!from64 && !to64) {
+      this.loadValue(source, 'R0');
+      this.castRegister(from, to, 'R0');
+      this.storeRegister(dest, 'R0');
+      return;
+    }
+    if (to64) {
+      if (from64) {
+        this.loadValuePair(source, 'R0', 'R1');
+      } else {
+        this.loadValue(source, 'R0');
+        const sourceType = valueType(from);
+        const signExtend = (isIntegerType(sourceType) && sourceType.signed)
+          || isEnumType(sourceType);
+        if (signExtend) {
+          this.line('MOV R1, R0');
+          this.line('SAR R1, 31');
+        } else {
+          this.line('MOV R1, 0');
+        }
+      }
+      this.storeValuePair(dest, 'R0', 'R1');
+      return;
+    }
+    this.loadValuePair(source, 'R0', 'R1');
+    if (isBooleanType(valueType(to))) {
+      this.line('OR R0, R1');
+      this.emitBooleanFromR0();
+    } else {
+      this.castRegister(from, to, 'R0');
+    }
+    this.storeRegister(dest, 'R0');
   }
 
   private castRegister(from: CType, to: CType, register: string): void {
@@ -519,12 +861,24 @@ class FunctionEmitter {
     }
   }
 
+  private loadCondition(value: IrValue): void {
+    if (is64BitScalar(value.type)) {
+      this.loadValuePair(value, 'R0', 'R1');
+      this.line('OR R0, R1');
+      return;
+    }
+    this.loadValue(value, 'R0');
+  }
+
   private loadValue(value: IrValue, register: string): void {
     switch (value.kind) {
       case 'register':
         this.loadRegister(value.id, register);
         break;
       case 'integer':
+        if (is64BitScalar(value.type)) {
+          throw new Error('64-bit integer requires a register pair');
+        }
         this.line(`MOV ${register}, ${formatImmediate(value.value)}`);
         break;
       case 'symbol':
@@ -537,20 +891,71 @@ class FunctionEmitter {
     }
   }
 
+  private loadValuePair(
+    value: IrValue,
+    low: string,
+    high: string,
+  ): void {
+    switch (value.kind) {
+      case 'register': {
+        const offset = this.slotOffset(value.id);
+        if (this.layout.slotSizes.get(value.id) !== 8) {
+          throw new Error(`register %${value.id} is not a 64-bit slot`);
+        }
+        this.line(`MOV ${low}, [${FRAME_POINTER} - ${offset}]`);
+        this.line(`MOV ${high}, [${FRAME_POINTER} - ${offset - 4}]`);
+        break;
+      }
+      case 'integer': {
+        const normalized = BigInt.asUintN(64, value.value);
+        this.line(
+          `MOV ${low}, ${formatImmediate(normalized & 0xFFFFFFFFn)}`,
+        );
+        this.line(`MOV ${high}, ${formatImmediate(normalized >> 32n)}`);
+        break;
+      }
+      case 'symbol':
+        throw new Error('symbol constants are 32-bit addresses');
+      case 'aggregate':
+        throw new Error('aggregate values are only valid as memcpy operands');
+      case 'floating':
+        throw new Error('floating-point values are outside the C2 backend');
+    }
+  }
+
+  private storeValuePair(id: number, low: string, high: string): void {
+    const offset = this.slotOffset(id);
+    if (this.layout.slotSizes.get(id) !== 8) {
+      throw new Error(`register %${id} is not a 64-bit slot`);
+    }
+    this.line(`MOV [${FRAME_POINTER} - ${offset}], ${low}`);
+    this.line(`MOV [${FRAME_POINTER} - ${offset - 4}], ${high}`);
+  }
+
   private loadRegister(id: number, register: string): void {
+    if (this.layout.slotSizes.get(id) === 8) {
+      throw new Error(`register %${id} is 64-bit and requires a pair`);
+    }
     this.line(`MOV ${register}, ${this.slot(id)}`);
   }
 
   private storeRegister(id: number, register: string): void {
+    if (this.layout.slotSizes.get(id) === 8) {
+      throw new Error(`register %${id} is 64-bit and requires a pair`);
+    }
     this.line(`MOV ${this.slot(id)}, ${register}`);
   }
 
-  private slot(id: number): string {
+  private slotOffset(id: number): number {
     const offset = this.layout.slots.get(id);
     if (offset === undefined) {
       throw new Error(`missing frame slot for %${id}`);
     }
-    return `[${FRAME_POINTER} - ${offset}]`;
+    return offset;
+  }
+
+  private slot(id: number): string {
+    return `[${FRAME_POINTER} - ${this.slotOffset(id)}]`;
   }
 
   private emitEpilogue(): void {
@@ -577,6 +982,42 @@ class FunctionEmitter {
   private line(text: string): void {
     this.lines.push(text);
   }
+}
+
+interface ArgumentLayout {
+  readonly offsets: readonly number[];
+  readonly size: number;
+}
+
+/**
+ * C ABI v3 stack layout. Arguments occupy ascending addresses from the stack
+ * pointer at the call site; 64-bit integers are 8-byte aligned and the whole
+ * area is padded to 8 bytes so the callee keeps the stack aligned.
+ */
+function computeArgumentLayout(types: readonly CType[]): ArgumentLayout {
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const type of types) {
+    const slotSize = argumentSlotSize(type);
+    offset = alignUp(offset, slotSize === 8 ? 8 : 4);
+    offsets.push(offset);
+    offset += slotSize;
+  }
+  return { offsets, size: alignUp(offset, 8) };
+}
+
+function argumentSlotSize(type: CType): number {
+  const value = valueType(type);
+  return value.size === 8 ? 8 : 4;
+}
+
+function is64BitScalar(type: CType): boolean {
+  const value = valueType(type);
+  return isIntegerType(value) && value.size === 8;
+}
+
+function alignUp(value: number, alignment: number): number {
+  return Math.ceil(value / alignment) * alignment;
 }
 
 function binaryMnemonic(operator: IrBinaryOperator, signed: boolean): string {

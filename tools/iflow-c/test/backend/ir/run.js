@@ -296,16 +296,15 @@ int main(void) {
       && item.message.includes('floating'),
   ));
 
-  const wide = compile(`
+  const wideDivision = compile(`
 int main(void) {
-  long long value = 1;
-  switch (value) { case 1: return 1; }
-  return 0;
+  long long value = 8;
+  return (int)(value / 2);
 }
 `);
-  assert.ok(wide.diagnostics.some(
+  assert.ok(wideDivision.diagnostics.some(
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('64-bit'),
+      && item.message.includes("64-bit operator '/'"),
   ));
 
   const aggregate = compile(`
@@ -343,18 +342,112 @@ int main(void) { return 0; }
   assert.ok(result.diagnostics.some(item => item.message.includes('floating')));
 });
 
-test('posts a located IFC0008 for 64-bit integers', () => {
+test('lowers 64-bit loads, arithmetic, shifts, comparisons and calls', () => {
   const result = compile(`
-long long wide;
+long long global = 0x1122334455667788;
+long long combine(long long left, long long right) {
+  return (left + right) ^ (left - right);
+}
 int main(void) {
-  long long value = 1;
-  return (int)value;
+  long long value = combine(global, 1);
+  value = value << 5;
+  value = value >> 3;
+  if (value < 0) value = -value;
+  return (int)value + (value != 0);
 }
 `);
-  assert.ok(result.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('64-bit'),
-  ));
+  assert.deepStrictEqual(result.diagnostics, []);
+  const module = result.module;
+  const combine = module.functions.find(fn => fn.name === 'combine');
+  assert.ok(combine);
+  const combineInstructions = combine.blocks.flatMap(block => block.instructions);
+  assert.ok(combineInstructions.some(ins => ins.kind === 'binary'
+    && ins.operandType.size === 8 && ins.operator === '+'));
+  assert.ok(combineInstructions.some(ins => ins.kind === 'binary'
+    && ins.operandType.size === 8 && ins.operator === '^'));
+  const main = module.functions.find(fn => fn.name === 'main');
+  assert.ok(main);
+  const mainInstructions = main.blocks.flatMap(block => block.instructions);
+  assert.ok(mainInstructions.some(ins => ins.kind === 'binary'
+    && ins.operandType.size === 8 && ins.operator === '<<'));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'binary'
+    && ins.operandType.size === 8 && ins.operator === '>>'));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'compare'
+    && ins.operandType.size === 8));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'cast'
+    && ins.from.size === 8 && ins.to.size === 4));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'call'));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'load'
+    && ins.type.size === 8));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'store'
+    && ins.type.size === 8));
+  const global = module.globals.find(item => item.name === 'global');
+  assert.ok(global && global.initializer);
+  assert.strictEqual(global.initializer.size, 8);
+  assert.deepStrictEqual(global.initializer.pieces[0].bytes,
+    [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
+});
+
+test('lowers 64-bit switches, compound assignments and boolean casts', () => {
+  const result = compile(`
+long long adjust(long long value) {
+  value += 5;
+  value--;
+  value <<= 2;
+  return value;
+}
+int main(void) {
+  unsigned long long wide = 0x8000000000000001;
+  long long negative = -2;
+  _Bool nonzero = wide;
+  switch (negative) {
+    case -2: wide += 1; break;
+    default: wide = 0; break;
+  }
+  return (int)(adjust(negative) + (long long)nonzero)
+    + (wide > 0) + (wide >= 0);
+}
+`);
+  assert.deepStrictEqual(result.diagnostics, []);
+  const adjust = result.module.functions.find(fn => fn.name === 'adjust');
+  assert.ok(adjust);
+  const adjustInstructions = adjust.blocks.flatMap(block => block.instructions);
+  for (const operator of ['+', '-', '<<']) {
+    assert.ok(adjustInstructions.some(ins => ins.kind === 'binary'
+      && ins.operandType.size === 8 && ins.operator === operator),
+    `missing 64-bit compound assignment '${operator}='`);
+  }
+  const main = result.module.functions.find(fn => fn.name === 'main');
+  assert.ok(main);
+  const mainInstructions = main.blocks.flatMap(block => block.instructions);
+  assert.ok(mainInstructions.some(ins => ins.kind === 'cast'
+    && ins.from.size === 8 && ins.to.size === 1));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'cast'
+    && ins.from.size === 1 && ins.to.size === 8));
+  assert.ok(mainInstructions.some(ins => ins.kind === 'compare'
+    && ins.operator === '==' && ins.operandType.size === 8));
+  for (const operator of ['>', '>=']) {
+    assert.ok(mainInstructions.some(ins => ins.kind === 'compare'
+      && ins.operator === operator && ins.operandType.size === 8),
+    `missing unsigned 64-bit comparison '${operator}'`);
+  }
+  assert.ok(mainInstructions.some(ins => ins.kind === 'binary'
+    && ins.operator === '+' && ins.operandType.size === 8));
+});
+
+test('rejects 64-bit multiplication, division and remainder explicitly', () => {
+  for (const operator of ['*', '/', '%']) {
+    const result = compile(`
+int main(void) {
+  long long value = 8;
+  return (int)(value ${operator} 2);
+}
+`);
+    assert.ok(result.diagnostics.some(
+      item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+        && item.message.includes(`64-bit operator '${operator}'`),
+    ), `missing diagnostic for 64-bit ${operator}`);
+  }
 });
 
 test('posts a located IFC0008 for atomics and inline asm', () => {

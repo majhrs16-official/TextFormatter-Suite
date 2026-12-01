@@ -325,6 +325,80 @@ int main(void) {
   assemble(text);
 });
 
+test('emits 64-bit loads, arithmetic, shifts, comparisons and the R1:R0 ABI', () => {
+  const module = compile(`
+long long global = 0x1122334455667788;
+long long combine(long long left, long long right) {
+  return (left + right) ^ (left - right);
+}
+int main(void) {
+  long long value = combine(global, 1);
+  value = value << 5;
+  value = value >> 3;
+  if (value < 0) value = -value;
+  return (int)value + (value != 0);
+}
+`, 'wide');
+  const text = emitModule(module);
+  assert.ok(text.includes('ADC R1, R3'));
+  assert.ok(text.includes('ADC R4, 0xFFFFFFFF'));
+  assert.ok(text.includes('MOV R1, [R2 + 4]'));
+  assert.ok(text.includes('MOV [R2 + 4], R1'));
+  assert.ok(text.includes('PUSH R1'));
+  assert.ok(text.includes('PUSH R0'));
+  assert.ok(text.includes('ADD SP, 16'));
+  assert.ok(text.includes('MOV R1, [FP + 12]'));
+  assert.ok(text.includes('SHL R1, R2'));
+  assert.ok(text.includes('SAR R1, R2'));
+  assert.ok(text.includes('CMP R1, R3'));
+  assert.ok(text.includes('XOR R1, R3'));
+  assert.ok(text.includes('.align 8'));
+  assert.ok(text.includes('.byte 136, 119, 102, 85, 68, 51, 34, 17'));
+  assemble(text);
+});
+
+test('aligns mixed 32-bit and 64-bit call arguments in the C ABI v3 stack', () => {
+  const module = compile(`
+long long mix(int a, long long b, int c) { return b + a + c; }
+int main(void) { return (int)mix(1, 2, 3); }
+`, 'mixed');
+  const text = emitModule(module);
+  assert.ok(text.includes('ADD SP, 24'));
+  assert.ok(text.includes('MOV R1, [FP + 20]'));
+  assert.ok(text.includes('MOV R0, [FP + 24]'));
+  assemble(text);
+});
+
+test('emits unsigned 64-bit comparisons, switches and compound assignments', () => {
+  const module = compile(`
+long long adjust(long long value) {
+  value += 5;
+  value--;
+  value <<= 2;
+  return value;
+}
+int main(void) {
+  unsigned long long wide = 0x8000000000000001;
+  long long negative = -2;
+  _Bool nonzero = wide;
+  switch (negative) {
+    case -2: wide += 1; break;
+    default: wide = 0; break;
+  }
+  return (int)(adjust(negative) + (long long)nonzero)
+    + (wide > 0) + (wide >= 0);
+}
+`, 'unsigned');
+  const text = emitModule(module);
+  assert.ok(text.includes('AND R2, 63'));
+  assert.ok(text.includes('JHI'));
+  assert.ok(text.includes('JB '));
+  assert.ok(text.includes('CMP R1, R3'));
+  assert.ok(text.includes('ADC R1, R3'));
+  assert.ok(text.includes('MOV [R2 + 4], R1'));
+  assemble(text);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }

@@ -1,12 +1,13 @@
 /**
  * Typed AST → three-address IR.
  *
- * This is the C2 scalar and aggregate slice. It lowers every scalar integer,
- * pointer, enum, control-flow, call and global/string construct, plus aggregate
- * initialization, assignment, conditional values, byte copies, block-scope
- * static storage and compound literals. Floating point, 64-bit values, atomics,
- * inline assembly and aggregate parameters or returns fail with a located
- * lowering diagnostic instead of being miscompiled.
+ * This is the C2 scalar, aggregate and 64-bit slice. It lowers every scalar
+ * integer (32- and 64-bit), pointer, enum, control-flow, call and
+ * global/string construct, plus aggregate initialization, assignment,
+ * conditional values, byte copies, block-scope static storage and compound
+ * literals. Floating point, atomics, inline assembly, aggregate parameters or
+ * returns and 64-bit multiplication, division and remainder fail with a
+ * located lowering diagnostic instead of being miscompiled.
  */
 
 import {
@@ -974,7 +975,7 @@ class Lowerer {
     }
     const loweredExpression = this.lowerExpression(statement.expression);
     const switchType = valueType(statement.expression.type);
-    const supported = this.ensureScalar32(
+    const supported = this.ensureScalar(
       switchType,
       statement.expression.location,
     );
@@ -1218,7 +1219,7 @@ class Lowerer {
       return operand;
     }
     if (expression.operator === '!') {
-      const supported = this.ensureScalar32(
+      const supported = this.ensureScalar(
         expression.operand.type,
         expression.location,
       );
@@ -1242,7 +1243,7 @@ class Lowerer {
       return dest;
     }
     if (expression.operator === '-' || expression.operator === '~') {
-      this.ensureScalar32(expression.type, expression.location);
+      this.ensureScalar(expression.type, expression.location);
       const dest = builder.temp(expression.type);
       builder.emit({
         kind: 'unary',
@@ -1295,7 +1296,7 @@ class Lowerer {
       );
     } else {
       operationType = usualArithmeticType(targetType, INT_TYPE);
-      if (!this.ensureScalar32(operationType, location)) {
+      if (!this.ensureScalar(operationType, location)) {
         return current;
       }
       convertedCurrent = this.convert(
@@ -1527,7 +1528,16 @@ class Lowerer {
     const operationType = expression.operator === '<<' || expression.operator === '>>'
       ? valueType(expression.type)
       : usualArithmeticType(leftType, rightType);
-    this.ensureScalar32(operationType, expression.location);
+    this.ensureScalar(operationType, expression.location);
+    if (this.isWideInteger(operationType)
+      && (expression.operator === '*' || expression.operator === '/'
+        || expression.operator === '%')) {
+      this.unsupported(
+        expression.location,
+        `64-bit operator '${expression.operator}'`,
+      );
+      return this.voidValue();
+    }
     const left = this.convert(
       this.lowerExpression(expression.left),
       expression.left.type,
@@ -1568,7 +1578,7 @@ class Lowerer {
     } else {
       operandType = usualArithmeticType(leftType, rightType);
     }
-    this.ensureScalar32(operandType, expression.location);
+    this.ensureScalar(operandType, expression.location);
     const left = this.convert(
       this.lowerExpression(expression.left),
       expression.left.type,
@@ -1778,7 +1788,15 @@ class Lowerer {
       operationType = operator === '<<' || operator === '>>'
         ? promoteInteger(targetType)
         : usualArithmeticType(targetType, rightType);
-      if (!this.ensureScalar32(operationType, expression.location)) {
+      if (!this.ensureScalar(operationType, expression.location)) {
+        return current;
+      }
+      if (this.isWideInteger(operationType)
+        && (operator === '*' || operator === '/' || operator === '%')) {
+        this.unsupported(
+          expression.location,
+          `64-bit operator '${operator}'`,
+        );
         return current;
       }
       convertedRight = this.convert(
@@ -2107,7 +2125,7 @@ class Lowerer {
       );
       return value;
     }
-    this.ensureScalar32(to, location);
+    this.ensureScalar(to, location);
     const builder = this.requireBuilder();
     const dest = builder.temp(to);
     builder.emit({
@@ -2137,7 +2155,7 @@ class Lowerer {
     expression: typed.TypedExpression,
   ): IrValue {
     const value = this.lowerExpression(expression);
-    if (!this.ensureScalar32(expression.type, expression.location)) {
+    if (!this.ensureScalar(expression.type, expression.location)) {
       return this.integerConstant(0n, INT_TYPE);
     }
     return value;
@@ -2147,7 +2165,7 @@ class Lowerer {
     expression: typed.TypedExpression,
   ): IrValue {
     const value = this.lowerExpression(expression);
-    if (!this.ensureScalar32(expression.type, expression.location)) {
+    if (!this.ensureScalar(expression.type, expression.location)) {
       return this.integerConstant(0n, INT_TYPE);
     }
     return this.toBoolean(value, expression.type, expression.location);
@@ -2618,14 +2636,15 @@ class Lowerer {
       || isPointerType(value);
   }
 
-  private ensureScalar32(type: CType, location: SourceLocation): boolean {
+  private isWideInteger(type: CType): boolean {
+    const value = valueType(type);
+    return isIntegerType(value) && value.size === 8;
+  }
+
+  private ensureScalar(type: CType, location: SourceLocation): boolean {
     const value = valueType(type);
     if (isFloatingType(value)) {
       this.unsupported(location, 'floating-point lowering');
-      return false;
-    }
-    if (value.size === 8) {
-      this.unsupported(location, '64-bit integer lowering');
       return false;
     }
     if (!this.isScalarValueType(value)) {
@@ -2644,9 +2663,6 @@ class Lowerer {
     if (isFloatingType(value)) {
       this.unsupported(location, 'floating-point value');
       return;
-    }
-    if (isIntegerType(value) && value.size === 8) {
-      this.unsupported(location, '64-bit integer value');
     }
   }
 
