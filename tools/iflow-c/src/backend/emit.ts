@@ -28,6 +28,11 @@ import {
   type CType,
 } from '../frontend/ctype';
 import { verifyModule } from '../ir/verify';
+import {
+  collectInteger64Helpers,
+  emitInteger64Helpers,
+  INTEGER64_HELPERS,
+} from './integer64';
 import { allocateFrame, type FrameLayout } from './regalloc';
 
 export interface EmitOptions {
@@ -96,6 +101,8 @@ class ModuleEmitter {
     for (const fn of this.module.functions) {
       new FunctionEmitter(fn, this.lines).emit();
     }
+
+    emitInteger64Helpers(this.lines, collectInteger64Helpers(this.module));
 
     if (hasData) {
       this.line('.data');
@@ -536,13 +543,37 @@ class FunctionEmitter {
         this.emitShiftRight64(signed);
         break;
       case '*':
+        this.callInteger64Helper(INTEGER64_HELPERS.multiply);
+        break;
       case '/':
-      case '%':
-        throw new Error(
-          `64-bit operator '${instruction.operator}' is not implemented`,
+        this.callInteger64Helper(
+          signed
+            ? INTEGER64_HELPERS.divide
+            : INTEGER64_HELPERS.unsignedDivide,
         );
+        break;
+      case '%':
+        this.callInteger64Helper(
+          signed
+            ? INTEGER64_HELPERS.remainder
+            : INTEGER64_HELPERS.unsignedRemainder,
+        );
+        break;
     }
     this.storeValuePair(instruction.dest.id, 'R0', 'R1');
+  }
+
+  /**
+   * Calls a private 64-bit helper with the two operands already in R0:R1 and
+   * R2:R3. The helper uses the C ABI v3 stack layout and returns R1:R0.
+   */
+  private callInteger64Helper(name: string): void {
+    this.line('PUSH R3');
+    this.line('PUSH R2');
+    this.line('PUSH R1');
+    this.line('PUSH R0');
+    this.line(`CALL ${name}`);
+    this.line(`ADD ${STACK_POINTER}, 16`);
   }
 
   private emitShiftLeft64(): void {

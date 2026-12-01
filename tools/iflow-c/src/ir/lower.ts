@@ -5,9 +5,9 @@
  * integer (32- and 64-bit), pointer, enum, control-flow, call and
  * global/string construct, plus aggregate initialization, assignment,
  * conditional values, byte copies, block-scope static storage and compound
- * literals. Floating point, atomics, inline assembly, aggregate parameters or
- * returns and 64-bit multiplication, division and remainder fail with a
- * located lowering diagnostic instead of being miscompiled.
+ * literals. Floating point, atomics, inline assembly and aggregate parameters
+ * or returns fail with a located lowering diagnostic instead of being
+ * miscompiled.
  */
 
 import {
@@ -1529,15 +1529,6 @@ class Lowerer {
       ? valueType(expression.type)
       : usualArithmeticType(leftType, rightType);
     this.ensureScalar(operationType, expression.location);
-    if (this.isWideInteger(operationType)
-      && (expression.operator === '*' || expression.operator === '/'
-        || expression.operator === '%')) {
-      this.unsupported(
-        expression.location,
-        `64-bit operator '${expression.operator}'`,
-      );
-      return this.voidValue();
-    }
     const left = this.convert(
       this.lowerExpression(expression.left),
       expression.left.type,
@@ -1789,14 +1780,6 @@ class Lowerer {
         ? promoteInteger(targetType)
         : usualArithmeticType(targetType, rightType);
       if (!this.ensureScalar(operationType, expression.location)) {
-        return current;
-      }
-      if (this.isWideInteger(operationType)
-        && (operator === '*' || operator === '/' || operator === '%')) {
-        this.unsupported(
-          expression.location,
-          `64-bit operator '${operator}'`,
-        );
         return current;
       }
       convertedRight = this.convert(
@@ -2634,11 +2617,6 @@ class Lowerer {
     return isIntegerType(value)
       || isEnumType(value)
       || isPointerType(value);
-  }
-
-  private isWideInteger(type: CType): boolean {
-    const value = valueType(type);
-    return isIntegerType(value) && value.size === 8;
   }
 
   private ensureScalar(type: CType, location: SourceLocation): boolean {

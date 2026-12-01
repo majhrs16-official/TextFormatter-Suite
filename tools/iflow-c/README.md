@@ -27,8 +27,9 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
 - enteros de 32 bits con signo y sin signo, `_Bool`, `char`, `short`, `int`,
   `long`, `enum` y punteros de 32 bits;
 - `long long` de 64 bits con signo y sin signo: cargas, almacenes, suma, resta,
-  negación, bitwise, desplazamientos, comparaciones, conversiones 32↔64,
-  constantes, parámetros y retorno en `R1:R0`;
+  multiplicación, división y módulo con signo y sin signo, negación, bitwise,
+  desplazamientos, comparaciones, conversiones 32↔64, constantes, parámetros y
+  retorno en `R1:R0`;
 - arrays, `struct` y `union` direccionables, con acceso campo a campo,
   inicialización local/global con elisión de llaves y designadores, cadenas,
   copia de agregados, valores condicionales de agregados y literales
@@ -50,17 +51,23 @@ función, spill de todos los registros virtuales y `R0`–`R4` como scratch fijo
 con `R3` para el bucle de copia byte a byte y `R3`/`R4` en las secuencias de
 64 bits.
 
+La multiplicación, división y módulo de 64 bits se emiten como helpers
+privados `$iflow$*` dentro del programa: multiplicación por suma y
+desplazamiento, división restauradora de 64 bits y resto calculado como
+`a - (a / b) * b`; el divisor cero ejecuta un `DIVU` nativo para trapar con
+`DIVIDE_BY_ZERO`. Los helpers se emiten solo si el módulo usa el operador y
+siguen el ABI C v3. C3 puede consolidarlos en `libiflow` sin cambiar el IR.
+
 El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double`, atómicos, ensamblador inline, agregados por valor y multiplicación,
-división o módulo de 64 bits. Los inicializadores globales de agregados se
-aplanan a piezas de datos; una expresión agregada no constante, un inicializador
-agregado de archivo desde una expresión o un solapamiento parcial de
-designadores falla con `IFC0008`. Falta completar el resto de C2 antes de
-cerrarlo.
+`double`, atómicos, ensamblador inline y agregados por valor. Los
+inicializadores globales de agregados se aplanan a piezas de datos; una
+expresión agregada no constante, un inicializador agregado de archivo desde una
+expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
+completar el resto de C2 antes de cerrarlo.
 
 ## Contrato C0
 

@@ -225,25 +225,30 @@ almacenamiento automático en bloque y un global oculto en ámbito de archivo; e
 `static` de bloque se emite como global oculto con inicialización de carga.
 
 El slice de 64 bits cubre `long long` con y sin signo: frame de 8 bytes
-alineado, cargas y almacenes, suma y resta con acarreo, negación, bitwise,
-desplazamientos variables, comparaciones lexicográficas con y sin signo,
-conversiones 32↔64 y `_Bool`, constantes, parámetros alineados a 8 y retorno en
-`R1:R0`. La multiplicación, división y módulo de 64 bits se rechazan en lowering
-con `IFC0008`; no hay helpers todavía.
+alineado, cargas y almacenes, suma y resta con acarreo, multiplicación,
+división y módulo con signo y sin signo, negación, bitwise, desplazamientos
+variables, comparaciones lexicográficas con y sin signo, conversiones 32↔64 y
+`_Bool`, constantes, parámetros alineados a 8 y retorno en `R1:R0`. La
+multiplicación, división y módulo se emiten como helpers privados `$iflow$*`
+dentro del programa: suma y desplazamiento para el producto, división
+restauradora de 64 bits y resto como `a - (a / b) * b`; el divisor cero usa un
+`DIVU` nativo para trapar con `DIVIDE_BY_ZERO`. Se emiten solo si el módulo usa
+el operador y siguen el ABI C v3; C3 puede consolidarlos en `libiflow`.
 
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
-frame, el ABI, los enteros de 64 bits, los datos, las cadenas, la inicialización
-y copia de agregados, el determinismo y la aceptación real del `.flowasm` por el
-assembler v3. El runner de emisión exige `tools/iflow-compiler/dist/v3`
-compilado y falla si falta; no se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace con
-`libiflow` son C3.
+frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
+y módulo, los datos, las cadenas, la inicialización y copia de agregados, el
+determinismo y la aceptación real del `.flowasm` por el assembler v3. El runner
+de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
+se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
+con `libiflow` son C3.
 
 Fuera del slice y con `IFC0008` localizado: valores `float` y `double`,
-atómicos, asm inline, agregados por valor y multiplicación, división o módulo de
-64 bits. Los inicializadores globales de agregados se aplanan a piezas; una
-expresión agregada no constante, un inicializador agregado de archivo desde una
-expresión o un solapamiento parcial de designadores falla con `IFC0008`. C2 no
-está cerrado; falta completar ese resto antes de pasar a C3–C5.
+atómicos, asm inline y agregados por valor. Los inicializadores globales de
+agregados se aplanan a piezas; una expresión agregada no constante, un
+inicializador agregado de archivo desde una expresión o un solapamiento parcial
+de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
+resto antes de pasar a C3–C5.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 

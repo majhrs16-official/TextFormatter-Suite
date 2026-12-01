@@ -296,17 +296,6 @@ int main(void) {
       && item.message.includes('floating'),
   ));
 
-  const wideDivision = compile(`
-int main(void) {
-  long long value = 8;
-  return (int)(value / 2);
-}
-`);
-  assert.ok(wideDivision.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes("64-bit operator '/'"),
-  ));
-
   const aggregate = compile(`
 struct point { int x; };
 struct point identity(struct point value) { return value; }
@@ -435,18 +424,49 @@ int main(void) {
     && ins.operator === '+' && ins.operandType.size === 8));
 });
 
-test('rejects 64-bit multiplication, division and remainder explicitly', () => {
-  for (const operator of ['*', '/', '%']) {
-    const result = compile(`
+test('lowers 64-bit multiplication, division and remainder', () => {
+  const module = valid(`
+long long product(long long a, long long b) { return a * b; }
+long long quotient(long long a, long long b) { return a / b; }
+unsigned long long uquotient(unsigned long long a, unsigned long long b) {
+  return a / b;
+}
+long long remainder(long long a, long long b) { return a % b; }
+unsigned long long uremainder(unsigned long long a, unsigned long long b) {
+  return a % b;
+}
 int main(void) {
-  long long value = 8;
-  return (int)(value ${operator} 2);
+  long long value = 6;
+  value *= 7;
+  value /= 2;
+  value %= 5;
+  return (int)(product(6, 7) + quotient(8, 2)
+    + (long long)uquotient(9, 3) + remainder(9, 2)
+    + (long long)uremainder(9, 2) + value);
 }
 `);
-    assert.ok(result.diagnostics.some(
-      item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-        && item.message.includes(`64-bit operator '${operator}'`),
-    ), `missing diagnostic for 64-bit ${operator}`);
+  const expectations = [
+    ['product', '*', true],
+    ['quotient', '/', true],
+    ['uquotient', '/', false],
+    ['remainder', '%', true],
+    ['uremainder', '%', false],
+  ];
+  for (const [name, operator, signed] of expectations) {
+    const fn = functionNamed(module, name);
+    const instruction = fn.blocks
+      .flatMap(block => block.instructions)
+      .find(ins => ins.kind === 'binary' && ins.operator === operator
+        && ins.operandType.size === 8);
+    assert.ok(instruction, `missing 64-bit '${operator}' in ${name}`);
+    assert.strictEqual(instruction.operandType.signed, signed);
+  }
+  const main = functionNamed(module, 'main');
+  const mainInstructions = main.blocks.flatMap(block => block.instructions);
+  for (const operator of ['*', '/', '%']) {
+    assert.ok(mainInstructions.some(ins => ins.kind === 'binary'
+      && ins.operator === operator && ins.operandType.size === 8),
+    `missing 64-bit compound assignment '${operator}='`);
   }
 });
 

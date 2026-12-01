@@ -399,6 +399,50 @@ int main(void) {
   assemble(text);
 });
 
+test('emits private 64-bit multiply, divide and remainder helpers', () => {
+  const module = compile(`
+long long product(long long a, long long b) { return a * b; }
+long long quotient(long long a, long long b) { return a / b; }
+unsigned long long uquotient(unsigned long long a, unsigned long long b) {
+  return a / b;
+}
+long long remainder(long long a, long long b) { return a % b; }
+unsigned long long uremainder(unsigned long long a, unsigned long long b) {
+  return a % b;
+}
+int main(void) {
+  long long value = 6;
+  value *= 7;
+  value /= 2;
+  value %= 5;
+  return (int)(product(6, 7) + quotient(8, 2)
+    + (long long)uquotient(9, 3) + remainder(9, 2)
+    + (long long)uremainder(9, 2) + value);
+}
+`, 'helpers');
+  const text = emitModule(module);
+  for (const helper of ['mul64', 'udiv64', 'umod64', 'div64', 'mod64']) {
+    assert.ok(text.includes(`CALL $iflow$${helper}`),
+      `missing call to ${helper}`);
+    assert.ok(text.includes(`$iflow$${helper}:`),
+      `missing definition of ${helper}`);
+  }
+  assert.ok(text.includes('DIVU R3, R2'));
+  assert.ok(text.includes('ADC R4, 0xFFFFFFFF'));
+  assemble(text);
+});
+
+test('omits 64-bit helpers when no wide product, quotient or remainder exists', () => {
+  const module = compile(`
+long long add(long long left, long long right) { return left + right; }
+int main(void) { return (int)add(1, 2); }
+`, 'nohelpers');
+  const text = emitModule(module);
+  assert.ok(!text.includes('$iflow$mul64'));
+  assert.ok(!text.includes('$iflow$udiv64'));
+  assemble(text);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }
