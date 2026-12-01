@@ -219,7 +219,9 @@ conversiones escalares. El slice de agregados cubre `struct`/`union`/arrays por
 campo, inicialización local con zero-fill y escritura recursiva de subobjetos,
 inicialización global aplanada a piezas, elisión de llaves, designadores,
 cadenas, copia de agregados, condicionales y expresiones coma de agregados, y
-acceso a miembros sobre valores rvalue.
+acceso a miembros sobre valores rvalue. Los literales compuestos usan
+almacenamiento automático en bloque y un global oculto en ámbito de archivo; el
+`static` de bloque se emite como global oculto con inicialización de carga.
 
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los datos, las cadenas, la inicialización y copia de agregados, el
@@ -229,11 +231,11 @@ salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace co
 `libiflow` son C3.
 
 Fuera del slice y con `IFC0008` localizado: valores `float`, `double` y 64 bits,
-atómicos, asm inline, `static` de bloque, literales compuestos y agregados por
-valor. Los inicializadores globales de agregados se aplanan a piezas; una
-expresión agregada no constante o un solapamiento parcial de designadores falla
-con `IFC0008`. C2 no está cerrado; falta completar ese resto antes de pasar a
-C3–C5.
+atómicos, asm inline y agregados por valor. Los inicializadores globales de
+agregados se aplanan a piezas; una expresión agregada no constante, un
+inicializador agregado de archivo desde una expresión o un solapamiento parcial
+de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
+resto antes de pasar a C3–C5.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 

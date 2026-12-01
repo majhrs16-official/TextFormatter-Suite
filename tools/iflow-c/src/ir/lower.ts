@@ -3,9 +3,10 @@
  *
  * This is the C2 scalar and aggregate slice. It lowers every scalar integer,
  * pointer, enum, control-flow, call and global/string construct, plus aggregate
- * initialization, assignment, conditional values and byte copies. Floating
- * point, 64-bit values, atomics, inline assembly and aggregate parameters or
- * returns fail with a located lowering diagnostic instead of being miscompiled.
+ * initialization, assignment, conditional values, byte copies, block-scope
+ * static storage and compound literals. Floating point, 64-bit values, atomics,
+ * inline assembly and aggregate parameters or returns fail with a located
+ * lowering diagnostic instead of being miscompiled.
  */
 
 import {
@@ -60,7 +61,7 @@ export interface LowerResult {
 }
 
 interface LocalStorage {
-  readonly address: IrRegister;
+  readonly address: IrValue;
   readonly type: CType;
 }
 
@@ -99,7 +100,10 @@ class Lowerer {
   private readonly emittedGlobals = new Set<typed.Symbol>();
   private readonly emittedGlobalNames = new Set<string>();
   private readonly definedFunctions = new Set<string>();
+  private readonly symbolNames = new Map<typed.Symbol, string>();
   private nextString = 1;
+  private nextStatic = 1;
+  private nextLiteral = 1;
   private builder: IrBuilder | null = null;
   private functionType: CFunctionType | null = null;
   private locals = new Map<typed.Symbol, LocalStorage>();
@@ -178,6 +182,7 @@ class Lowerer {
           linkage: symbol.linkage === 'internal' ? 'internal' : 'external',
           initializer,
         });
+        this.symbolNames.set(symbol, symbol.name);
         this.emittedGlobals.add(symbol);
         this.emittedGlobalNames.add(symbol.name);
       }
@@ -431,10 +436,12 @@ class Lowerer {
         continue;
       }
       if (storage.includes('static')) {
-        this.unsupported(
+        const address = this.lowerStaticLocal(
+          symbol,
+          init.initializer,
           init.location,
-          'block-scope static storage',
         );
+        this.locals.set(symbol, { address, type: symbol.type });
         continue;
       }
       if (storage.includes('extern')) {
@@ -452,6 +459,36 @@ class Lowerer {
       }
     }
     void builder;
+  }
+
+  /**
+   * Block-scope static storage lives in a hidden module global. The symbol is
+   * emitted once, so every execution of the declaration observes the same
+   * object and the initializer runs at load time, not per entry.
+   */
+  private lowerStaticLocal(
+    symbol: typed.Symbol,
+    initializer: typed.TypedInitializer | null,
+    location: SourceLocation,
+  ): IrValue {
+    const before = this.diagnostics.length;
+    this.rejectUnsupportedValue(symbol.type, location);
+    if (this.diagnostics.length !== before) {
+      return this.invalidLValue(location).address;
+    }
+    const name = `$iflow$static_${this.nextStatic}`;
+    this.nextStatic += 1;
+    this.symbolNames.set(symbol, name);
+    const lowered = initializer === null
+      ? null
+      : this.lowerGlobalInitializer(initializer, symbol.type, false);
+    this.globals.push({
+      name,
+      type: symbol.type,
+      linkage: 'internal',
+      initializer: lowered,
+    });
+    return this.symbolConstant(name, createPointerType(symbol.type));
   }
 
   private lowerLocalInitializer(
@@ -1143,8 +1180,7 @@ class Lowerer {
       case 'alignof':
         return this.integerConstant(BigInt(expression.value), expression.type);
       case 'compound-literal':
-        this.unsupported(expression.location, 'compound literal');
-        return this.voidValue();
+        return this.loadLValue(expression);
       case 'comma':
         this.lowerExpression(expression.left);
         return this.lowerExpression(expression.right);
@@ -1947,9 +1983,16 @@ class Lowerer {
           type: expression.type,
           volatile: false,
         };
-      case 'compound-literal':
-        this.unsupported(expression.location, 'compound literal lvalue');
-        return this.invalidLValue(expression.location);
+      case 'compound-literal': {
+        const type = expression.literalType;
+        const address = this.allocateMemory(type, expression.location);
+        this.lowerLocalInitializer(address, type, expression.initializer);
+        return {
+          address,
+          type,
+          volatile: hasQualifier(type, 'volatile'),
+        };
+      }
       default:
         break;
     }
@@ -2157,6 +2200,7 @@ class Lowerer {
   private lowerGlobalInitializer(
     initializer: typed.TypedInitializer,
     type: CType,
+    compoundLiteralsAllowed = true,
   ): IrGlobalInitializer | null {
     const before = this.diagnostics.length;
     this.rejectUnsupportedValue(type, initializer.location);
@@ -2173,7 +2217,13 @@ class Lowerer {
       return null;
     }
     const pieces: IrDataPiece[] = [];
-    this.lowerGlobalInitializerAt(initializer, target, 0, pieces);
+    this.lowerGlobalInitializerAt(
+      initializer,
+      target,
+      0,
+      pieces,
+      compoundLiteralsAllowed,
+    );
     if (this.diagnostics.length !== before) {
       return null;
     }
@@ -2185,11 +2235,18 @@ class Lowerer {
     type: CType,
     offset: number,
     pieces: IrDataPiece[],
+    compoundLiteralsAllowed: boolean,
   ): void {
     const target = valueType(type);
     if (initializer.kind === 'list-initializer') {
       if (isAggregateType(target)) {
-        this.lowerGlobalAggregateList(initializer, target, offset, pieces);
+        this.lowerGlobalAggregateList(
+          initializer,
+          target,
+          offset,
+          pieces,
+          compoundLiteralsAllowed,
+        );
         return;
       }
       if (initializer.items.length !== 1
@@ -2200,7 +2257,13 @@ class Lowerer {
         );
         return;
       }
-      this.lowerGlobalInitializerAt(initializer.items[0], type, offset, pieces);
+      this.lowerGlobalInitializerAt(
+        initializer.items[0],
+        type,
+        offset,
+        pieces,
+        compoundLiteralsAllowed,
+      );
       return;
     }
     if (isArrayType(target)
@@ -2221,6 +2284,7 @@ class Lowerer {
       target,
       offset,
       initializer.location,
+      compoundLiteralsAllowed,
     );
     if (piece !== null) {
       this.appendGlobalPiece(pieces, piece, initializer.location);
@@ -2232,6 +2296,7 @@ class Lowerer {
     target: CType,
     baseOffset: number,
     pieces: IrDataPiece[],
+    compoundLiteralsAllowed: boolean,
   ): void {
     let cursor = 0;
     for (const item of initializer.items) {
@@ -2262,6 +2327,7 @@ class Lowerer {
         child.type,
         baseOffset + child.offset,
         pieces,
+        compoundLiteralsAllowed,
       );
     }
   }
@@ -2292,6 +2358,7 @@ class Lowerer {
     target: CType,
     offset: number,
     location: SourceLocation,
+    compoundLiteralsAllowed: boolean,
   ): IrDataPiece | null {
     const before = this.diagnostics.length;
     this.rejectUnsupportedValue(target, location);
@@ -2308,27 +2375,71 @@ class Lowerer {
           word: { symbol: (string as IrSymbolConstant).name },
         };
       }
+      if (expression.kind === 'compound-literal') {
+        if (!compoundLiteralsAllowed) {
+          this.unsupported(
+            location,
+            'compound literal in a static initializer is not a constant expression',
+          );
+          return null;
+        }
+        const literal = this.lowerFileScopeCompoundLiteral(expression);
+        if (literal === null) {
+          return null;
+        }
+        return { offset, word: { symbol: literal.name } };
+      }
+      if (expression.kind === 'unary'
+        && expression.operator === '&'
+        && expression.operand.kind === 'compound-literal') {
+        if (!compoundLiteralsAllowed) {
+          this.unsupported(
+            location,
+            'compound literal in a static initializer is not a constant expression',
+          );
+          return null;
+        }
+        const literal = this.lowerFileScopeCompoundLiteral(expression.operand);
+        if (literal === null) {
+          return null;
+        }
+        return { offset, word: { symbol: literal.name } };
+      }
       if (expression.kind === 'unary'
         && expression.operator === '&'
         && expression.operand.kind === 'identifier') {
+        if (!this.isStaticAddressSymbol(expression.operand.symbol)) {
+          this.unsupported(
+            location,
+            `address of automatic object '${expression.operand.symbol.name}' in a static initializer`,
+          );
+          return null;
+        }
         return {
           offset,
-          word: { symbol: expression.operand.symbol.name },
+          word: { symbol: this.symbolName(expression.operand.symbol) },
         };
       }
       if (expression.kind === 'identifier'
         && expression.symbol.kind === 'variable'
         && isArrayType(valueType(expression.symbol.type))) {
+        if (!this.isStaticAddressSymbol(expression.symbol)) {
+          this.unsupported(
+            location,
+            `address of automatic object '${expression.symbol.name}' in a static initializer`,
+          );
+          return null;
+        }
         return {
           offset,
-          word: { symbol: expression.symbol.name },
+          word: { symbol: this.symbolName(expression.symbol) },
         };
       }
       if (expression.kind === 'identifier'
         && expression.symbol.kind === 'function') {
         return {
           offset,
-          word: { symbol: expression.symbol.name },
+          word: { symbol: this.symbolName(expression.symbol) },
         };
       }
     }
@@ -2351,6 +2462,40 @@ class Lowerer {
       offset,
       bytes: this.integerBytes(normalized, size),
     };
+  }
+
+  /**
+   * A file-scope compound literal has static storage duration. It is emitted
+   * as a hidden global and the pointer piece references that symbol.
+   */
+  private lowerFileScopeCompoundLiteral(
+    expression: typed.TypedCompoundLiteralExpression,
+  ): IrSymbolConstant | null {
+    const name = `$iflow$literal_${this.nextLiteral}`;
+    this.nextLiteral += 1;
+    const initializer = this.lowerGlobalInitializer(
+      expression.initializer,
+      expression.literalType,
+      true,
+    );
+    if (initializer === null) {
+      return null;
+    }
+    this.globals.push({
+      name,
+      type: expression.literalType,
+      linkage: 'internal',
+      initializer,
+    });
+    return this.symbolConstant(name, createPointerType(expression.literalType));
+  }
+
+  private symbolName(symbol: typed.Symbol): string {
+    return this.symbolNames.get(symbol) ?? symbol.name;
+  }
+
+  private isStaticAddressSymbol(symbol: typed.Symbol): boolean {
+    return symbol.kind === 'function' || symbol.storageDuration === 'static';
   }
 
   private appendGlobalPiece(
@@ -2399,7 +2544,7 @@ class Lowerer {
     return this.symbolConstant(name, createPointerType(createPrimitiveType('char')));
   }
 
-  private allocateLocal(symbol: typed.Symbol, type: CType): IrRegister {
+  private allocateLocal(symbol: typed.Symbol, type: CType): IrValue {
     const existing = this.locals.get(symbol);
     if (existing) {
       return existing.address;

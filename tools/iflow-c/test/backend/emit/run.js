@@ -257,6 +257,37 @@ int main(void) {
   }
 });
 
+test('emits compound literals and block statics accepted by the assembler', () => {
+  const module = compile(`
+struct point { int x; int y; };
+struct point *global = &(struct point){ 1, 2 };
+int *values = (int[]){ 3, 4 };
+int main(void) {
+  static int counter = 5;
+  static int *pointer = &counter;
+  struct point local = (struct point){ counter, *values };
+  return local.x + local.y + *pointer + ((int){ 7 });
+}
+`, 'hidden');
+  const text = emitModule(module);
+  assert.ok(text.includes('$iflow$static_1:'));
+  assert.ok(text.includes('.word $iflow$static_1'));
+  assert.ok(text.includes('$iflow$literal_1:'));
+  const result = assemble(text);
+  const names = new Set(result.symbols.map(symbol => symbol.name));
+  for (const name of [
+    'main',
+    'global',
+    'values',
+    '$iflow$static_1',
+    '$iflow$static_2',
+    '$iflow$literal_1',
+    '$iflow$literal_2',
+  ]) {
+    assert.ok(names.has(name), `assembler lost symbol ${name}`);
+  }
+});
+
 test('rejects a module whose entry function is missing', () => {
   const module = compile(`
 int main(void) { return 0; }

@@ -357,7 +357,7 @@ int main(void) {
   ));
 });
 
-test('posts a located IFC0008 for atomics, inline asm and block static', () => {
+test('posts a located IFC0008 for atomics and inline asm', () => {
   const atomic = compile(`
 _Atomic int shared;
 int main(void) { shared = 1; return shared; }
@@ -382,24 +382,160 @@ int main(void) { return 0; }
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
       && item.message.includes('file-scope inline assembly'),
   ));
+});
 
-  const blockStatic = compile(`
-int main(void) { static int value; return value; }
+test('lowers block-scope compound literals with automatic storage', () => {
+  const module = valid(`
+struct point { int x; int y; };
+int main(void) {
+  int value = (int){ 3 };
+  struct point point = (struct point){ 1, 2 };
+  int *pointer = &(int){ 4 };
+  int *array = (int[]){ 5, 6 };
+  return value + point.x + *pointer + array[1] + ((struct point){ 7, 8 }).y;
+}
 `);
-  assert.ok(blockStatic.diagnostics.some(
+  const instructions = functionNamed(module, 'main')
+    .blocks.flatMap(block => block.instructions);
+  const zeroes = instructions.filter(instruction => instruction.kind === 'memzero');
+  const allocas = instructions.filter(instruction => instruction.kind === 'alloca');
+  assert.deepStrictEqual(zeroes.map(instruction => instruction.size), [8, 8, 8]);
+  assert.ok(allocas.length >= 4);
+});
+
+test('lowers block-scope static storage to hidden globals', () => {
+  const module = valid(`
+struct point { int x; int y; };
+int next(void) { static int counter = 3; return ++counter; }
+int zero(void) { static int value; return value; }
+int main(void) {
+  static struct point origin = { 1, 2 };
+  return next() + zero() + origin.y;
+}
+`);
+  const hidden = module.globals.filter(global => global.name.startsWith('$iflow$static_'));
+  assert.deepStrictEqual(hidden.map(global => global.name), [
+    '$iflow$static_1',
+    '$iflow$static_2',
+    '$iflow$static_3',
+  ]);
+  assert.ok(hidden[0].initializer);
+  assert.deepStrictEqual(hidden[0].initializer.pieces, [
+    { offset: 0, bytes: [3, 0, 0, 0] },
+  ]);
+  assert.strictEqual(hidden[1].initializer, null);
+  assert.ok(hidden[2].initializer);
+  assert.deepStrictEqual(hidden[2].initializer.pieces, [
+    { offset: 0, bytes: [1, 0, 0, 0] },
+    { offset: 4, bytes: [2, 0, 0, 0] },
+  ]);
+});
+
+test('keeps hidden static names in pointer initializers', () => {
+  const module = valid(`
+int main(void) {
+  static int counter = 1;
+  static int *pointer = &counter;
+  static void *self = &self;
+  return *pointer + (self != 0);
+}
+`);
+  const hidden = module.globals.filter(global => global.name.startsWith('$iflow$static_'));
+  assert.deepStrictEqual(hidden.map(global => global.name), [
+    '$iflow$static_1',
+    '$iflow$static_2',
+    '$iflow$static_3',
+  ]);
+  assert.ok(hidden[1].initializer);
+  assert.deepStrictEqual(hidden[1].initializer.pieces, [
+    { offset: 0, word: { symbol: '$iflow$static_1' } },
+  ]);
+  assert.ok(hidden[2].initializer);
+  assert.deepStrictEqual(hidden[2].initializer.pieces, [
+    { offset: 0, word: { symbol: '$iflow$static_3' } },
+  ]);
+});
+
+test('rejects automatic addresses and block literals in static initializers', () => {
+  const address = compile(`
+int main(void) {
+  int value = 1;
+  static int *pointer = &value;
+  return *pointer;
+}
+`);
+  assert.ok(address.diagnostics.some(
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('block-scope static'),
+      && item.message.includes('address of automatic object'),
+  ));
+
+  const array = compile(`
+int main(void) {
+  int values[2] = { 1, 2 };
+  static int *pointer = values;
+  return *pointer;
+}
+`);
+  assert.ok(array.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('address of automatic object'),
+  ));
+
+  const literal = compile(`
+int main(void) {
+  static int *pointer = (int[]){ 1, 2 };
+  return pointer[1];
+}
+`);
+  assert.ok(literal.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('compound literal in a static initializer'),
   ));
 });
 
-test('posts a located IFC0008 for compound literals', () => {
-  const compound = compile(`
+test('flattens file-scope compound literals into hidden globals', () => {
+  const module = valid(`
 struct point { int x; int y; };
-int main(void) { return ((struct point){1, 2}).x; }
+struct point *point = &(struct point){ 1, 2 };
+int *values = (int[]){ 3, 4 };
+int main(void) { return point->x + values[1]; }
 `);
-  assert.ok(compound.diagnostics.some(
+  const literals = module.globals.filter(global => global.name.startsWith('$iflow$literal_'));
+  assert.deepStrictEqual(literals.map(global => global.name), [
+    '$iflow$literal_1',
+    '$iflow$literal_2',
+  ]);
+  assert.ok(literals[0].initializer);
+  assert.deepStrictEqual(literals[0].initializer.pieces, [
+    { offset: 0, bytes: [1, 0, 0, 0] },
+    { offset: 4, bytes: [2, 0, 0, 0] },
+  ]);
+  assert.ok(literals[1].initializer);
+  assert.deepStrictEqual(literals[1].initializer.pieces, [
+    { offset: 0, bytes: [3, 0, 0, 0] },
+    { offset: 4, bytes: [4, 0, 0, 0] },
+  ]);
+  const point = module.globals.find(global => global.name === 'point');
+  assert.ok(point && point.initializer);
+  assert.deepStrictEqual(point.initializer.pieces, [
+    { offset: 0, word: { symbol: '$iflow$literal_1' } },
+  ]);
+  const values = module.globals.find(global => global.name === 'values');
+  assert.ok(values && values.initializer);
+  assert.deepStrictEqual(values.initializer.pieces, [
+    { offset: 0, word: { symbol: '$iflow$literal_2' } },
+  ]);
+});
+
+test('rejects file-scope aggregate initializers from expressions', () => {
+  const result = compile(`
+struct point { int x; int y; };
+struct point copy = (struct point){ 1, 2 };
+int main(void) { return copy.x; }
+`);
+  assert.ok(result.diagnostics.some(
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('compound literal'),
+      && item.message.includes('aggregate global initializer'),
   ));
 });
 

@@ -28,7 +28,10 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
   `long`, `enum` y punteros de 32 bits;
 - arrays, `struct` y `union` direccionables, con acceso campo a campo,
   inicialización local/global con elisión de llaves y designadores, cadenas,
-  copia de agregados y valores condicionales de agregados;
+  copia de agregados, valores condicionales de agregados y literales
+  compuestos de bloque y de archivo;
+- `static` de bloque con nombre oculto, inicialización de carga y `.bss`
+  cuando no lleva inicializador;
 - declaraciones locales, parámetros, funciones, llamadas directas y por puntero;
 - `if`, `while`, `do/while`, `for`, `switch` con `case`/`default`, `goto`,
   `break` y `continue`, incluidos destinos anidados en bucles o condicionales;
@@ -47,11 +50,11 @@ enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double` y 64 bits, atómicos, ensamblador inline, `static` de bloque, literales
-compuestos y agregados por valor. Los inicializadores globales de agregados se
-aplanan a piezas de datos; una expresión agregada no constante o un solapamiento
-parcial de designadores falla con `IFC0008`. Falta completar el resto de C2 antes
-de cerrarlo.
+`double` y 64 bits, atómicos, ensamblador inline y agregados por valor. Los
+inicializadores globales de agregados se aplanan a piezas de datos; una
+expresión agregada no constante, un inicializador agregado de archivo desde una
+expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
+completar el resto de C2 antes de cerrarlo.
 
 ## Contrato C0
 
