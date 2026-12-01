@@ -32,6 +32,7 @@ if (!fs.existsSync(path.join(assemblerPath, 'index.js'))) {
   process.exit(1);
 }
 const { AssemblerV3, validateRom } = require(assemblerPath);
+const { parseProgram, runFunction } = require('./interpreter');
 
 const firmwarePath = path.resolve(
   __dirname,
@@ -430,6 +431,109 @@ int main(void) {
   assert.ok(text.includes('DIVU R3, R2'));
   assert.ok(text.includes('ADC R4, 0xFFFFFFFF'));
   assemble(text);
+});
+
+function split64(value) {
+  const bits = BigInt.asUintN(64, value);
+  return [
+    Number(bits & 0xFFFFFFFFn),
+    Number((bits >> 32n) & 0xFFFFFFFFn),
+  ];
+}
+
+function join64(low, high) {
+  return BigInt.asUintN(64, (BigInt(high) << 32n) | BigInt(low));
+}
+
+test('executes the 64-bit helpers against BigInt arithmetic', () => {
+  const module = compile(`
+long long product(long long a, long long b) { return a * b; }
+long long quotient(long long a, long long b) { return a / b; }
+unsigned long long uquotient(unsigned long long a, unsigned long long b) {
+  return a / b;
+}
+long long remainder(long long a, long long b) { return a % b; }
+unsigned long long uremainder(unsigned long long a, unsigned long long b) {
+  return a % b;
+}
+int main(void) {
+  long long value = 6;
+  return (int)(product(value, 7) + quotient(8, 2)
+    + (long long)uquotient(9, 3) + remainder(9, 2)
+    + (long long)uremainder(9, 2));
+}
+`, 'execute64');
+  const program = parseProgram(emitModule(module));
+  const invoke = (name, left, right) => {
+    const [leftLow, leftHigh] = split64(left);
+    const [rightLow, rightHigh] = split64(right);
+    const [low, high] = runFunction(
+      program,
+      name,
+      [leftLow, leftHigh, rightLow, rightHigh],
+    );
+    return join64(low, high);
+  };
+
+  const pairs = [
+    [0n, 0n], [0n, 1n], [1n, 0n], [1n, 1n], [-1n, 1n], [1n, -1n],
+    [-1n, -1n], [-7n, 2n], [7n, -2n], [-7n, -2n],
+    [0x7FFFFFFFFFFFFFFFn, 3n], [0x8000000000000000n, 1n],
+    [0xFFFFFFFFFFFFFFFFn, 0xFFFFFFFFFFFFFFFFn],
+    [0x0123456789ABCDEFn, 0x10n],
+    [0xDEADBEEFCAFEBABEn, 0x123456789n],
+    [0x8000000000000000n, 0xFFFFFFFFFFFFFFFFn],
+  ];
+  let state = 0x12345678;
+  const next32 = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state;
+  };
+  for (let index = 0; index < 48; index += 1) {
+    pairs.push([
+      (BigInt(next32()) << 32n) | BigInt(next32()),
+      (BigInt(next32()) << 32n) | BigInt(next32()),
+    ]);
+  }
+
+  for (const [left, right] of pairs) {
+    const unsignedLeft = BigInt.asUintN(64, left);
+    const unsignedRight = BigInt.asUintN(64, right);
+    assert.strictEqual(
+      invoke('$iflow$mul64', left, right),
+      BigInt.asUintN(64, unsignedLeft * unsignedRight),
+    );
+    if (unsignedRight === 0n) {
+      for (const name of [
+        '$iflow$udiv64', '$iflow$umod64', '$iflow$div64', '$iflow$mod64',
+      ]) {
+        assert.throws(
+          () => invoke(name, left, right),
+          error => error.code === 'DIVIDE_BY_ZERO',
+          `${name} did not trap on a zero divisor`,
+        );
+      }
+      continue;
+    }
+    assert.strictEqual(
+      invoke('$iflow$udiv64', left, right),
+      unsignedLeft / unsignedRight,
+    );
+    assert.strictEqual(
+      invoke('$iflow$umod64', left, right),
+      unsignedLeft % unsignedRight,
+    );
+    const signedLeft = BigInt.asIntN(64, left);
+    const signedRight = BigInt.asIntN(64, right);
+    assert.strictEqual(
+      invoke('$iflow$div64', left, right),
+      BigInt.asUintN(64, signedLeft / signedRight),
+    );
+    assert.strictEqual(
+      invoke('$iflow$mod64', left, right),
+      BigInt.asUintN(64, signedLeft % signedRight),
+    );
+  }
 });
 
 test('omits 64-bit helpers when no wide product, quotient or remainder exists', () => {

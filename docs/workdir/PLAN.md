@@ -233,12 +233,15 @@ multiplicación, división y módulo se emiten como helpers privados `$iflow$*`
 dentro del programa: suma y desplazamiento para el producto, división
 restauradora de 64 bits y resto como `a - (a / b) * b`; el divisor cero usa un
 `DIVU` nativo para trapar con `DIVIDE_BY_ZERO`. Se emiten solo si el módulo usa
-el operador y siguen el ABI C v3; C3 puede consolidarlos en `libiflow`.
+el operador y siguen el ABI C v3; C3 puede consolidarlos en `libiflow`. La suite
+los ejecuta con un intérprete ISA v3 mínimo y los compara con `BigInt`, porque
+el assembler valida la codificación pero no el comportamiento.
 
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
-y módulo, los datos, las cadenas, la inicialización y copia de agregados, el
-determinismo y la aceptación real del `.flowasm` por el assembler v3. El runner
+y módulo, los datos, las cadenas, la inicialización y copia de agregados, la
+ejecución de los helpers contra `BigInt`, el determinismo y la aceptación real
+del `.flowasm` por el assembler v3. El runner
 de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
 se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
 con `libiflow` son C3.

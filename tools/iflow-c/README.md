@@ -56,7 +56,10 @@ privados `$iflow$*` dentro del programa: multiplicación por suma y
 desplazamiento, división restauradora de 64 bits y resto calculado como
 `a - (a / b) * b`; el divisor cero ejecuta un `DIVU` nativo para trapar con
 `DIVIDE_BY_ZERO`. Los helpers se emiten solo si el módulo usa el operador y
-siguen el ABI C v3. C3 puede consolidarlos en `libiflow` sin cambiar el IR.
+siguen el ABI C v3. C3 puede consolidarlos en `libiflow` sin cambiar el IR. La
+suite los ejecuta con un intérprete ISA v3 mínimo
+(`test/backend/emit/interpreter.js`) y los compara con aritmética `BigInt`,
+porque el assembler valida la codificación pero no el comportamiento.
 
 El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
@@ -129,8 +132,9 @@ layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
 de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
 diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
 exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
-datos/`.bss`, cadenas, inicialización y copia de agregados, determinismo y la
-aceptación real del `.flowasm` por el assembler v3.
+datos/`.bss`, cadenas, inicialización y copia de agregados, la ejecución de
+los helpers de 64 bits contra aritmética `BigInt`, determinismo y la aceptación
+real del `.flowasm` por el assembler v3.
 
 ## Fases
 
