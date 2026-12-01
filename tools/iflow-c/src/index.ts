@@ -1,8 +1,8 @@
 /**
  * Public API of the iFlow C compiler.
  *
- * C0 exposes the frozen contract only. C1 adds the frontend on top of these
- * constants without changing them.
+ * C0 exposes the frozen contract, C1 adds the frontend and C2 adds the
+ * three-address IR plus the baseline scalar `.flowasm` backend.
  */
 export {
   C_ABI,
@@ -47,3 +47,14 @@ export type {
   Token,
   TokenKind,
 } from './frontend';
+
+export {
+  IrBuilder,
+  lowerTranslationUnit,
+  verifyModule,
+} from './ir';
+export type * from './ir';
+export type { LowerResult } from './ir';
+
+export { allocateFrame, emitModule } from './backend';
+export type { EmitOptions, FrameLayout } from './backend';

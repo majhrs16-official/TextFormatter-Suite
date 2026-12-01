@@ -1,0 +1,237 @@
+/**
+ * Target-independent three-address IR.
+ *
+ * C1 produces a typed AST; this layer removes syntax, makes every evaluation
+ * order explicit and keeps memory operations visible. The backend consumes
+ * only this representation and never re-resolves C types.
+ */
+
+import type { SourceLocation } from '../contract';
+import type { CFunctionType, CType } from '../frontend/ctype';
+
+export interface IrRegister {
+  readonly kind: 'register';
+  readonly id: number;
+  readonly type: CType;
+}
+
+export interface IrIntegerConstant {
+  readonly kind: 'integer';
+  readonly value: bigint;
+  readonly type: CType;
+}
+
+export interface IrFloatingConstant {
+  readonly kind: 'floating';
+  readonly value: number;
+  readonly type: CType;
+}
+
+/** Address of a global, function or string literal. */
+export interface IrSymbolConstant {
+  readonly kind: 'symbol';
+  readonly name: string;
+  readonly type: CType;
+}
+
+export type IrValue =
+  | IrRegister
+  | IrIntegerConstant
+  | IrFloatingConstant
+  | IrSymbolConstant;
+
+export type IrUnaryOperator = '-' | '~' | '!';
+
+export type IrBinaryOperator =
+  | '+'
+  | '-'
+  | '*'
+  | '/'
+  | '%'
+  | '&'
+  | '|'
+  | '^'
+  | '<<'
+  | '>>';
+
+export type IrCompareOperator = '==' | '!=' | '<' | '>' | '<=' | '>=';
+
+export interface IrInstructionBase {
+  readonly location: SourceLocation;
+}
+
+export interface IrAllocaInstruction extends IrInstructionBase {
+  readonly kind: 'alloca';
+  readonly dest: IrRegister;
+  readonly allocatedType: CType;
+  readonly size: number;
+  readonly alignment: number;
+}
+
+/** Loads an incoming ABI argument into a register. */
+export interface IrParamInstruction extends IrInstructionBase {
+  readonly kind: 'param';
+  readonly dest: IrRegister;
+  readonly index: number;
+  readonly parameterType: CType;
+}
+
+export interface IrCopyInstruction extends IrInstructionBase {
+  readonly kind: 'copy';
+  readonly dest: IrRegister;
+  readonly source: IrValue;
+}
+
+export interface IrUnaryInstruction extends IrInstructionBase {
+  readonly kind: 'unary';
+  readonly operator: IrUnaryOperator;
+  readonly dest: IrRegister;
+  readonly operand: IrValue;
+  readonly type: CType;
+}
+
+export interface IrBinaryInstruction extends IrInstructionBase {
+  readonly kind: 'binary';
+  readonly operator: IrBinaryOperator;
+  readonly dest: IrRegister;
+  readonly left: IrValue;
+  readonly right: IrValue;
+  /** Type used for the operation after the usual arithmetic conversions. */
+  readonly operandType: CType;
+  readonly type: CType;
+}
+
+export interface IrCompareInstruction extends IrInstructionBase {
+  readonly kind: 'compare';
+  readonly operator: IrCompareOperator;
+  readonly dest: IrRegister;
+  readonly left: IrValue;
+  readonly right: IrValue;
+  readonly operandType: CType;
+  readonly signed: boolean;
+}
+
+export interface IrCastInstruction extends IrInstructionBase {
+  readonly kind: 'cast';
+  readonly dest: IrRegister;
+  readonly source: IrValue;
+  readonly from: CType;
+  readonly to: CType;
+}
+
+export interface IrLoadInstruction extends IrInstructionBase {
+  readonly kind: 'load';
+  readonly dest: IrRegister;
+  readonly address: IrValue;
+  readonly type: CType;
+  readonly volatile: boolean;
+}
+
+export interface IrStoreInstruction extends IrInstructionBase {
+  readonly kind: 'store';
+  readonly address: IrValue;
+  readonly value: IrValue;
+  readonly type: CType;
+  readonly volatile: boolean;
+}
+
+export interface IrCallInstruction extends IrInstructionBase {
+  readonly kind: 'call';
+  readonly dest: IrRegister | null;
+  readonly callee: IrValue;
+  readonly arguments: readonly IrValue[];
+  readonly functionType: CFunctionType;
+}
+
+export type IrInstruction =
+  | IrAllocaInstruction
+  | IrParamInstruction
+  | IrCopyInstruction
+  | IrUnaryInstruction
+  | IrBinaryInstruction
+  | IrCompareInstruction
+  | IrCastInstruction
+  | IrLoadInstruction
+  | IrStoreInstruction
+  | IrCallInstruction;
+
+export interface IrJumpTerminator {
+  readonly kind: 'jump';
+  readonly target: string;
+}
+
+export interface IrBranchTerminator {
+  readonly kind: 'branch';
+  readonly condition: IrValue;
+  readonly whenTrue: string;
+  readonly whenFalse: string;
+}
+
+export interface IrReturnTerminator {
+  readonly kind: 'return';
+  readonly value: IrValue | null;
+}
+
+export interface IrUnreachableTerminator {
+  readonly kind: 'unreachable';
+}
+
+export type IrTerminator =
+  | IrJumpTerminator
+  | IrBranchTerminator
+  | IrReturnTerminator
+  | IrUnreachableTerminator;
+
+export interface IrBlock {
+  readonly label: string;
+  readonly instructions: IrInstruction[];
+  terminator: IrTerminator | null;
+}
+
+export interface IrParameter {
+  readonly name: string | null;
+  readonly type: CType;
+  readonly symbol: string;
+}
+
+export interface IrFunction {
+  readonly name: string;
+  readonly type: CFunctionType;
+  readonly parameters: readonly IrParameter[];
+  readonly blocks: IrBlock[];
+  readonly entry: string;
+}
+
+export interface IrDataPiece {
+  readonly offset: number;
+  readonly bytes?: readonly number[];
+  readonly word?: {
+    readonly symbol?: string;
+    readonly value?: bigint;
+  };
+}
+
+export interface IrGlobalInitializer {
+  readonly size: number;
+  readonly pieces: readonly IrDataPiece[];
+}
+
+export interface IrGlobal {
+  readonly name: string;
+  readonly type: CType;
+  readonly linkage: 'external' | 'internal';
+  readonly initializer: IrGlobalInitializer | null;
+}
+
+export interface IrStringConstant {
+  readonly name: string;
+  readonly bytes: readonly number[];
+}
+
+export interface IrModule {
+  readonly name: string;
+  readonly entry: string | null;
+  readonly functions: readonly IrFunction[];
+  readonly globals: readonly IrGlobal[];
+  readonly strings: readonly IrStringConstant[];
+}

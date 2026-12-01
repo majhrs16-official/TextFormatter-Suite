@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` para el primer slice escalar.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -16,7 +16,38 @@ El host nunca compila C.
 
 C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contrato
 vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
-entrega el frontend completo hasta el AST tipado; todavía no emite `.flowasm`.
+entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
+direcciones y un backend `.flowasm` v3 para el primer slice escalar; todavía no
+cierra el alcance completo de C2.
+
+## C2 en curso: slice escalar
+
+El slice implementado baja a IR y emite `.flowasm` v3 para:
+
+- enteros de 32 bits con signo y sin signo, `_Bool`, `char`, `short`, `int`,
+  `long`, `enum` y punteros de 32 bits;
+- arrays, `struct` y `union` direccionables, con acceso campo a campo;
+- declaraciones locales, parámetros, funciones, llamadas directas y por puntero;
+- `if`, `while`, `do/while`, `for`, `switch` con `case`/`default`, `goto`,
+  `break` y `continue`, incluidos destinos anidados en bucles o condicionales;
+- globales inicializados y en `.bss`, literales de cadena y punteros a globales,
+  arrays, funciones y cadenas;
+- conversiones escalares, operaciones aritméticas, comparaciones, lógica de
+  cortocircuito y asignaciones compuestas.
+
+El ABI C v3 se aplica con argumentos de derecha a izquierda, relleno de 4 bytes
+cuando el número de argumentos es impar, limpieza del llamador y retorno en
+`R0`. El baseline usa frame por función, spill de todos los registros virtuales
+y `R0`/`R1`/`R2` como scratch fijo.
+
+El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
+enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
+codificador y productor de ROM.
+
+Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
+`double` y 64 bits, atómicos, ensamblador inline, `static` de bloque, literales
+compuestos, copias e inicializadores agregados y agregados por valor. Falta
+completar el resto de C2 antes de cerrarlo.
 
 ## Contrato C0
 
@@ -52,25 +83,33 @@ objeto/linker separados, constructores globales y `-ffast-math`.
 ## Uso
 
 ```bash
-cd tools/iflow-c
+cd tools/iflow-compiler
+npm install
+npm run build
+
+cd ../iflow-c
 npm install
 npm run build
 npm test
 ```
 
-`npm test` ejecuta los tests de contrato, lexer, preprocesador, parser y
-semántico sobre `dist/`. El runner de contrato verifica tamaños, alineación,
-registros, pila, retornos, features, exclusiones, diagnósticos, CLI y
-determinismo. El runner del lexer cubre tokens, ubicaciones, comentarios,
-empalmes de línea, trígrafos, dígrafos, prefijos de literal, nombres universales
-y errores explícitos. El runner del preprocesador cubre macros de objeto/función,
-`#`/`##`, includes, `#pragma once`, guardas, condicionales, expresiones y errores
-explícitos. El runner del parser cubre declaradores, typedefs y su sombreado,
-agregados, inicializadores, expresiones, control de flujo, `_Static_assert`, asm
-inline y los diagnósticos de exclusión y sintaxis. El runner semántico cubre
-tipos, layouts, ámbitos, linkage, expresiones, conversiones, inicializadores,
-elisión de llaves, designadores, control de flujo, asm inline, `_Static_assert`
-y los diagnósticos con fase y ubicación.
+`npm test` ejecuta los tests de contrato, lexer, preprocesador, parser,
+semántico y backend sobre `dist/`. El runner de backend necesita el assembler v3
+compilado en `tools/iflow-compiler/dist/v3`; si falta, falla explícitamente. El
+runner de contrato verifica tamaños, alineación, registros, pila, retornos,
+features, exclusiones, diagnósticos, CLI y determinismo. El runner del lexer
+cubre tokens, ubicaciones, comentarios, empalmes de línea, trígrafos, dígrafos,
+prefijos de literal, nombres universales y errores explícitos. El runner del
+preprocesador cubre macros de objeto/función, `#`/`##`, includes,
+`#pragma once`, guardas, condicionales, expresiones y errores explícitos. El
+runner del parser cubre declaradores, typedefs y su sombreado, agregados,
+inicializadores, expresiones, control de flujo, `_Static_assert`, asm inline y
+los diagnósticos de exclusión y sintaxis. El runner semántico cubre tipos,
+layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
+de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
+diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
+exclusiones explícitas, el frame, el ABI de llamadas, datos/`.bss`, cadenas,
+determinismo y la aceptación real del `.flowasm` por el assembler v3.
 
 ## Fases
 
@@ -78,7 +117,7 @@ y los diagnósticos con fase y ubicación.
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
-| C2 | IR de tres direcciones y backend `.flowasm` | Pendiente |
+| C2 | IR de tres direcciones y backend `.flowasm` | En curso: primer slice escalar |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |
