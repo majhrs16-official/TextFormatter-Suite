@@ -377,7 +377,7 @@ function runFunction(program, name, args, options = {}) {
       flags.V = 0;
       continue;
     }
-    if ((match = /^(JZ|JNZ|JB|JHI|JMP)\s+(\S+)$/.exec(line))) {
+    if ((match = /^(JZ|JNZ|JB|JHI|JLS|JAE|JLT|JGT|JLE|JGE|JMP)\s+(\S+)$/.exec(line))) {
       const target = program.labels.get(match[2]);
       if (target === undefined) {
         throw new Error(`unknown label '${match[2]}'`);
@@ -386,7 +386,13 @@ function runFunction(program, name, args, options = {}) {
         || (match[1] === 'JZ' && flags.Z === 1)
         || (match[1] === 'JNZ' && flags.Z === 0)
         || (match[1] === 'JB' && flags.C === 0)
-        || (match[1] === 'JHI' && flags.C === 1 && flags.Z === 0);
+        || (match[1] === 'JHI' && flags.C === 1 && flags.Z === 0)
+        || (match[1] === 'JLS' && (flags.C === 0 || flags.Z === 1))
+        || (match[1] === 'JAE' && flags.C === 1)
+        || (match[1] === 'JLT' && flags.N !== flags.V)
+        || (match[1] === 'JGT' && flags.Z === 0 && flags.N === flags.V)
+        || (match[1] === 'JLE' && (flags.Z === 1 || flags.N !== flags.V))
+        || (match[1] === 'JGE' && flags.N === flags.V);
       if (jump) {
         pc = target;
       }

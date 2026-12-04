@@ -2,7 +2,8 @@
  * Baseline frame allocation for the spill-all backend.
  *
  * Every virtual register receives a naturally sized slot (4 bytes for the
- * 32-bit scalar slice, 8 bytes for 64-bit integers) and every `alloca`
+ * 32-bit scalar slice, 8 bytes for 64-bit integers and floating values) and
+ * every `alloca`
  * receives a naturally aligned region. No virtual register is kept in a
  * physical register across instructions: the emitter always reloads from the
  * frame, which keeps calls, branches and loops trivially correct at `-O0`.

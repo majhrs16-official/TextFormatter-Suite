@@ -6,11 +6,13 @@
  * global/string construct, plus aggregate initialization, assignment,
  * conditional values, byte copies, block-scope static storage, compound
  * literals, inline assembly and `struct`/`union` parameters and returns by
- * value. Floating point and unsupported constructs fail with a located lowering
- * diagnostic instead of being miscompiled. Atomic objects are limited to
- * 32-bit scalars and lower to explicit atomic load, store and read-modify-write
- * IR. Aggregate arguments are copied by the caller and passed through the ABI
- * hidden pointer; an aggregate return uses the caller-provided hidden result
+ * value. Floating values are stored, passed, returned, negated and compared;
+ * floating arithmetic and runtime conversions still fail with a located
+ * lowering diagnostic instead of being miscompiled. Atomic objects are limited
+ * to 32-bit scalars and lower to explicit atomic load, store and
+ * read-modify-write IR. Aggregate arguments are copied by the caller and passed
+ * through the ABI hidden pointer; an aggregate return uses the caller-provided
+ * hidden result
  * pointer as the first argument.
  */
 
@@ -21,6 +23,7 @@ import {
   type SourceLocation,
 } from '../contract';
 import type * as typed from '../frontend/typed-ast';
+import { encodeFloatBytes } from '../floating';
 import {
   createPointerType,
   createPrimitiveType,
@@ -52,6 +55,7 @@ import type {
   IrDataPiece,
   IrFunction,
   IrGlobal,
+  IrFloatingConstant,
   IrGlobalInitializer,
   IrIntegerConstant,
   IrModule,
@@ -91,6 +95,7 @@ interface SwitchContext {
 const INT_TYPE = createPrimitiveType('int');
 const LONG_TYPE = createPrimitiveType('long');
 const UNSIGNED_LONG_TYPE = createPrimitiveType('unsigned long');
+const BOOL_TYPE = createPrimitiveType('_Bool');
 
 export function lowerTranslationUnit(
   unit: typed.TypedTranslationUnit,
@@ -1534,6 +1539,10 @@ class Lowerer {
       );
     }
     const targetType = valueType(lvalue.type);
+    if (isFloatingType(targetType)) {
+      this.unsupported(location, `floating-point '${operator}'`);
+      return this.voidValue();
+    }
     const current = this.loadAddress(
       lvalue.address,
       lvalue.type,
@@ -1863,6 +1872,13 @@ class Lowerer {
       ? valueType(expression.type)
       : usualArithmeticType(leftType, rightType);
     this.ensureScalar(operationType, expression.location);
+    if (isFloatingType(valueType(operationType))) {
+      this.unsupported(
+        expression.location,
+        `floating-point operator '${expression.operator}'`,
+      );
+      return this.voidValue();
+    }
     const left = this.convert(
       this.lowerExpression(expression.left),
       expression.left.type,
@@ -2088,6 +2104,13 @@ class Lowerer {
     }
     if (isAtomicType(lvalue.type)) {
       return this.lowerAtomicCompoundAssignment(expression, lvalue);
+    }
+    if (isFloatingType(targetType)) {
+      this.unsupported(
+        expression.location,
+        `floating-point compound assignment '${expression.operator}'`,
+      );
+      return this.voidValue();
     }
     const operator = expression.operator.slice(0, -1) as
       | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>';
@@ -2597,6 +2620,41 @@ class Lowerer {
       );
       return value;
     }
+    if (isFloatingType(from) || isFloatingType(to)) {
+      if (sameCType(to, BOOL_TYPE)) {
+        if (value.kind === 'floating' || value.kind === 'integer') {
+          const truth = value.kind === 'floating'
+            ? value.value !== 0
+            : value.value !== 0n;
+          return this.integerConstant(truth ? 1n : 0n, BOOL_TYPE);
+        }
+        if (!isFloatingType(from)) {
+          this.unsupported(
+            location,
+            `conversion from '${formatCType(fromType)}' to '${formatCType(toType)}'`,
+          );
+          return value;
+        }
+        return this.withType(
+          this.emitCompare(
+            '!=',
+            value,
+            { kind: 'floating', value: 0, type: from },
+            from,
+            location,
+          ),
+          BOOL_TYPE,
+        );
+      }
+      if (value.kind === 'floating' || value.kind === 'integer') {
+        return this.convertFloatingConstant(value, to, location);
+      }
+      this.unsupported(
+        location,
+        `conversion from '${formatCType(fromType)}' to '${formatCType(toType)}'`,
+      );
+      return value;
+    }
     this.ensureScalar(to, location);
     const builder = this.requireBuilder();
     const dest = builder.temp(to);
@@ -2609,6 +2667,51 @@ class Lowerer {
       location,
     });
     return dest;
+  }
+
+  /**
+   * Constant numeric conversions are folded in the lowering layer so a literal
+   * such as `float x = 1;` never needs a runtime int-to-soft-float helper.
+   * Runtime conversions stay explicit diagnostics until the soft-float slice
+   * provides them.
+   */
+  private convertFloatingConstant(
+    value: IrIntegerConstant | IrFloatingConstant,
+    to: CType,
+    location: SourceLocation,
+  ): IrValue {
+    const numeric = value.kind === 'integer'
+      ? Number(value.value)
+      : value.value;
+    if (isFloatingType(to)) {
+      const converted = to.name === 'float' ? Math.fround(numeric) : numeric;
+      return { kind: 'floating', value: converted, type: to };
+    }
+    if (!isIntegerType(to)) {
+      this.unsupported(
+        location,
+        `conversion from '${formatCType(value.type)}' to '${formatCType(to)}'`,
+      );
+      return this.integerConstant(0n, INT_TYPE);
+    }
+    if (!Number.isFinite(numeric)) {
+      this.unsupported(
+        location,
+        `non-finite floating constant converted to '${formatCType(to)}'`,
+      );
+      return this.integerConstant(0n, to);
+    }
+    if (to.name === '_Bool') {
+      return this.integerConstant(numeric === 0 ? 0n : 1n, to);
+    }
+    const bits = (to.size ?? 4) * 8;
+    const modulus = 1n << BigInt(bits);
+    let integer = BigInt(Math.trunc(numeric));
+    integer = ((integer % modulus) + modulus) % modulus;
+    if (to.signed && integer >= (1n << BigInt(bits - 1))) {
+      integer -= modulus;
+    }
+    return this.integerConstant(integer, to);
   }
 
   private toBoolean(
@@ -2629,6 +2732,9 @@ class Lowerer {
     const value = this.lowerExpression(expression);
     if (!this.ensureScalar(expression.type, expression.location)) {
       return this.integerConstant(0n, INT_TYPE);
+    }
+    if (isFloatingType(valueType(expression.type))) {
+      return this.toBoolean(value, expression.type, expression.location);
     }
     return value;
   }
@@ -2943,6 +3049,18 @@ class Lowerer {
       );
       return null;
     }
+    if (isFloatingType(target)) {
+      const numeric = constant.kind === 'floating'
+        ? constant.value
+        : Number(constant.value);
+      return {
+        offset,
+        bytes: encodeFloatBytes(
+          target.name === 'float' ? Math.fround(numeric) : numeric,
+          size === 8 ? 8 : 4,
+        ),
+      };
+    }
     if (constant.kind !== 'integer') {
       this.unsupported(location, 'floating-point global initializer');
       return null;
@@ -3107,16 +3225,12 @@ class Lowerer {
     const value = valueType(type);
     return isIntegerType(value)
       || isEnumType(value)
-      || isPointerType(value);
+      || isPointerType(value)
+      || isFloatingType(value);
   }
 
   private ensureScalar(type: CType, location: SourceLocation): boolean {
-    const value = valueType(type);
-    if (isFloatingType(value)) {
-      this.unsupported(location, 'floating-point lowering');
-      return false;
-    }
-    if (!this.isScalarValueType(value)) {
+    if (!this.isScalarValueType(valueType(type))) {
       this.unsupported(location, `scalar lowering for '${formatCType(type)}'`);
       return false;
     }
@@ -3126,11 +3240,6 @@ class Lowerer {
   private rejectUnsupportedValue(type: CType, location: SourceLocation): void {
     if (isAtomicType(type)) {
       this.requireSupportedAtomic(type, location);
-      return;
-    }
-    const value = valueType(type);
-    if (isFloatingType(value)) {
-      this.unsupported(location, 'floating-point value');
       return;
     }
   }
@@ -3145,7 +3254,7 @@ class Lowerer {
     location: SourceLocation,
   ): boolean {
     const target = valueType(type);
-    if (!this.isScalarValueType(target)) {
+    if (!this.isScalarValueType(target) || isFloatingType(target)) {
       this.unsupported(location, `atomic object of '${formatCType(type)}'`);
       return false;
     }

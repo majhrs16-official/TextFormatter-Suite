@@ -24,11 +24,13 @@ import type {
 import {
   formatCType,
   isEnumType,
+  isFloatingType,
   isIntegerType,
   isPointerType,
   valueType,
   type CType,
 } from '../frontend/ctype';
+import { encodeFloatBits } from '../floating';
 import { verifyModule } from '../ir/verify';
 import {
   collectInteger64Helpers,
@@ -252,7 +254,7 @@ class FunctionEmitter {
         }
         case 'return':
           if (terminator.value !== null) {
-            if (is64BitScalar(terminator.value.type)) {
+            if (isWideScalar(terminator.value.type)) {
               this.loadValuePair(terminator.value, 'R0', 'R1');
             } else {
               this.loadValue(terminator.value, 'R0');
@@ -286,7 +288,7 @@ class FunctionEmitter {
           );
         }
         const address = ARGUMENT_BASE_OFFSET + offset;
-        if (is64BitScalar(instruction.parameterType)) {
+        if (isWideScalar(instruction.parameterType)) {
           this.line(`MOV R0, [${FRAME_POINTER} + ${address}]`);
           this.line(
             `MOV R1, [${FRAME_POINTER} + ${address + ARGUMENT_SLOT_BYTES}]`,
@@ -300,7 +302,7 @@ class FunctionEmitter {
         break;
       }
       case 'copy':
-        if (is64BitScalar(instruction.dest.type)) {
+        if (isWideScalar(instruction.dest.type)) {
           this.loadValuePair(instruction.source, 'R0', 'R1');
           this.storeValuePair(instruction.dest.id, 'R0', 'R1');
         } else {
@@ -320,7 +322,15 @@ class FunctionEmitter {
         this.emitBinary(instruction);
         break;
       case 'compare':
-        if (is64BitScalar(instruction.operandType)) {
+        if (isFloatingType(valueType(instruction.operandType))) {
+          this.emitCompareFloat(
+            instruction.operator,
+            instruction.left,
+            instruction.right,
+            instruction.operandType,
+            instruction.dest.id,
+          );
+        } else if (is64BitInteger(instruction.operandType)) {
           this.emitCompare64(
             instruction.operator,
             instruction.left,
@@ -347,7 +357,7 @@ class FunctionEmitter {
         );
         break;
       case 'load': {
-        if (is64BitScalar(instruction.type)) {
+        if (isWideScalar(instruction.type)) {
           this.loadValue(instruction.address, 'R2');
           this.line('MOV R0, [R2]');
           this.line(`MOV R1, [R2 + ${ARGUMENT_SLOT_BYTES}]`);
@@ -362,7 +372,7 @@ class FunctionEmitter {
         break;
       }
       case 'store':
-        if (is64BitScalar(instruction.type)) {
+        if (isWideScalar(instruction.type)) {
           this.loadValue(instruction.address, 'R2');
           this.loadValuePair(instruction.value, 'R0', 'R1');
           this.line('MOV [R2], R0');
@@ -598,7 +608,24 @@ class FunctionEmitter {
     type: CType,
     dest: number,
   ): void {
-    if (is64BitScalar(type)) {
+    if (isFloatingType(valueType(type))) {
+      if (operator !== '-') {
+        throw new Error(
+          `floating-point unary '${operator}' is not implemented`,
+        );
+      }
+      if (isWideScalar(type)) {
+        this.loadValuePair(operand, 'R0', 'R1');
+        this.line('XOR R1, 0x80000000');
+        this.storeValuePair(dest, 'R0', 'R1');
+      } else {
+        this.loadValue(operand, 'R0');
+        this.line('XOR R0, 0x80000000');
+        this.storeRegister(dest, 'R0');
+      }
+      return;
+    }
+    if (is64BitInteger(type)) {
       this.emitUnary64(operator, operand, dest);
       return;
     }
@@ -652,7 +679,12 @@ class FunctionEmitter {
   }
 
   private emitBinary(instruction: Extract<IrInstruction, { kind: 'binary' }>): void {
-    if (is64BitScalar(instruction.operandType)) {
+    if (isFloatingType(valueType(instruction.operandType))) {
+      throw new Error(
+        `floating-point operator '${instruction.operator}' has no C2 helper`,
+      );
+    }
+    if (is64BitInteger(instruction.operandType)) {
       this.emitBinary64(instruction);
       return;
     }
@@ -879,6 +911,191 @@ class FunctionEmitter {
     this.storeRegister(dest, 'R0');
   }
 
+  /**
+   * IEEE-754 ordered comparison implemented with integer operations.
+   *
+   * NaN is detected as a magnitude greater than infinity; zeros are normalized
+   * so -0.0 compares equal to +0.0; then each finite/infinite bit pattern is
+   * mapped to a monotonically sortable unsigned key. The mapped keys are
+   * compared with unsigned branches, which also orders negative values before
+   * positive ones.
+   */
+  private emitCompareFloat(
+    operator: IrCompareOperator,
+    left: IrValue,
+    right: IrValue,
+    type: CType,
+    dest: number,
+  ): void {
+    const wide = isWideScalar(type);
+    const unordered = this.newLabel();
+    const whenTrue = this.newLabel();
+    const whenFalse = this.newLabel();
+    const end = this.newLabel();
+    if (!wide) {
+      this.loadValue(left, 'R0');
+      this.loadValue(right, 'R1');
+      this.emitFloatNanCheck32('R0', unordered);
+      this.emitFloatNanCheck32('R1', unordered);
+      this.emitFloatZeroNormalize32('R0');
+      this.emitFloatZeroNormalize32('R1');
+      this.emitFloatSortKey32('R0', 'R2');
+      this.emitFloatSortKey32('R1', 'R3');
+      this.line('CMP R2, R3');
+      this.line(`${floatOrderJump(operator)} ${whenTrue}`);
+      this.line(`JMP ${whenFalse}`);
+    } else {
+      this.loadValuePair(left, 'R0', 'R1');
+      this.loadValuePair(right, 'R2', 'R3');
+      this.emitFloatNanCheck64('R1', 'R0', unordered);
+      this.emitFloatNanCheck64('R3', 'R2', unordered);
+      this.emitFloatZeroNormalize64('R1', 'R0');
+      this.emitFloatZeroNormalize64('R3', 'R2');
+      this.emitFloatSortKey64('R1', 'R0');
+      this.emitFloatSortKey64('R3', 'R2');
+      this.emitFloatOrderedJump64(operator, whenTrue, whenFalse);
+    }
+    this.line(`${unordered}:`);
+    this.line(`MOV R0, ${operator === '!=' ? 1 : 0}`);
+    this.line(`JMP ${end}`);
+    this.line(`${whenTrue}:`);
+    this.line('MOV R0, 1');
+    this.line(`JMP ${end}`);
+    this.line(`${whenFalse}:`);
+    this.line('MOV R0, 0');
+    this.line(`${end}:`);
+    this.storeRegister(dest, 'R0');
+  }
+
+  /** NaN iff the 32-bit magnitude is strictly greater than infinity. */
+  private emitFloatNanCheck32(register: string, unordered: string): void {
+    this.line(`MOV R4, ${register}`);
+    this.line('AND R4, 0x7FFFFFFF');
+    this.line('CMP R4, 0x7F800000');
+    this.line(`JHI ${unordered}`);
+  }
+
+  /** NaN iff (high:low) magnitude is strictly greater than infinity. */
+  private emitFloatNanCheck64(
+    high: string,
+    low: string,
+    unordered: string,
+  ): void {
+    const done = this.newLabel();
+    this.line(`MOV R4, ${high}`);
+    this.line('AND R4, 0x7FFFFFFF');
+    this.line('CMP R4, 0x7FF00000');
+    this.line(`JHI ${unordered}`);
+    this.line(`JLT ${done}`);
+    this.line(`CMP ${low}, 0`);
+    this.line(`JNZ ${unordered}`);
+    this.line(`${done}:`);
+  }
+
+  private emitFloatZeroNormalize32(register: string): void {
+    const done = this.newLabel();
+    this.line(`MOV R4, ${register}`);
+    this.line('AND R4, 0x7FFFFFFF');
+    this.line(`JNZ ${done}`);
+    this.line(`MOV ${register}, 0`);
+    this.line(`${done}:`);
+  }
+
+  private emitFloatZeroNormalize64(high: string, low: string): void {
+    const done = this.newLabel();
+    this.line(`MOV R4, ${high}`);
+    this.line('AND R4, 0x7FFFFFFF');
+    this.line(`JNZ ${done}`);
+    this.line(`CMP ${low}, 0`);
+    this.line(`JNZ ${done}`);
+    this.line(`MOV ${high}, 0`);
+    this.line(`MOV ${low}, 0`);
+    this.line(`${done}:`);
+  }
+
+  private emitFloatSortKey32(source: string, target: string): void {
+    const positive = this.newLabel();
+    const done = this.newLabel();
+    this.line(`MOV ${target}, ${source}`);
+    this.line(`MOV R4, ${target}`);
+    this.line('AND R4, 0x80000000');
+    this.line(`JZ ${positive}`);
+    this.line(`XOR ${target}, 0xFFFFFFFF`);
+    this.line(`JMP ${done}`);
+    this.line(`${positive}:`);
+    this.line(`OR ${target}, 0x80000000`);
+    this.line(`${done}:`);
+  }
+
+  private emitFloatSortKey64(high: string, low: string): void {
+    const positive = this.newLabel();
+    const done = this.newLabel();
+    this.line(`MOV R4, ${high}`);
+    this.line('AND R4, 0x80000000');
+    this.line(`JZ ${positive}`);
+    this.line(`XOR ${high}, 0xFFFFFFFF`);
+    this.line(`XOR ${low}, 0xFFFFFFFF`);
+    this.line(`JMP ${done}`);
+    this.line(`${positive}:`);
+    this.line(`OR ${high}, 0x80000000`);
+    this.line(`${done}:`);
+  }
+
+  private emitFloatOrderedJump64(
+    operator: IrCompareOperator,
+    whenTrue: string,
+    whenFalse: string,
+  ): void {
+    switch (operator) {
+      case '==':
+        this.line('CMP R1, R3');
+        this.line(`JNZ ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JZ ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '!=':
+        this.line('CMP R1, R3');
+        this.line(`JNZ ${whenTrue}`);
+        this.line('CMP R0, R2');
+        this.line(`JNZ ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '<':
+        this.line('CMP R1, R3');
+        this.line(`JB ${whenTrue}`);
+        this.line(`JHI ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JB ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '>':
+        this.line('CMP R1, R3');
+        this.line(`JHI ${whenTrue}`);
+        this.line(`JB ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JHI ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '<=':
+        this.line('CMP R1, R3');
+        this.line(`JB ${whenTrue}`);
+        this.line(`JHI ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JLS ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+      case '>=':
+        this.line('CMP R1, R3');
+        this.line(`JHI ${whenTrue}`);
+        this.line(`JB ${whenFalse}`);
+        this.line('CMP R0, R2');
+        this.line(`JAE ${whenTrue}`);
+        this.line(`JMP ${whenFalse}`);
+        break;
+    }
+  }
+
   private emitCall(
     callee: IrValue,
     args: readonly IrValue[],
@@ -928,7 +1145,7 @@ class FunctionEmitter {
       this.line(`ADD ${STACK_POINTER}, ${layout.size}`);
     }
     if (dest !== null) {
-      if (is64BitScalar(resultType)) {
+      if (isWideScalar(resultType)) {
         this.storeValuePair(dest, 'R0', 'R1');
       } else {
         this.canonicalizeRegister(resultType, 'R0');
@@ -952,8 +1169,14 @@ class FunctionEmitter {
     source: IrValue,
     dest: number,
   ): void {
-    const from64 = is64BitScalar(from);
-    const to64 = is64BitScalar(to);
+    if (isFloatingType(valueType(from)) || isFloatingType(valueType(to))) {
+      throw new Error(
+        `floating-point conversion from '${formatCType(from)}' to `
+        + `'${formatCType(to)}' has no C2 helper`,
+      );
+    }
+    const from64 = is64BitInteger(from);
+    const to64 = is64BitInteger(to);
     if (!from64 && !to64) {
       this.loadValue(source, 'R0');
       this.castRegister(from, to, 'R0');
@@ -1053,7 +1276,7 @@ class FunctionEmitter {
   }
 
   private loadCondition(value: IrValue): void {
-    if (is64BitScalar(value.type)) {
+    if (is64BitInteger(value.type)) {
       this.loadValuePair(value, 'R0', 'R1');
       this.line('OR R0, R1');
       return;
@@ -1067,7 +1290,7 @@ class FunctionEmitter {
         this.loadRegister(value.id, register);
         break;
       case 'integer':
-        if (is64BitScalar(value.type)) {
+        if (is64BitInteger(value.type)) {
           throw new Error('64-bit integer requires a register pair');
         }
         this.line(`MOV ${register}, ${formatImmediate(value.value)}`);
@@ -1077,8 +1300,14 @@ class FunctionEmitter {
         break;
       case 'aggregate':
         throw new Error('aggregate values are only valid as memcpy operands');
-      case 'floating':
-        throw new Error('floating-point values are outside the C2 backend');
+      case 'floating': {
+        if (value.type.size !== 4) {
+          throw new Error('64-bit floating constants require a register pair');
+        }
+        const bits = encodeFloatBits(value.value, 4);
+        this.line(`MOV ${register}, ${formatImmediate(bits)}`);
+        break;
+      }
     }
   }
 
@@ -1109,8 +1338,15 @@ class FunctionEmitter {
         throw new Error('symbol constants are 32-bit addresses');
       case 'aggregate':
         throw new Error('aggregate values are only valid as memcpy operands');
-      case 'floating':
-        throw new Error('floating-point values are outside the C2 backend');
+      case 'floating': {
+        if (value.type.size !== 8) {
+          throw new Error('32-bit floating constant loaded as a register pair');
+        }
+        const bits = encodeFloatBits(value.value, 8);
+        this.line(`MOV ${low}, ${formatImmediate(bits & 0xFFFFFFFFn)}`);
+        this.line(`MOV ${high}, ${formatImmediate(bits >> 32n)}`);
+        break;
+      }
     }
   }
 
@@ -1202,9 +1438,14 @@ function argumentSlotSize(type: CType): number {
   return value.size === 8 ? 8 : 4;
 }
 
-function is64BitScalar(type: CType): boolean {
+function is64BitInteger(type: CType): boolean {
   const value = valueType(type);
   return isIntegerType(value) && value.size === 8;
+}
+
+function isWideScalar(type: CType): boolean {
+  const value = valueType(type);
+  return (isIntegerType(value) || isFloatingType(value)) && value.size === 8;
 }
 
 function alignUp(value: number, alignment: number): number {
@@ -1233,6 +1474,23 @@ function binaryMnemonic(operator: IrBinaryOperator, signed: boolean): string {
       return 'SHL';
     case '>>':
       return signed ? 'SAR' : 'SHR';
+  }
+}
+
+function floatOrderJump(operator: IrCompareOperator): string {
+  switch (operator) {
+    case '==':
+      return 'JZ';
+    case '!=':
+      return 'JNZ';
+    case '<':
+      return 'JB';
+    case '>':
+      return 'JHI';
+    case '<=':
+      return 'JLS';
+    case '>=':
+      return 'JAE';
   }
 }
 

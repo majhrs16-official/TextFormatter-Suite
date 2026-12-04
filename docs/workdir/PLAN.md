@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline y atómico de 32 bits verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómico de 32 bits verificado y flotante parcial (almacenamiento, ABI, negación y comparación) | Completar la aritmética y conversiones soft-float de C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -271,16 +271,22 @@ almacén de salida `r` generado fuera del IR atómico.
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
 y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 32 bits en
 IR y en ejecución, los datos, las cadenas, la inicialización y copia de
-agregados, el paso y retorno de agregados por valor con puntero oculto, la
+agregados, el paso y retorno de agregados por valor con puntero oculto, el
+almacenamiento, ABI, negación y comparación de `float`/`double`, la
 ejecución de los helpers contra `BigInt`, el determinismo y la
 aceptación real del `.flowasm` por el assembler v3. El runner
 de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
 se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
 con `libiflow` son C3.
 
-Fuera del slice y con `IFC0008` localizado: valores `float` y `double`,
-atómicos de 1, 2 u 8 bytes e intercambio/CAS atómicos sin superficie C. Los
-inicializadores globales de
+El slice flotante implementado cubre constantes, inicializadores locales y
+globales, carga, almacenamiento, paso y retorno por el ABI, negación unaria y
+comparaciones IEEE-754 con detección de NaN y normalización de `-0.0`. La
+aritmética (`+`, `-`, `*`, `/`), `++`/`--`, las asignaciones compuestas y las
+conversiones de runtime entre entero y flotante o entre `float` y `double`
+siguen fuera y fallan con `IFC0008` localizado; necesitan los helpers
+soft-float. También siguen fuera los atómicos de 1, 2 u 8 bytes y el
+intercambio/CAS atómico sin superficie C. Los inicializadores globales de
 agregados se aplanan a piezas; una expresión agregada no constante, un
 inicializador agregado de archivo desde una expresión o un solapamiento parcial
 de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese

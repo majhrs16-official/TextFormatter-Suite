@@ -88,9 +88,17 @@ El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
-Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double`, atómicos de 1, 2 u 8 bytes e intercambio/CAS atómicos sin superficie
-C. Los
+El slice flotante actual cubre valores `float` binary32 y `double`/`long
+double` binary64 en constantes, inicializadores locales y globales, carga,
+almacenamiento, paso y retorno por el ABI (pila para argumentos y
+`R0`/`R1:R0` para retorno), negación unaria y comparaciones `==`, `!=`, `<`,
+`>`, `<=`, `>=` con detección de NaN y normalización de `-0.0`. La comparación
+mapea cada patrón IEEE-754 a una clave entera ordenable y no altera los bits
+almacenados. Las conversiones de runtime entre entero y flotante o entre
+`float` y `double`, la aritmética (`+`, `-`, `*`, `/`), `++`/`--` y las
+asignaciones compuestas flotantes fallan con `IFC0008` hasta que lleguen los
+helpers soft-float. Siguen fuera del slice los atómicos de 1, 2 u 8 bytes y el
+intercambio/CAS atómico sin superficie C. Los
 inicializadores globales de agregados se aplanan a piezas de datos; una
 expresión agregada no constante, un inicializador agregado de archivo desde una
 expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta

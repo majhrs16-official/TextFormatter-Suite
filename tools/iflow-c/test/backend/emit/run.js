@@ -665,6 +665,51 @@ int main(void) {
   assert.strictEqual(result, 19761);
 });
 
+test('emits and executes floating storage, ABI, negation and comparisons', () => {
+  const module = compile(`
+float globalf = 1.5f;
+double globald = -2.5;
+float identityf(float value) { return value; }
+double identityd(double value) { return value; }
+double negated(double value) { return -value; }
+union float_bits { unsigned u; float f; };
+int main(void) {
+  float a = 1.5f;
+  double b = 2.5;
+  double c = negated(b);
+  float zeroValue = 0.0f;
+  float negZero = -zeroValue;
+  union float_bits bits;
+  bits.u = 0x7FC00000;
+  float notNumber = bits.f;
+  float fromInt = 1;
+  double fromFloat = 1.5f;
+  int truncated = 2.9f;
+  int exact = a == a;
+  int converted = (fromInt == 1.0f) + (fromFloat == 1.5)
+    + (truncated == 2);
+  int ordered = c < b;
+  int zero = negZero == zeroValue;
+  int nan = notNumber != notNumber;
+  int nanOrdered = notNumber < 1.0f;
+  int passf = identityf(a) == a;
+  int passd = identityd(c) == c;
+  int relations = (b > c) + (b >= c) + (c <= b) + (b != c);
+  if (a) exact = exact + 1;
+  return exact * 10000 + ordered * 1000 + zero * 100
+    + nan * 10 + nanOrdered + passf + passd + relations + converted;
+}
+`, 'floating-slice');
+  const text = emitModule(module);
+  assert.ok(text.includes('globalf:'));
+  assert.ok(text.includes('.byte 0, 0, 192, 63'));
+  assert.ok(text.includes('globald:'));
+  assert.ok(text.includes('XOR R1, 0x80000000'));
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 21119);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }

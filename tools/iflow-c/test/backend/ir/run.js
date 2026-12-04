@@ -299,16 +299,72 @@ int main(void) { return duff(1) + nested(1, 1); }
   );
 });
 
-test('rejects unsupported conditions explicitly', () => {
-  const floating = compile(`
+test('lowers floating conditions through a zero comparison', () => {
+  const module = valid(`
 int main(void) {
-  if (1.0f) return 1;
+  float value = 1.0f;
+  if (value) return 1;
   return 0;
 }
 `);
-  assert.ok(floating.diagnostics.some(
+  const main = functionNamed(module, 'main');
+  assert.ok(main.blocks.flatMap(block => block.instructions).some(
+    instruction => instruction.kind === 'compare'
+      && instruction.operator === '!='
+      && instruction.operandType.name === 'float',
+  ));
+});
+
+test('lowers floating storage, ABI, negation and comparisons', () => {
+  const module = valid(`
+float global = 1.5f;
+double pass(double value) { return value; }
+double negate(double value) { return -value; }
+int main(void) {
+  float local = 1.5f;
+  double wide = 2.5;
+  double negative = negate(wide);
+  int ordered = negative < wide;
+  int equal = local == global;
+  return ordered + equal;
+}
+`);
+  const pass = functionNamed(module, 'pass');
+  assert.ok(pass.blocks.flatMap(block => block.instructions).some(
+    instruction => instruction.kind === 'param'
+      && instruction.parameterType.name === 'double',
+  ));
+  const negate = functionNamed(module, 'negate');
+  assert.ok(negate.blocks.flatMap(block => block.instructions).some(
+    instruction => instruction.kind === 'unary'
+      && instruction.operator === '-'
+      && instruction.type.name === 'double',
+  ));
+  const main = functionNamed(module, 'main');
+  const instructions = main.blocks.flatMap(block => block.instructions);
+  assert.ok(instructions.some(
+    instruction => instruction.kind === 'compare'
+      && instruction.operator === '<'
+      && instruction.operandType.name === 'double',
+  ));
+  assert.ok(instructions.some(
+    instruction => instruction.kind === 'compare'
+      && instruction.operator === '=='
+      && instruction.operandType.name === 'float',
+  ));
+});
+
+test('rejects runtime floating conversions explicitly', () => {
+  const result = compile(`
+int main(void) {
+  float value = 1.0f;
+  int converted = value;
+  return converted;
+}
+`);
+  assert.ok(result.diagnostics.some(
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('floating'),
+      && item.message.includes('conversion'),
   ));
 });
 
