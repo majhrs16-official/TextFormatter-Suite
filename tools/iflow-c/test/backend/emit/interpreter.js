@@ -58,7 +58,7 @@ function parseProgram(text) {
 
 function runFunction(program, name, args, options = {}) {
   const maxSteps = options.maxSteps === undefined ? 2000000 : options.maxSteps;
-  const memory = new Map();
+  const memory = new Map(); // byte address -> byte value
   const registers = {
     R0: 0, R1: 0, R2: 0, R3: 0, R4: 0,
     R5: 0, R6: 0, R7: 0, R8: 0, R9: 0, R10: 0, R11: 0, R12: 0,
@@ -98,18 +98,35 @@ function runFunction(program, name, args, options = {}) {
     return u32(match[2] === '+' ? base + offset : base - offset);
   }
 
+  function readByte(address_) {
+    return memory.get(address_) || 0;
+  }
+
+  function writeByte(address_, value) {
+    memory.set(address_, value & 0xFF);
+  }
+
   function read(address_) {
     if (address_ % 4 !== 0) {
       throw new IsaTrap('ALIGNMENT');
     }
-    return memory.get(address_) || 0;
+    return u32(
+      readByte(address_)
+      | (readByte(address_ + 1) << 8)
+      | (readByte(address_ + 2) << 16)
+      | (readByte(address_ + 3) << 24),
+    );
   }
 
   function write(address_, value) {
     if (address_ % 4 !== 0) {
       throw new IsaTrap('ALIGNMENT');
     }
-    memory.set(address_, u32(value));
+    const word = u32(value);
+    writeByte(address_, word);
+    writeByte(address_ + 1, word >>> 8);
+    writeByte(address_ + 2, word >>> 16);
+    writeByte(address_ + 3, word >>> 24);
   }
 
   function operand(text_) {
@@ -168,6 +185,18 @@ function runFunction(program, name, args, options = {}) {
       throw new Error(`step limit exceeded in '${name}'`);
     }
     let match;
+    if ((match = /^MOV\.B\s+(\[[^\]]+\]),\s*(\w+)$/.exec(line))) {
+      writeByte(address(match[1]), reg(match[2]));
+      continue;
+    }
+    if ((match = /^MOV\.B\s+(\w+),\s*(.+)$/.exec(line))) {
+      const source = match[2].trim();
+      set(
+        match[1],
+        source.startsWith('[') ? readByte(address(source)) : operand(source),
+      );
+      continue;
+    }
     if ((match = /^MOV\s+(\[[^\]]+\]),\s*(\w+)$/.exec(line))) {
       write(address(match[1]), reg(match[2]));
       continue;

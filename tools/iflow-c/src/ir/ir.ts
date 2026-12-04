@@ -297,7 +297,12 @@ export interface IrParameter {
 
 export interface IrFunction {
   readonly name: string;
+  /** Source-level function type; ABI details live in `parameters`. */
   readonly type: CFunctionType;
+  /**
+   * Parameters in ABI order. An aggregate return adds a hidden result pointer
+   * first; every aggregate by-value parameter is represented by a pointer.
+   */
   readonly parameters: readonly IrParameter[];
   readonly blocks: IrBlock[];
   readonly entry: string;

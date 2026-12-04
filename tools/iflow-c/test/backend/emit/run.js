@@ -632,6 +632,39 @@ int main(void) {
   assert.strictEqual(result, 22);
 });
 
+test('emits and executes aggregate parameters and returns by hidden pointer', () => {
+  const module = compile(`
+struct triple { int a; int b; int c; };
+struct triple make(int a, int b, int c) {
+  struct triple value;
+  value.a = a;
+  value.b = b;
+  value.c = c;
+  return value;
+}
+int sum(struct triple value, int extra) {
+  value.a += 10;
+  return value.a + value.b + value.c + extra;
+}
+struct triple bump(struct triple value, int delta) {
+  value.a += delta;
+  return value;
+}
+int main(void) {
+  struct triple value = make(1, 2, 3);
+  int direct = sum(value, 1);
+  int nested = sum(make(4, 5, 6), 2);
+  struct triple bumped = bump(value, 5);
+  return direct * 1000 + nested * 100
+    + bumped.a * 10 + value.a;
+}
+`, 'aggregate-abi');
+  const text = emitModule(module);
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 19761);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }

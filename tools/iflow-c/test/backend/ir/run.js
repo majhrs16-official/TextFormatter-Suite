@@ -299,7 +299,7 @@ int main(void) { return duff(1) + nested(1, 1); }
   );
 });
 
-test('rejects unsupported conditions and call signatures explicitly', () => {
+test('rejects unsupported conditions explicitly', () => {
   const floating = compile(`
 int main(void) {
   if (1.0f) return 1;
@@ -310,24 +310,40 @@ int main(void) {
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
       && item.message.includes('floating'),
   ));
+});
 
-  const aggregate = compile(`
-struct point { int x; };
+test('lowers aggregate parameters and returns through hidden pointers', () => {
+  const module = valid(`
+struct point { int x; int y; };
 struct point identity(struct point value) { return value; }
 int main(void) {
   struct point value;
   value.x = 1;
+  value.y = 2;
   return identity(value).x;
 }
-`);
-  assert.ok(aggregate.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('aggregate return'),
+`, 'aggregate-abi');
+  const identity = functionNamed(module, 'identity');
+  assert.strictEqual(identity.parameters.length, 2);
+  assert.strictEqual(identity.parameters[0].type.kind, 'pointer');
+  assert.strictEqual(identity.parameters[1].type.kind, 'pointer');
+  const identityKinds = instructionKinds(identity);
+  assert.ok(identityKinds.has('param'));
+  assert.ok(identityKinds.has('memcpy'));
+  assert.ok(identity.blocks.some(
+    block => block.terminator?.kind === 'return'
+      && block.terminator.value === null,
   ));
-  assert.ok(aggregate.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('aggregate parameter'),
-  ));
+
+  const main = functionNamed(module, 'main');
+  const call = main.blocks
+    .flatMap(block => block.instructions)
+    .find(instruction => instruction.kind === 'call');
+  assert.ok(call);
+  assert.strictEqual(call.dest, null);
+  assert.strictEqual(call.arguments.length, 2);
+  assert.strictEqual(call.arguments[0].type.kind, 'pointer');
+  assert.strictEqual(call.arguments[1].type.kind, 'pointer');
 });
 
 test('posts a located IFC0008 for floating point', () => {

@@ -4,11 +4,14 @@
  * This is the C2 scalar, aggregate and 64-bit slice. It lowers every scalar
  * integer (32- and 64-bit), pointer, enum, control-flow, call and
  * global/string construct, plus aggregate initialization, assignment,
- * conditional values, byte copies, block-scope static storage and compound
- * literals. Floating point, inline assembly and aggregate parameters or
- * returns fail with a located lowering diagnostic instead of being
- * miscompiled. Atomic objects are limited to 32-bit scalars and lower to
- * explicit atomic load, store and read-modify-write IR.
+ * conditional values, byte copies, block-scope static storage, compound
+ * literals, inline assembly and `struct`/`union` parameters and returns by
+ * value. Floating point and unsupported constructs fail with a located lowering
+ * diagnostic instead of being miscompiled. Atomic objects are limited to
+ * 32-bit scalars and lower to explicit atomic load, store and read-modify-write
+ * IR. Aggregate arguments are copied by the caller and passed through the ABI
+ * hidden pointer; an aggregate return uses the caller-provided hidden result
+ * pointer as the first argument.
  */
 
 import {
@@ -52,6 +55,7 @@ import type {
   IrGlobalInitializer,
   IrIntegerConstant,
   IrModule,
+  IrParameter,
   IrRegister,
   IrStringConstant,
   IrSymbolConstant,
@@ -109,6 +113,7 @@ class Lowerer {
   private nextLiteral = 1;
   private builder: IrBuilder | null = null;
   private functionType: CFunctionType | null = null;
+  private aggregateResultAddress: IrValue | null = null;
   private locals = new Map<typed.Symbol, LocalStorage>();
   private labels = new Map<string, string>();
   private breakTargets: string[] = [];
@@ -216,42 +221,109 @@ class Lowerer {
     this.breakTargets = [];
     this.continueTargets = [];
     this.switches = [];
+    this.aggregateResultAddress = null;
+
+    const resultType = valueType(definition.type.result);
+    const returnsAggregate = isStructType(resultType);
+    const abiParameters: IrParameter[] = [];
+    if (returnsAggregate) {
+      abiParameters.push({
+        name: null,
+        type: createPointerType(resultType),
+        symbol: `${definition.symbol.name}_result`,
+      });
+    }
+    for (let index = 0; index < definition.parameters.length; index += 1) {
+      const parameter = definition.parameters[index];
+      const declared = valueType(parameter.type);
+      abiParameters.push({
+        name: parameter.name,
+        type: isStructType(declared)
+          ? createPointerType(declared)
+          : parameter.type,
+        symbol: `${definition.symbol.name}_p${index}`,
+      });
+    }
+
     this.builder = new IrBuilder(
       definition.symbol.name,
       definition.type,
-      definition.parameters.map((parameter, index) => ({
-        name: parameter.name,
-        type: parameter.type,
-        symbol: `${definition.symbol.name}_p${index}`,
-      })),
+      abiParameters,
       definition.location,
     );
 
-    for (let index = 0; index < definition.parameters.length; index += 1) {
-      const parameter = definition.parameters[index];
-      const incoming = this.builder.temp(parameter.type);
+    let abiIndex = 0;
+    if (returnsAggregate) {
+      const incoming = this.builder.temp(createPointerType(resultType));
       this.builder.emit({
         kind: 'param',
         dest: incoming,
-        index,
-        parameterType: parameter.type,
+        index: abiIndex,
+        parameterType: createPointerType(resultType),
         location: definition.location,
       });
-      const address = this.allocateLocal(parameter, parameter.type);
-      this.builder.emit({
-        kind: 'store',
-        address,
-        value: incoming,
-        type: parameter.type,
-        volatile: hasQualifier(parameter.type, 'volatile'),
-        location: definition.location,
-      });
+      this.aggregateResultAddress = incoming;
+      abiIndex += 1;
+    }
+
+    for (let index = 0; index < definition.parameters.length; index += 1) {
+      const parameter = definition.parameters[index];
+      const declared = valueType(parameter.type);
+      if (isStructType(declared)) {
+        const pointerType = createPointerType(declared);
+        const incoming = this.builder.temp(pointerType);
+        this.builder.emit({
+          kind: 'param',
+          dest: incoming,
+          index: abiIndex,
+          parameterType: pointerType,
+          location: definition.location,
+        });
+        this.locals.set(parameter, {
+          address: incoming,
+          type: parameter.type,
+        });
+      } else {
+        const incoming = this.builder.temp(parameter.type);
+        this.builder.emit({
+          kind: 'param',
+          dest: incoming,
+          index: abiIndex,
+          parameterType: parameter.type,
+          location: definition.location,
+        });
+        const address = this.allocateLocal(parameter, parameter.type);
+        this.builder.emit({
+          kind: 'store',
+          address,
+          value: incoming,
+          type: parameter.type,
+          volatile: hasQualifier(parameter.type, 'volatile'),
+          location: definition.location,
+        });
+      }
+      abiIndex += 1;
     }
 
     this.collectLabels(definition.body);
     this.lowerStatement(definition.body);
     if (!this.builder.isTerminated) {
-      if (isVoidType(this.functionType.result)) {
+      if (returnsAggregate) {
+        if (this.aggregateResultAddress === null) {
+          this.error(
+            definition.location,
+            'aggregate return without a hidden result pointer',
+          );
+        } else {
+          this.zeroAddress(
+            this.aggregateResultAddress,
+            resultType,
+            false,
+            definition.location,
+          );
+        }
+        this.builder.terminate({ kind: 'return', value: null });
+      } else if (isVoidType(this.functionType.result)) {
         this.builder.terminate({ kind: 'return', value: null });
       } else {
         this.builder.terminate({
@@ -263,6 +335,7 @@ class Lowerer {
     const fn = this.builder.finish();
     this.builder = null;
     this.functionType = null;
+    this.aggregateResultAddress = null;
     return fn;
   }
 
@@ -1260,6 +1333,34 @@ class Lowerer {
       builder.terminate({ kind: 'return', value: null });
       return;
     }
+    const resultType = valueType(functionType.result);
+    if (isStructType(resultType)) {
+      const value = this.lowerExpression(statement.expression);
+      if (value.kind !== 'aggregate') {
+        this.unsupported(
+          statement.location,
+          `aggregate return value of '${formatCType(resultType)}'`,
+        );
+        builder.terminate({ kind: 'return', value: null });
+        return;
+      }
+      if (this.aggregateResultAddress === null) {
+        this.error(
+          statement.location,
+          'aggregate return without a hidden result pointer',
+        );
+      } else {
+        this.copyAggregate(
+          this.aggregateResultAddress,
+          value.address,
+          resultType,
+          value.volatile,
+          statement.location,
+        );
+      }
+      builder.terminate({ kind: 'return', value: null });
+      return;
+    }
     const value = this.lowerExpression(statement.expression);
     const converted = this.convert(
       value,
@@ -2145,11 +2246,46 @@ class Lowerer {
       return this.voidValue();
     }
     const callee = this.lowerExpression(expression.callee);
+    const resultType = valueType(expression.type);
+    const returnsAggregate = isStructType(resultType);
+    const resultAddress = returnsAggregate
+      ? this.allocateMemory(resultType, expression.location)
+      : null;
     const args: IrValue[] = [];
+    if (resultAddress !== null) {
+      args.push(resultAddress);
+    }
     for (let index = 0; index < expression.arguments.length; index += 1) {
       const argument = expression.arguments[index];
       const parameter = expression.functionType.parameters[index];
+      const parameterType = valueType(parameter.type);
       const value = this.lowerExpression(argument);
+      if (isStructType(parameterType)) {
+        if (value.kind !== 'aggregate') {
+          this.unsupported(
+            argument.location,
+            `aggregate argument of '${formatCType(parameterType)}'`,
+          );
+          args.push(this.integerConstant(
+            0n,
+            createPointerType(parameterType),
+          ));
+        } else {
+          const copy = this.allocateMemory(
+            parameterType,
+            argument.location,
+          );
+          this.copyAggregate(
+            copy,
+            value.address,
+            parameterType,
+            value.volatile,
+            argument.location,
+          );
+          args.push(copy);
+        }
+        continue;
+      }
       args.push(this.convert(
         value,
         argument.type,
@@ -2157,8 +2293,9 @@ class Lowerer {
         argument.location,
       ));
     }
-    const resultType = valueType(expression.type);
-    const dest = isVoidType(resultType) ? null : builder.temp(resultType);
+    const dest = resultAddress === null && !isVoidType(resultType)
+      ? builder.temp(resultType)
+      : null;
     builder.emit({
       kind: 'call',
       dest,
@@ -2167,6 +2304,14 @@ class Lowerer {
       functionType: expression.functionType,
       location: expression.location,
     });
+    if (resultAddress !== null) {
+      return {
+        kind: 'aggregate',
+        address: resultAddress,
+        type: resultType,
+        volatile: false,
+      };
+    }
     return dest ?? this.voidValue();
   }
 
@@ -2509,7 +2654,8 @@ class Lowerer {
     }
     if (!isVoidType(valueType(type.result))) {
       if (!this.isScalarValueType(type.result)
-        && !isFloatingType(valueType(type.result))) {
+        && !isFloatingType(valueType(type.result))
+        && !isStructType(valueType(type.result))) {
         this.unsupported(
           location,
           `aggregate return type '${formatCType(type.result)}'`,
@@ -2525,7 +2671,8 @@ class Lowerer {
     }
     for (const parameter of type.parameters) {
       if (!this.isScalarValueType(parameter.type)
-        && !isFloatingType(valueType(parameter.type))) {
+        && !isFloatingType(valueType(parameter.type))
+        && !isStructType(valueType(parameter.type))) {
         this.unsupported(
           location,
           `aggregate parameter type '${formatCType(parameter.type)}'`,

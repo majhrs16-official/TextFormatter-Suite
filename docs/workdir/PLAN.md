@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados, de 64 bits, de asm inline y atómico de 32 bits verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline y atómico de 32 bits verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -211,7 +211,8 @@ temporales, el lowering desde el AST tipado y el verificador estructural.
 `src/backend/` asigna frame con spill de todos los registros virtuales y emite
 `.flowasm` v3 con el ABI C v3: argumentos de derecha a izquierda, slots de 4
 bytes y de 8 bytes alineados a 8 para los de 64 bits, área de argumentos múltiplo
-de 8, limpieza del llamador, retorno en `R0`/`R1:R0` y scratch fijo
+de 8, limpieza del llamador, retorno en `R0`/`R1:R0`, un puntero oculto al
+resultado como primer argumento cuando el retorno es agregado, y scratch fijo
 `R0`–`R4`, con `R3` para el bucle de copia byte a byte.
 
 El slice escalar cubre enteros de 32 bits, `_Bool`, `enum`, punteros, control de
@@ -224,6 +225,11 @@ cadenas, copia de agregados, condicionales y expresiones coma de agregados, y
 acceso a miembros sobre valores rvalue. Los literales compuestos usan
 almacenamiento automático en bloque y un global oculto en ámbito de archivo; el
 `static` de bloque se emite como global oculto con inicialización de carga.
+`struct` y `union` también se pasan y devuelven por valor: el llamador copia cada
+argumento agregado a un temporal y pasa su dirección; el callee usa esa copia
+como almacenamiento del parámetro, de modo que modificarlo no altera el
+original. Un retorno agregado recibe un puntero oculto como primer argumento y
+copia el valor en el destino reservado por el llamador.
 
 El slice de 64 bits cubre `long long` con y sin signo: frame de 8 bytes
 alineado, cargas y almacenes, suma y resta con acarreo, multiplicación,
@@ -265,15 +271,16 @@ almacén de salida `r` generado fuera del IR atómico.
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
 y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 32 bits en
 IR y en ejecución, los datos, las cadenas, la inicialización y copia de
-agregados, la ejecución de los helpers contra `BigInt`, el determinismo y la
+agregados, el paso y retorno de agregados por valor con puntero oculto, la
+ejecución de los helpers contra `BigInt`, el determinismo y la
 aceptación real del `.flowasm` por el assembler v3. El runner
 de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
 se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
 con `libiflow` son C3.
 
 Fuera del slice y con `IFC0008` localizado: valores `float` y `double`,
-atómicos de 1, 2 u 8 bytes, intercambio/CAS atómicos sin superficie C y
-agregados por valor. Los inicializadores globales de
+atómicos de 1, 2 u 8 bytes e intercambio/CAS atómicos sin superficie C. Los
+inicializadores globales de
 agregados se aplanan a piezas; una expresión agregada no constante, un
 inicializador agregado de archivo desde una expresión o un solapamiento parcial
 de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
@@ -522,8 +529,8 @@ declaran solo al cerrar este ciclo.
 ## Bloqueos y autorizaciones
 
 - V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices
-  escalar, de agregados, de 64 bits, de asm inline y atómico de 32 bits verificados;
-  nunca contra v2.
+  escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline y
+  atómico de 32 bits verificados; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

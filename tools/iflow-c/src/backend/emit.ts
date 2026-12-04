@@ -211,7 +211,7 @@ class FunctionEmitter {
   ) {
     this.layout = allocateFrame(fn);
     this.argumentLayout = computeArgumentLayout(
-      fn.type.parameters.map(parameter => parameter.type),
+      fn.parameters.map(parameter => parameter.type),
     );
     for (const block of fn.blocks) {
       this.blockLabels.set(block.label, `$B${fn.name}_${this.blockLabels.size}`);

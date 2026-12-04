@@ -35,6 +35,11 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
   inicialización local/global con elisión de llaves y designadores, cadenas,
   copia de agregados, valores condicionales de agregados y literales
   compuestos de bloque y de archivo;
+- `struct` y `union` por valor en parámetros y retornos: cada agregado ocupa un
+  slot de puntero en el ABI, el llamador copia el argumento a un temporal y el
+  retorno se escribe en el puntero oculto que el llamador reserva como primer
+  argumento; la copia del llamador preserva la semántica de paso por valor y
+  permite modificar el parámetro dentro de la función sin tocar el original;
 - `static` de bloque con nombre oculto, inicialización de carga y `.bss`
   cuando no lleva inicializador;
 - declaraciones locales, parámetros, funciones, llamadas directas y por puntero;
@@ -62,10 +67,12 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
 
 El ABI C v3 se aplica con argumentos de derecha a izquierda, slots de 4 bytes,
 8 bytes alineados a 8 para los de 64 bits, área de argumentos múltiplo de 8,
-limpieza del llamador y retorno en `R0`/`R1:R0`. El baseline usa frame por
-función, spill de todos los registros virtuales y `R0`–`R4` como scratch fijo,
-con `R3` para el bucle de copia byte a byte y `R3`/`R4` en las secuencias de
-64 bits.
+limpieza del llamador y retorno en `R0`/`R1:R0`. Un retorno agregado añade un
+puntero oculto al resultado como primer argumento; cada parámetro agregado por
+valor ocupa un slot de puntero y apunta a la copia que hizo el llamador. El
+baseline usa frame por función, spill de todos los registros virtuales y
+`R0`–`R4` como scratch fijo, con `R3` para el bucle de copia byte a byte y
+`R3`/`R4` en las secuencias de 64 bits.
 
 La multiplicación, división y módulo de 64 bits se emiten como helpers
 privados `$iflow$*` dentro del programa: multiplicación por suma y
@@ -82,8 +89,8 @@ enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double`, atómicos de 1, 2 u 8 bytes, intercambio/CAS atómicos sin superficie
-C y agregados por valor. Los
+`double`, atómicos de 1, 2 u 8 bytes e intercambio/CAS atómicos sin superficie
+C. Los
 inicializadores globales de agregados se aplanan a piezas de datos; una
 expresión agregada no constante, un inicializador agregado de archivo desde una
 expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
