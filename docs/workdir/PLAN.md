@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-12-01.
+> Última actualización: 2026-12-04.
 
 ## Estado operativo
 
@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados, de 64 bits y de asm inline verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados, de 64 bits, de asm inline y atómico de 32 bits verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -204,8 +204,8 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
-**C2 en curso:** slices escalar, de agregados, de 64 bits y de ensamblador
-inline. `src/ir/` define el
+**C2 en curso:** slices escalar, de agregados, de 64 bits, de ensamblador
+inline y atómico de 32 bits. `src/ir/` define el
 IR de tres direcciones independiente del target, el builder de bloques y
 temporales, el lowering desde el AST tipado y el verificador estructural.
 `src/backend/` asigna frame con spill de todos los registros virtuales y emite
@@ -247,18 +247,33 @@ salvar registros porque todos los valores virtuales viven en el frame.
 registro de 8 bytes fallan con `IFC0008` localizado. El runner ejecuta el
 programa con el intérprete ISA v3, no solo lo ensambla.
 
+El slice atómico cubre objetos `_Atomic` de 32 bits: enteros, enums y
+punteros. La carga y el almacén se emiten como accesos alineados de 32 bits;
+`++`/`--` y las asignaciones compuestas `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
+`|=`, `^=`, `<<=` y `>>=` se convierten en un `atomic-rmw` del IR. El backend
+usa `AMOADD.W`, `AMOAND.W` y `AMOOR.W` para suma, resta, AND y OR, y un bucle
+`LR.W`/`SC.W` para XOR, multiplicación, división, resto y desplazamientos. Los
+objetos `_Atomic` de 1, 2 u 8 bytes fallan con `IFC0008` porque el ISA solo
+garantiza atomicidad de 32 bits y el layout C no se altera para simularla. Un
+compuesto atómico cuyo tipo de operación efectivo no sea de 32 bits también
+falla con `IFC0008`. El intercambio, el compare-exchange y la superficie de
+`stdatomic.h` quedan para C3. Un operando atómico en ensamblador inline también
+falla con `IFC0008`: el compilador no puede garantizar la atomicidad de un
+almacén de salida `r` generado fuera del IR atómico.
+
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
-y módulo, el ensamblador inline en IR y en ejecución, los datos, las cadenas, la
-inicialización y copia de agregados, la ejecución de los helpers contra
-`BigInt`, el determinismo y la aceptación real
-del `.flowasm` por el assembler v3. El runner
+y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 32 bits en
+IR y en ejecución, los datos, las cadenas, la inicialización y copia de
+agregados, la ejecución de los helpers contra `BigInt`, el determinismo y la
+aceptación real del `.flowasm` por el assembler v3. El runner
 de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
 se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
 con `libiflow` son C3.
 
 Fuera del slice y con `IFC0008` localizado: valores `float` y `double`,
-atómicos y agregados por valor. Los inicializadores globales de
+atómicos de 1, 2 u 8 bytes, intercambio/CAS atómicos sin superficie C y
+agregados por valor. Los inicializadores globales de
 agregados se aplanan a piezas; una expresión agregada no constante, un
 inicializador agregado de archivo desde una expresión o un solapamiento parcial
 de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
@@ -507,7 +522,8 @@ declaran solo al cerrar este ciclo.
 ## Bloqueos y autorizaciones
 
 - V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices
-  escalar, de agregados, de 64 bits y de asm inline verificados; nunca contra v2.
+  escalar, de agregados, de 64 bits, de asm inline y atómico de 32 bits verificados;
+  nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

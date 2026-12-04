@@ -219,6 +219,21 @@ int main(void) {
   }
 });
 
+test('decays array operands in pointer subtraction', () => {
+  const module = valid(`
+int main(void) {
+  int values[4];
+  int *cursor = values + 2;
+  return (int)(cursor - values);
+}
+`, 'pointer-difference');
+  const instructions = functionNamed(module, 'main')
+    .blocks.flatMap(block => block.instructions);
+  assert.ok(instructions.some(instruction => instruction.kind === 'binary'
+    && instruction.operator === '-'
+    && instruction.operandType.kind === 'pointer'));
+});
+
 test('canonicalizes prefix increment results through the target type', () => {
   const module = valid(`
 signed char increment(signed char value) {
@@ -470,15 +485,105 @@ int main(void) {
   }
 });
 
-test('posts a located IFC0008 for atomics and file-scope asm', () => {
-  const atomic = compile(`
-_Atomic int shared;
-int main(void) { shared = 1; return shared; }
+test('lowers 32-bit atomic loads, stores and read-modify-write operations', () => {
+  const module = valid(`
+_Atomic int shared = 3;
+int values[2];
+int main(void) {
+  _Atomic int local = 1;
+  local = shared;
+  local += 2;
+  local -= 1;
+  local *= 3;
+  local /= 2;
+  local %= 5;
+  local &= 6;
+  local |= 8;
+  local ^= 1;
+  local <<= 1;
+  local >>= 1;
+  int previous = local++;
+  int next = --local;
+  shared = local;
+  _Atomic(int *) cursor = values;
+  cursor++;
+  ++cursor;
+  cursor -= 1;
+  cursor += 1;
+  int *address = cursor;
+  return previous + next + shared + (int)(address - values);
+}
+`, 'atomics');
+  const kinds = instructionKinds(functionNamed(module, 'main'));
+  for (const kind of ['atomic-load', 'atomic-store', 'atomic-rmw']) {
+    assert.ok(kinds.has(kind), `missing ${kind}`);
+  }
+  const instructions = functionNamed(module, 'main')
+    .blocks.flatMap(block => block.instructions);
+  const rmw = instructions.filter(instruction => instruction.kind === 'atomic-rmw');
+  const operators = new Set(rmw.map(instruction => instruction.operator));
+  for (const operator of ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>']) {
+    assert.ok(operators.has(operator), `missing atomic '${operator}='`);
+  }
+  assert.ok(rmw.every(instruction => instruction.operandType.size === 4));
+  const pointerRmw = rmw.filter(
+    instruction => instruction.type.kind === 'pointer',
+  );
+  assert.ok(pointerRmw.length >= 2, 'missing atomic pointer increments');
+  const stores = instructions.filter(
+    instruction => instruction.kind === 'atomic-store',
+  );
+  assert.ok(stores.length >= 2, 'missing atomic stores');
+});
+
+test('rejects atomic widths and wider atomic operations explicitly', () => {
+  const narrow = compile(`
+_Atomic char flag;
+int main(void) { flag = 1; return flag; }
 `);
-  assert.ok(atomic.diagnostics.some(
-    item => item.message.includes('atomic'),
+  assert.ok(narrow.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('atomic access of 1-byte'),
   ));
 
+  const wide = compile(`
+_Atomic long long shared;
+int main(void) { shared += 1; return (int)shared; }
+`);
+  assert.ok(wide.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('atomic access of 8-byte'),
+  ));
+
+  const promoted = compile(`
+_Atomic int shared;
+int main(void) {
+  long long value = 1;
+  shared += value;
+  return shared;
+}
+`);
+  assert.ok(promoted.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes("atomic operation on 'long long'"),
+  ));
+});
+
+test('rejects atomic operands in inline assembly explicitly', () => {
+  const module = compile(`
+_Atomic int shared;
+int main(void) {
+  asm volatile ("nop" : "+r"(shared));
+  return shared;
+}
+`, 'atomic-asm');
+  assert.ok(module.diagnostics.some(
+    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
+      && item.message.includes('atomic operand in inline assembly'),
+  ));
+});
+
+test('posts a located IFC0008 for file-scope asm', () => {
   const fileAsm = compile(`
 asm("nop");
 int main(void) { return 0; }

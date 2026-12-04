@@ -582,6 +582,56 @@ int main(void) { return add(2, 5) + bump(4) + store(1); }
   assert.strictEqual(result, 15);
 });
 
+test('emits and executes atomic loads, stores and read-modify-write sequences', () => {
+  const module = compile(`
+int main(void) {
+  _Atomic int counter;
+  counter = 5;
+  int previous = counter++;
+  int next = ++counter;
+  counter += 3;
+  counter -= 2;
+  counter &= 7;
+  counter |= 8;
+  counter ^= 1;
+  counter *= 2;
+  counter /= 3;
+  counter %= 100;
+  counter <<= 1;
+  counter >>= 1;
+  return previous * 1000 + next * 100 + counter;
+}
+`, 'atomics');
+  const text = emitModule(module);
+  for (const mnemonic of ['AMOADD.W', 'AMOAND.W', 'AMOOR.W', 'LR.W', 'SC.W']) {
+    assert.ok(text.includes(mnemonic), `missing ${mnemonic}`);
+  }
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 5706);
+});
+
+test('emits and executes atomic pointer increments on the stack', () => {
+  const module = compile(`
+int main(void) {
+  int values[2];
+  _Atomic(int *) cursor;
+  cursor = values;
+  int *first = cursor++;
+  ++cursor;
+  cursor -= 1;
+  cursor += 1;
+  int *address = cursor;
+  return (int)(address - values) * 10
+    + (int)(first - values) + (int)(cursor - values);
+}
+`, 'atomic-pointer');
+  const text = emitModule(module);
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 22);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }

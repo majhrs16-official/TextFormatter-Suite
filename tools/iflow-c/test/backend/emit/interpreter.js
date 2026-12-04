@@ -190,7 +190,55 @@ function runFunction(program, name, args, options = {}) {
       set('SP', reg('SP') + 4);
       continue;
     }
-    if ((match = /^(ADD|ADC|SUB|AND|OR|XOR|SHL|SHR|SAR|CMP)\s+(\w+),\s*(.+)$/.exec(line))) {
+    if ((match = /^(LR\.W|SC\.W|AMOADD\.W|AMOSWAP\.W|AMOAND\.W|AMOOR\.W)\s+(.+)$/.exec(line))) {
+      const mnemonic = match[1];
+      const operands = match[2].split(',').map(part => part.trim());
+      if (mnemonic === 'LR.W') {
+        if (operands.length !== 2) {
+          throw new Error(`malformed ${line}`);
+        }
+        set(operands[0], read(address(operands[1])));
+        continue;
+      }
+      if (mnemonic === 'SC.W') {
+        if (operands.length !== 3) {
+          throw new Error(`malformed ${line}`);
+        }
+        const success = operands[0];
+        const value = operand(operands[1]);
+        write(address(operands[2]), value);
+        set(success, 1);
+        continue;
+      }
+      if (operands.length !== 3) {
+        throw new Error(`malformed ${line}`);
+      }
+      const destination = operands[0];
+      const source = operand(operands[1]);
+      const memoryAddress = address(operands[2]);
+      const previous = read(memoryAddress);
+      let next;
+      switch (mnemonic) {
+        case 'AMOADD.W':
+          next = previous + source;
+          break;
+        case 'AMOSWAP.W':
+          next = source;
+          break;
+        case 'AMOAND.W':
+          next = previous & source;
+          break;
+        case 'AMOOR.W':
+          next = previous | source;
+          break;
+        default:
+          throw new Error(`unsupported atomic '${mnemonic}'`);
+      }
+      write(memoryAddress, next);
+      set(destination, previous);
+      continue;
+    }
+    if ((match = /^(ADD|ADC|SUB|MUL|AND|OR|XOR|SHL|SHR|SAR|CMP)\s+(\w+),\s*(.+)$/.exec(line))) {
       const operator = match[1];
       const dest = match[2];
       const right = operand(match[3]);
@@ -210,6 +258,12 @@ function runFunction(program, name, args, options = {}) {
           break;
         case 'CMP':
           setSubFlags(left, right, left - right);
+          break;
+        case 'MUL':
+          set(dest, left * right);
+          setZN(left * right);
+          flags.C = 0;
+          flags.V = 0;
           break;
         case 'AND':
           set(dest, left & right);

@@ -5,9 +5,10 @@
  * integer (32- and 64-bit), pointer, enum, control-flow, call and
  * global/string construct, plus aggregate initialization, assignment,
  * conditional values, byte copies, block-scope static storage and compound
- * literals. Floating point, atomics, inline assembly and aggregate parameters
- * or returns fail with a located lowering diagnostic instead of being
- * miscompiled.
+ * literals. Floating point, inline assembly and aggregate parameters or
+ * returns fail with a located lowering diagnostic instead of being
+ * miscompiled. Atomic objects are limited to 32-bit scalars and lower to
+ * explicit atomic load, store and read-modify-write IR.
  */
 
 import {
@@ -469,6 +470,13 @@ class Lowerer {
       this.error(operand.location, 'asm output requires an expression');
       return null;
     }
+    if (isAtomicType(expression.type)) {
+      this.unsupported(
+        operand.location,
+        'atomic operand in inline assembly',
+      );
+      return null;
+    }
     const constraint = operand.constraint.replace(/^[=+]/, '');
     if (constraint !== 'r' && constraint !== 'm') {
       this.unsupported(operand.location, `asm output constraint '${constraint}'`);
@@ -509,6 +517,13 @@ class Lowerer {
     const expression = operand.expression;
     if (expression === null) {
       this.error(operand.location, 'asm input requires an expression');
+      return null;
+    }
+    if (isAtomicType(expression.type)) {
+      this.unsupported(
+        operand.location,
+        'atomic operand in inline assembly',
+      );
       return null;
     }
     const constraint = operand.constraint;
@@ -1409,6 +1424,14 @@ class Lowerer {
   ): IrValue {
     const builder = this.requireBuilder();
     const lvalue = this.lowerLValue(operandExpression);
+    if (isAtomicType(lvalue.type)) {
+      return this.lowerAtomicIncrement(
+        operator,
+        lvalue,
+        location,
+        postfix,
+      );
+    }
     const targetType = valueType(lvalue.type);
     const current = this.loadAddress(
       lvalue.address,
@@ -1472,12 +1495,89 @@ class Lowerer {
     return postfix ? current : convertedResult;
   }
 
+  private lowerAtomicIncrement(
+    operator: '++' | '--',
+    lvalue: {
+      readonly address: IrValue;
+      readonly type: CType;
+      readonly volatile: boolean;
+    },
+    location: SourceLocation,
+    postfix: boolean,
+  ): IrValue {
+    if (!this.requireSupportedAtomic(lvalue.type, location)) {
+      return this.voidValue();
+    }
+    const targetType = valueType(lvalue.type);
+    let operationType: CType;
+    let delta: IrValue;
+    if (isPointerType(targetType)) {
+      operationType = targetType;
+      delta = this.scaleIndex(
+        this.integerConstant(1n, INT_TYPE),
+        this.typeSize(targetType.target, location),
+        location,
+      );
+    } else {
+      operationType = usualArithmeticType(targetType, INT_TYPE);
+      if (!this.ensureScalar(operationType, location)) {
+        return this.voidValue();
+      }
+      if (valueType(operationType).size !== 4) {
+        this.unsupported(
+          location,
+          `atomic operation on '${formatCType(operationType)}'`,
+        );
+        return this.voidValue();
+      }
+      delta = this.convert(
+        this.integerConstant(1n, INT_TYPE),
+        INT_TYPE,
+        operationType,
+        location,
+      );
+    }
+    const builder = this.requireBuilder();
+    const dest = builder.temp(targetType);
+    builder.emit({
+      kind: 'atomic-rmw',
+      operator: operator === '++' ? '+' : '-',
+      dest,
+      address: lvalue.address,
+      operand: delta,
+      type: targetType,
+      operandType: operationType,
+      location,
+    });
+    if (!postfix) {
+      return dest;
+    }
+    const previous = builder.temp(targetType);
+    builder.emit({
+      kind: 'binary',
+      operator: operator === '++' ? '-' : '+',
+      dest: previous,
+      left: dest,
+      right: delta,
+      operandType: isPointerType(targetType) ? UNSIGNED_LONG_TYPE : operationType,
+      type: targetType,
+      location,
+    });
+    return previous;
+  }
+
   private lowerBinary(expression: typed.TypedBinaryExpression): IrValue {
     if (expression.operator === '&&' || expression.operator === '||') {
       return this.lowerLogical(expression);
     }
-    const leftType = valueType(expression.left.type);
-    const rightType = valueType(expression.right.type);
+    const leftType = this.decay(
+      valueType(expression.left.type),
+      expression.location,
+    );
+    const rightType = this.decay(
+      valueType(expression.right.type),
+      expression.location,
+    );
     if (expression.operator === '+' || expression.operator === '-') {
       if (isPointerType(leftType) && isIntegerType(rightType)) {
         return this.lowerPointerArithmetic(expression, leftType, rightType);
@@ -1881,9 +1981,12 @@ class Lowerer {
         targetType,
         expression.location,
       );
-      this.storeAddress(lvalue.address, converted, targetType, lvalue.volatile,
+      this.storeAddress(lvalue.address, converted, lvalue.type, lvalue.volatile,
         expression.location);
       return converted;
+    }
+    if (isAtomicType(lvalue.type)) {
+      return this.lowerAtomicCompoundAssignment(expression, lvalue);
     }
     const operator = expression.operator.slice(0, -1) as
       | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>';
@@ -1948,6 +2051,85 @@ class Lowerer {
     this.storeAddress(lvalue.address, convertedResult, targetType,
       lvalue.volatile, expression.location);
     return convertedResult;
+  }
+
+  private lowerAtomicCompoundAssignment(
+    expression: typed.TypedAssignmentExpression,
+    lvalue: {
+      readonly address: IrValue;
+      readonly type: CType;
+      readonly volatile: boolean;
+    },
+  ): IrValue {
+    const location = expression.location;
+    if (!this.requireSupportedAtomic(lvalue.type, location)) {
+      return this.voidValue();
+    }
+    const targetType = valueType(lvalue.type);
+    const operator = expression.operator.slice(0, -1) as
+      | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>';
+    const right = this.lowerExpression(expression.right);
+    const rightType = valueType(expression.right.type);
+    let operationType: CType;
+    let operand: IrValue;
+    if (isPointerType(targetType)
+      && isIntegerType(rightType)
+      && (operator === '+' || operator === '-')) {
+      operationType = targetType;
+      operand = this.scaleIndex(
+        right,
+        this.typeSize(targetType.target, location),
+        location,
+      );
+    } else {
+      if (!isIntegerType(targetType) && !isEnumType(targetType)) {
+        this.unsupported(
+          location,
+          `atomic compound assignment on '${formatCType(targetType)}'`,
+        );
+        return this.voidValue();
+      }
+      if (operator === '<<' || operator === '>>') {
+        operationType = promoteInteger(targetType);
+        operand = this.convert(
+          right,
+          expression.right.type,
+          UNSIGNED_LONG_TYPE,
+          location,
+        );
+      } else {
+        operationType = usualArithmeticType(targetType, rightType);
+        if (!this.ensureScalar(operationType, location)) {
+          return this.voidValue();
+        }
+        if (valueType(operationType).size !== 4) {
+          this.unsupported(
+            location,
+            `atomic operation on '${formatCType(operationType)}'`,
+          );
+          return this.voidValue();
+        }
+        operand = this.convert(
+          right,
+          expression.right.type,
+          operationType,
+          location,
+        );
+      }
+    }
+    const builder = this.requireBuilder();
+    const dest = builder.temp(targetType);
+    builder.emit({
+      kind: 'atomic-rmw',
+      operator,
+      dest,
+      address: lvalue.address,
+      operand,
+      type: targetType,
+      operandType: operationType,
+      location,
+    });
+    return dest;
   }
 
   private lowerCall(expression: typed.TypedCallExpression): IrValue {
@@ -2172,13 +2354,27 @@ class Lowerer {
     location: SourceLocation,
   ): IrValue {
     const target = valueType(type);
+    const before = this.diagnostics.length;
     this.rejectUnsupportedValue(type, location);
+    if (this.diagnostics.length !== before) {
+      return this.voidValue();
+    }
     if (!this.isScalarValueType(target)) {
       this.unsupported(location, `load of '${formatCType(type)}'`);
       return this.voidValue();
     }
     const builder = this.requireBuilder();
     const dest = builder.temp(target);
+    if (isAtomicType(type)) {
+      builder.emit({
+        kind: 'atomic-load',
+        dest,
+        address,
+        type: target,
+        location,
+      });
+      return dest;
+    }
     builder.emit({
       kind: 'load',
       dest,
@@ -2198,12 +2394,27 @@ class Lowerer {
     location: SourceLocation,
   ): void {
     const target = valueType(type);
+    const before = this.diagnostics.length;
     this.rejectUnsupportedValue(type, location);
+    if (this.diagnostics.length !== before) {
+      return;
+    }
     if (!this.isScalarValueType(target)) {
       this.unsupported(location, `store of '${formatCType(type)}'`);
       return;
     }
-    this.requireBuilder().emit({
+    const builder = this.requireBuilder();
+    if (isAtomicType(type)) {
+      builder.emit({
+        kind: 'atomic-store',
+        address,
+        value,
+        type: target,
+        location,
+      });
+      return;
+    }
+    builder.emit({
       kind: 'store',
       address,
       value,
@@ -2767,7 +2978,7 @@ class Lowerer {
 
   private rejectUnsupportedValue(type: CType, location: SourceLocation): void {
     if (isAtomicType(type)) {
-      this.unsupported(location, 'atomic access');
+      this.requireSupportedAtomic(type, location);
       return;
     }
     const value = valueType(type);
@@ -2775,6 +2986,30 @@ class Lowerer {
       this.unsupported(location, 'floating-point value');
       return;
     }
+  }
+
+  /**
+   * The ISA provides 32-bit AMO* and LR.W/SC.W only. Atomic objects of other
+   * widths cannot be implemented without changing their C layout, so they are
+   * rejected instead of promoting the access to an adjacent word.
+   */
+  private requireSupportedAtomic(
+    type: CType,
+    location: SourceLocation,
+  ): boolean {
+    const target = valueType(type);
+    if (!this.isScalarValueType(target)) {
+      this.unsupported(location, `atomic object of '${formatCType(type)}'`);
+      return false;
+    }
+    if (target.size !== 4) {
+      this.unsupported(
+        location,
+        `atomic access of ${target.size ?? 0}-byte '${formatCType(target)}'`,
+      );
+      return false;
+    }
+    return true;
   }
 
   private decay(type: CType, location: SourceLocation): CType {

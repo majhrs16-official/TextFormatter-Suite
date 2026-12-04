@@ -373,6 +373,21 @@ class FunctionEmitter {
         this.loadValue(instruction.value, 'R1');
         this.line(`MOV${sizeSuffix(widthOf(instruction.type))} [R0], R1`);
         break;
+      case 'atomic-load':
+        this.requireAtomicWidth(instruction.type);
+        this.loadValue(instruction.address, 'R0');
+        this.line('MOV R1, [R0]');
+        this.storeRegister(instruction.dest.id, 'R1');
+        break;
+      case 'atomic-store':
+        this.requireAtomicWidth(instruction.type);
+        this.loadValue(instruction.address, 'R0');
+        this.loadValue(instruction.value, 'R1');
+        this.line('MOV [R0], R1');
+        break;
+      case 'atomic-rmw':
+        this.emitAtomicRmw(instruction);
+        break;
       case 'memcpy':
         this.emitMemcpy(instruction.dest, instruction.source, instruction.size);
         break;
@@ -468,6 +483,57 @@ class FunctionEmitter {
     }
   }
 
+  /**
+   * Emits a 32-bit atomic read-modify-write. AMO* covers add/sub/and/or and
+   * exchange; XOR, multiplication, division, modulo and shifts use a
+   * LR.W/SC.W retry loop so the memory update stays atomic.
+   */
+  private emitAtomicRmw(
+    instruction: Extract<IrInstruction, { kind: 'atomic-rmw' }>,
+  ): void {
+    this.requireAtomicWidth(instruction.type);
+    this.loadValue(instruction.address, 'R0');
+    this.loadValue(instruction.operand, 'R1');
+    const dest = instruction.dest.id;
+    switch (instruction.operator) {
+      case '+':
+        this.line('AMOADD.W R2, R1, [R0]');
+        this.line('ADD R2, R1');
+        this.storeRegister(dest, 'R2');
+        return;
+      case '-':
+        this.line('MOV R2, 0');
+        this.line('SUB R2, R1');
+        this.line('AMOADD.W R3, R2, [R0]');
+        this.line('ADD R3, R2');
+        this.storeRegister(dest, 'R3');
+        return;
+      case '&':
+        this.line('AMOAND.W R2, R1, [R0]');
+        this.line('AND R2, R1');
+        this.storeRegister(dest, 'R2');
+        return;
+      case '|':
+        this.line('AMOOR.W R2, R1, [R0]');
+        this.line('OR R2, R1');
+        this.storeRegister(dest, 'R2');
+        return;
+      default: {
+        const operandType = valueType(instruction.operandType);
+        const signed = isIntegerType(operandType) ? operandType.signed : false;
+        const mnemonic = binaryMnemonic(instruction.operator, signed);
+        const loop = this.newLabel();
+        this.line(`${loop}:`);
+        this.line('LR.W R2, [R0]');
+        this.line(`${mnemonic} R2, R1`);
+        this.line('SC.W R3, R2, [R0]');
+        this.line('CMP R3, 0');
+        this.line(`JZ ${loop}`);
+        this.storeRegister(dest, 'R2');
+      }
+    }
+  }
+
   private emitMemcpy(dest: IrValue, source: IrValue, size: number): void {
     this.requireMemorySize(size, 'memcpy');
     if (size === 0) {
@@ -513,6 +579,16 @@ class FunctionEmitter {
   private requireMemorySize(size: number, operation: string): void {
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`${operation} size '${size}' is not a valid byte count`);
+    }
+  }
+
+  private requireAtomicWidth(type: CType): void {
+    const value = valueType(type);
+    if (value.size !== 4) {
+      throw new Error(
+        `atomic access of ${value.size ?? 0}-byte '${formatCType(type)}' `
+        + 'is outside the 32-bit backend',
+      );
     }
   }
 

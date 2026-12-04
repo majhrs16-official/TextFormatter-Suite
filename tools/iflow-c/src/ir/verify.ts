@@ -120,6 +120,7 @@ function verifyFunction(fn: IrFunction): readonly string[] {
 function destinationOf(instruction: IrInstruction): IrRegister | null {
   switch (instruction.kind) {
     case 'store':
+    case 'atomic-store':
     case 'memcpy':
     case 'memzero':
     case 'asm':
@@ -147,6 +148,12 @@ function usesOf(instruction: IrInstruction): readonly IrValue[] {
       return [instruction.address];
     case 'store':
       return [instruction.address, instruction.value];
+    case 'atomic-load':
+      return [instruction.address];
+    case 'atomic-store':
+      return [instruction.address, instruction.value];
+    case 'atomic-rmw':
+      return [instruction.address, instruction.operand];
     case 'memcpy':
       return [instruction.dest, instruction.source];
     case 'memzero':

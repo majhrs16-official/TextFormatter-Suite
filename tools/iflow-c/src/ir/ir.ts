@@ -150,6 +150,36 @@ export interface IrStoreInstruction extends IrInstructionBase {
   readonly volatile: boolean;
 }
 
+/** Sequentially consistent atomic load of a 32-bit scalar. */
+export interface IrAtomicLoadInstruction extends IrInstructionBase {
+  readonly kind: 'atomic-load';
+  readonly dest: IrRegister;
+  readonly address: IrValue;
+  readonly type: CType;
+}
+
+/** Sequentially consistent atomic store of a 32-bit scalar. */
+export interface IrAtomicStoreInstruction extends IrInstructionBase {
+  readonly kind: 'atomic-store';
+  readonly address: IrValue;
+  readonly value: IrValue;
+  readonly type: CType;
+}
+
+/**
+ * Atomic read-modify-write of a 32-bit scalar. `dest` receives the value after
+ * the operation; `operandType` controls signedness for division and shifts.
+ */
+export interface IrAtomicRmwInstruction extends IrInstructionBase {
+  readonly kind: 'atomic-rmw';
+  readonly operator: IrBinaryOperator;
+  readonly dest: IrRegister;
+  readonly address: IrValue;
+  readonly operand: IrValue;
+  readonly type: CType;
+  readonly operandType: CType;
+}
+
 /** Byte copy between two aggregate storage regions. */
 export interface IrMemcpyInstruction extends IrInstructionBase {
   readonly kind: 'memcpy';
@@ -218,6 +248,9 @@ export type IrInstruction =
   | IrCastInstruction
   | IrLoadInstruction
   | IrStoreInstruction
+  | IrAtomicLoadInstruction
+  | IrAtomicStoreInstruction
+  | IrAtomicRmwInstruction
   | IrMemcpyInstruction
   | IrMemzeroInstruction
   | IrCallInstruction

@@ -82,6 +82,7 @@ export function allocateFrame(fn: IrFunction): FrameLayout {
 function destinationOf(instruction: IrInstruction): IrRegister | null {
   switch (instruction.kind) {
     case 'store':
+    case 'atomic-store':
     case 'memcpy':
     case 'memzero':
     case 'asm':
