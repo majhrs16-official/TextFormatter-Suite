@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómico de 32 bits verificado y flotante parcial (almacenamiento, ABI, negación y comparación) | Completar la aritmética y conversiones soft-float de C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómico de 32 bits verificado y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación) | Cerrar el resto de C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -205,7 +205,7 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
 **C2 en curso:** slices escalar, de agregados, de 64 bits, de ensamblador
-inline y atómico de 32 bits. `src/ir/` define el
+inline, atómico de 32 bits y soft-float binary32/binary64. `src/ir/` define el
 IR de tres direcciones independiente del target, el builder de bloques y
 temporales, el lowering desde el AST tipado y el verificador estructural.
 `src/backend/` asigna frame con spill de todos los registros virtuales y emite
@@ -272,25 +272,31 @@ frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, divisió
 y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 32 bits en
 IR y en ejecución, los datos, las cadenas, la inicialización y copia de
 agregados, el paso y retorno de agregados por valor con puntero oculto, el
-almacenamiento, ABI, negación y comparación de `float`/`double`, la
-ejecución de los helpers contra `BigInt`, el determinismo y la
-aceptación real del `.flowasm` por el assembler v3. El runner
-de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
-se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
-con `libiflow` son C3.
+almacenamiento, ABI, negación, comparación, aritmética y conversiones soft-float
+de `float`/`double` ejecutadas con el intérprete ISA v3, la ejecución de los
+helpers contra `BigInt`, el determinismo y la aceptación real del `.flowasm` por
+el assembler v3. El runner de emisión exige `tools/iflow-compiler/dist/v3`
+compilado y falla si falta; no se salta la verificación. El backend emite
+`.entry main`; el `crt0` y el enlace con `libiflow` son C3.
 
-El slice flotante implementado cubre constantes, inicializadores locales y
-globales, carga, almacenamiento, paso y retorno por el ABI, negación unaria y
-comparaciones IEEE-754 con detección de NaN y normalización de `-0.0`. La
-aritmética (`+`, `-`, `*`, `/`), `++`/`--`, las asignaciones compuestas y las
-conversiones de runtime entre entero y flotante o entre `float` y `double`
-siguen fuera y fallan con `IFC0008` localizado; necesitan los helpers
-soft-float. También siguen fuera los atómicos de 1, 2 u 8 bytes y el
-intercambio/CAS atómico sin superficie C. Los inicializadores globales de
-agregados se aplanan a piezas; una expresión agregada no constante, un
-inicializador agregado de archivo desde una expresión o un solapamiento parcial
-de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
-resto antes de pasar a C3–C5.
+El slice flotante cubre `float` binary32 y `double`/`long double` binary64:
+constantes, inicializadores locales y globales, carga, almacenamiento, paso y
+retorno por el ABI, negación unaria, comparaciones IEEE-754 con detección de NaN
+y normalización de `-0.0`, aritmética `+`, `-`, `*`, `/`, `++`/`--` y
+asignaciones compuestas, y conversiones de runtime entero↔flotante de 32 y 64
+bits con y sin signo y `float`↔`double`. Los helpers `$iflow$sf_*` se compilan
+en tiempo de compilación con el propio pipeline a partir de una fuente C
+freestanding solo de enteros (`src/backend/softfloat-source.ts`), sin libc ni
+helpers de 64 bits: significando normalizado de 64 bits, producto de 128 bits
+con limbos de 16 bits, división restauradora y redondeo a par, incluidos
+subnormales, infinitos y NaN. El backend inserta los helpers en el mismo
+`.program` solo si el módulo usa aritmética o conversiones flotantes de runtime;
+los inicializadores constantes se pliegan en lowering. Siguen fuera los atómicos
+de 1, 2 u 8 bytes y el intercambio/CAS atómico sin superficie C. Los
+inicializadores globales de agregados se aplanan a piezas; una expresión agregada
+no constante, un inicializador agregado de archivo desde una expresión o un
+solapamiento parcial de designadores falla con `IFC0008`. C2 no está cerrado;
+falta completar ese resto antes de pasar a C3–C5.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -535,8 +541,8 @@ declaran solo al cerrar este ciclo.
 ## Bloqueos y autorizaciones
 
 - V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices
-  escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline y
-  atómico de 32 bits verificados; nunca contra v2.
+  escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline,
+  atómico de 32 bits y soft-float binary32/binary64 verificados; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

@@ -38,6 +38,11 @@ import {
   INTEGER64_HELPERS,
 } from './integer64';
 import { allocateFrame, type FrameLayout } from './regalloc';
+import {
+  buildSoftfloatModule,
+  softfloatBinaryHelper,
+  softfloatConversionHelper,
+} from './softfloat';
 
 export interface EmitOptions {
   /** Overrides the program section name derived from the module. */
@@ -51,6 +56,8 @@ const STACK_POINTER = 'SP';
 const LINK_REGISTER = 'LR';
 const ARGUMENT_BASE_OFFSET = 8;
 const ARGUMENT_SLOT_BYTES = 4;
+
+const cachedSoftfloatSubsets = new Map<string, string>();
 
 export function emitModule(module: IrModule, options: EmitOptions = {}): string {
   if (module.entry === null) {
@@ -107,6 +114,10 @@ class ModuleEmitter {
     }
 
     emitInteger64Helpers(this.lines, collectInteger64Helpers(this.module));
+    const requiredSoftfloat = this.requiredSoftfloatHelpers();
+    if (requiredSoftfloat !== null) {
+      this.lines.push('', this.softfloatAssembly(requiredSoftfloat));
+    }
 
     if (hasData) {
       this.line('.data');
@@ -137,6 +148,105 @@ class ModuleEmitter {
     }
 
     return `${this.lines.join('\n')}\n`;
+  }
+
+  private requiredSoftfloatHelpers(): ReadonlySet<string> | null {
+    let required: Set<string> | null = null;
+    const add = (helper: string): void => {
+      required ??= new Set<string>();
+      required.add(helper.replace('$iflow$', '__iflow_'));
+    };
+    for (const fn of this.module.functions) {
+      for (const block of fn.blocks) {
+        for (const instruction of block.instructions) {
+          if (instruction.kind === 'binary'
+            && isFloatingType(valueType(instruction.operandType))) {
+            const helper = softfloatBinaryHelper(
+              instruction.operator,
+              instruction.operandType,
+            );
+            if (helper !== null) {
+              add(helper);
+            }
+          }
+          if (instruction.kind === 'cast'
+            && (isFloatingType(valueType(instruction.from))
+              || isFloatingType(valueType(instruction.to)))) {
+            const helper = softfloatConversionHelper(
+              instruction.from,
+              instruction.to,
+            );
+            if (helper !== null) {
+              add(helper);
+            }
+          }
+        }
+      }
+    }
+    return required;
+  }
+
+  private softfloatAssembly(required: ReadonlySet<string>): string {
+    const key = [...required].sort().join(',');
+    const cached = cachedSoftfloatSubsets.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const module = buildSoftfloatModule();
+    const functions = new Map(module.functions.map(fn => [fn.name, fn]));
+    const reachable = new Set<string>();
+    const pending = [...required];
+    while (pending.length > 0) {
+      const name = pending.pop()!;
+      if (reachable.has(name)) {
+        continue;
+      }
+      const fn = functions.get(name);
+      if (fn === undefined) {
+        throw new Error(`soft-float runtime is missing '${name}'`);
+      }
+      reachable.add(name);
+      for (const block of fn.blocks) {
+        for (const instruction of block.instructions) {
+          if (instruction.kind !== 'call') {
+            continue;
+          }
+          const callee = instruction.callee;
+          if (callee.kind === 'symbol'
+            && callee.name.startsWith('__iflow_sf_')
+            && !reachable.has(callee.name)) {
+            pending.push(callee.name);
+          }
+        }
+      }
+    }
+    const helperFunctions = module.functions.filter(fn => reachable.has(fn.name));
+    const subset = {
+      ...module,
+      entry: helperFunctions[0]!.name,
+      functions: helperFunctions,
+    };
+    const text = new ModuleEmitter(subset, {
+      sectionName: '$softfloat',
+      origin: this.origin,
+    }).emit();
+    const start = text.indexOf('; function ');
+    if (start < 0) {
+      throw new Error('soft-float runtime emitted no functions');
+    }
+    let end = text.length;
+    for (const marker of ['\n\n; internal ', '\n\n.data\n', '\n\n.bss\n']) {
+      const found = text.indexOf(marker, start);
+      if (found >= 0) {
+        end = Math.min(end, found);
+      }
+    }
+    const assembly = text
+      .slice(start, end)
+      .trimEnd()
+      .replace(/__iflow_sf_/g, '$iflow$sf_');
+    cachedSoftfloatSubsets.set(key, assembly);
+    return assembly;
   }
 
   private emitInitializedGlobal(global: IrGlobal): void {
@@ -680,9 +790,22 @@ class FunctionEmitter {
 
   private emitBinary(instruction: Extract<IrInstruction, { kind: 'binary' }>): void {
     if (isFloatingType(valueType(instruction.operandType))) {
-      throw new Error(
-        `floating-point operator '${instruction.operator}' has no C2 helper`,
+      const helper = softfloatBinaryHelper(
+        instruction.operator,
+        instruction.operandType,
       );
+      if (helper === null) {
+        throw new Error(
+          `floating-point operator '${instruction.operator}' has no soft-float helper`,
+        );
+      }
+      this.emitCall(
+        { kind: 'symbol', name: helper, type: instruction.operandType },
+        [instruction.left, instruction.right],
+        instruction.operandType,
+        instruction.dest.id,
+      );
+      return;
     }
     if (is64BitInteger(instruction.operandType)) {
       this.emitBinary64(instruction);
@@ -1170,10 +1293,15 @@ class FunctionEmitter {
     dest: number,
   ): void {
     if (isFloatingType(valueType(from)) || isFloatingType(valueType(to))) {
-      throw new Error(
-        `floating-point conversion from '${formatCType(from)}' to `
-        + `'${formatCType(to)}' has no C2 helper`,
-      );
+      const helper = softfloatConversionHelper(from, to);
+      if (helper === null) {
+        throw new Error(
+          `floating-point conversion from '${formatCType(from)}' to `
+          + `'${formatCType(to)}' has no soft-float helper`,
+        );
+      }
+      this.emitSoftfloatConversion(from, to, source, dest, helper);
+      return;
     }
     const from64 = is64BitInteger(from);
     const to64 = is64BitInteger(to);
@@ -1208,6 +1336,36 @@ class FunctionEmitter {
     } else {
       this.castRegister(from, to, 'R0');
     }
+    this.storeRegister(dest, 'R0');
+  }
+
+  private emitSoftfloatConversion(
+    from: CType,
+    to: CType,
+    source: IrValue,
+    dest: number,
+    helper: string,
+  ): void {
+    if (isWideScalar(from)) {
+      this.loadValuePair(source, 'R0', 'R1');
+      this.line('PUSH R1');
+      this.line('PUSH R0');
+      this.line(`CALL ${helper}`);
+      this.line('ADD SP, 8');
+    } else {
+      this.line('MOV R0, 0');
+      this.line('PUSH R0');
+      this.loadValue(source, 'R0');
+      this.canonicalizeRegister(from, 'R0');
+      this.line('PUSH R0');
+      this.line(`CALL ${helper}`);
+      this.line('ADD SP, 8');
+    }
+    if (isWideScalar(to)) {
+      this.storeValuePair(dest, 'R0', 'R1');
+      return;
+    }
+    this.canonicalizeRegister(to, 'R0');
     this.storeRegister(dest, 'R0');
   }
 

@@ -6,13 +6,13 @@
  * global/string construct, plus aggregate initialization, assignment,
  * conditional values, byte copies, block-scope static storage, compound
  * literals, inline assembly and `struct`/`union` parameters and returns by
- * value. Floating values are stored, passed, returned, negated and compared;
- * floating arithmetic and runtime conversions still fail with a located
- * lowering diagnostic instead of being miscompiled. Atomic objects are limited
- * to 32-bit scalars and lower to explicit atomic load, store and
- * read-modify-write IR. Aggregate arguments are copied by the caller and passed
- * through the ABI hidden pointer; an aggregate return uses the caller-provided
- * hidden result
+ * value. Floating values are stored, passed, returned, negated, compared and
+ * operated on; integer↔floating and `float`↔`double` conversions lower to
+ * explicit casts that the backend resolves to `$iflow$sf_*` helpers. Atomic
+ * objects are limited to 32-bit scalars and lower to explicit atomic load,
+ * store and read-modify-write IR. Aggregate arguments are copied by the caller
+ * and passed through the ABI hidden pointer; an aggregate return uses the
+ * caller-provided hidden result
  * pointer as the first argument.
  */
 
@@ -1539,10 +1539,6 @@ class Lowerer {
       );
     }
     const targetType = valueType(lvalue.type);
-    if (isFloatingType(targetType)) {
-      this.unsupported(location, `floating-point '${operator}'`);
-      return this.voidValue();
-    }
     const current = this.loadAddress(
       lvalue.address,
       lvalue.type,
@@ -1872,13 +1868,6 @@ class Lowerer {
       ? valueType(expression.type)
       : usualArithmeticType(leftType, rightType);
     this.ensureScalar(operationType, expression.location);
-    if (isFloatingType(valueType(operationType))) {
-      this.unsupported(
-        expression.location,
-        `floating-point operator '${expression.operator}'`,
-      );
-      return this.voidValue();
-    }
     const left = this.convert(
       this.lowerExpression(expression.left),
       expression.left.type,
@@ -2104,13 +2093,6 @@ class Lowerer {
     }
     if (isAtomicType(lvalue.type)) {
       return this.lowerAtomicCompoundAssignment(expression, lvalue);
-    }
-    if (isFloatingType(targetType)) {
-      this.unsupported(
-        expression.location,
-        `floating-point compound assignment '${expression.operator}'`,
-      );
-      return this.voidValue();
     }
     const operator = expression.operator.slice(0, -1) as
       | '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '<<' | '>>';
@@ -2649,11 +2631,18 @@ class Lowerer {
       if (value.kind === 'floating' || value.kind === 'integer') {
         return this.convertFloatingConstant(value, to, location);
       }
-      this.unsupported(
+      this.ensureScalar(to, location);
+      const builder = this.requireBuilder();
+      const dest = builder.temp(to);
+      builder.emit({
+        kind: 'cast',
+        dest,
+        source: value,
+        from,
+        to,
         location,
-        `conversion from '${formatCType(fromType)}' to '${formatCType(toType)}'`,
-      );
-      return value;
+      });
+      return dest;
     }
     this.ensureScalar(to, location);
     const builder = this.requireBuilder();
@@ -2672,8 +2661,7 @@ class Lowerer {
   /**
    * Constant numeric conversions are folded in the lowering layer so a literal
    * such as `float x = 1;` never needs a runtime int-to-soft-float helper.
-   * Runtime conversions stay explicit diagnostics until the soft-float slice
-   * provides them.
+   * Non-constant conversions lower to `cast` and are resolved by the backend.
    */
   private convertFloatingConstant(
     value: IrIntegerConstant | IrFloatingConstant,

@@ -354,18 +354,20 @@ int main(void) {
   ));
 });
 
-test('rejects runtime floating conversions explicitly', () => {
-  const result = compile(`
+test('lowers runtime floating conversions through casts', () => {
+  const module = valid(`
 int main(void) {
   float value = 1.0f;
   int converted = value;
   return converted;
 }
 `);
-  assert.ok(result.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('conversion'),
-  ));
+  const main = functionNamed(module, 'main');
+  const cast = main.blocks.flatMap(block => block.instructions)
+    .find(instruction => instruction.kind === 'cast'
+      && instruction.from.name === 'float'
+      && instruction.to.name === 'int');
+  assert.ok(cast, 'missing float-to-int cast');
 });
 
 test('lowers aggregate parameters and returns through hidden pointers', () => {
@@ -402,20 +404,19 @@ int main(void) {
   assert.strictEqual(call.arguments[1].type.kind, 'pointer');
 });
 
-test('posts a located IFC0008 for floating point', () => {
-  const result = compile(`
+test('lowers floating arithmetic to soft-float binary operations', () => {
+  const module = valid(`
 float scale(float value) {
   return value * 2.0f;
 }
 int main(void) { return 0; }
-`);
-  assert.ok(result.diagnostics.length > 0);
-  for (const diagnostic of result.diagnostics) {
-    assert.strictEqual(diagnostic.code, DIAGNOSTIC_CODES.LOWERING_ERROR);
-    assert.strictEqual(diagnostic.phase, 'lowering');
-    assert.ok(diagnostic.line > 0);
-  }
-  assert.ok(result.diagnostics.some(item => item.message.includes('floating')));
+`, 'float-arith');
+  const scale = functionNamed(module, 'scale');
+  const multiply = scale.blocks.flatMap(block => block.instructions)
+    .find(instruction => instruction.kind === 'binary'
+      && instruction.operator === '*'
+      && instruction.operandType.name === 'float');
+  assert.ok(multiply, 'missing float multiply');
 });
 
 test('lowers 64-bit loads, arithmetic, shifts, comparisons and calls', () => {

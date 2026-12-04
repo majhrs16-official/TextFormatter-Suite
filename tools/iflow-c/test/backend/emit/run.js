@@ -710,6 +710,104 @@ int main(void) {
   assert.strictEqual(result, 21119);
 });
 
+test('emits and executes soft-float arithmetic and conversions', () => {
+  const module = compile(`
+float fadd(float a, float b) { return a + b; }
+float fsub(float a, float b) { return a - b; }
+float fmul(float a, float b) { return a * b; }
+float fdiv(float a, float b) { return a / b; }
+double dadd(double a, double b) { return a + b; }
+double dsub(double a, double b) { return a - b; }
+double dmul(double a, double b) { return a * b; }
+double ddiv(double a, double b) { return a / b; }
+int main(void) {
+  float a = 1.5f;
+  float b = 2.25f;
+  if (fadd(a, b) != 3.75f) return 1;
+  if (fsub(b, a) != 0.75f) return 2;
+  if (fmul(a, b) != 3.375f) return 3;
+  if (fdiv(b, a) != 1.5f) return 4;
+  double x = 1.5;
+  double y = 2.25;
+  if (dadd(x, y) != 3.75) return 5;
+  if (dsub(y, x) != 0.75) return 6;
+  if (dmul(x, y) != 3.375) return 7;
+  if (ddiv(y, x) != 1.5) return 8;
+  if ((int)(fdiv(b, a) * 4.0f) != 6) return 9;
+  unsigned long long u = (unsigned long long)3.75f;
+  if (u != 3) return 10;
+  float f = (float)7.0;
+  double d = (double)f;
+  if (d != 7.0) return 11;
+  f += 0.5f;
+  f++;
+  if (f != 8.5f) return 12;
+  d -= 0.5;
+  if (d != 6.5) return 13;
+  if ((int)f != 8) return 14;
+  long long big = 9007199254740993LL;
+  float fb = (float)big;
+  double db = (double)big;
+  if ((long long)fb != 9007199254740992LL) return 15;
+  if (db != 9007199254740992.0) return 16;
+  unsigned int ui = 4294967295u;
+  if ((float)ui != 4294967296.0f) return 17;
+  int si = -7;
+  if ((float)si != -7.0f) return 18;
+  double dz = 3.75;
+  if ((float)dz != 3.75f) return 19;
+  unsigned long long uz = 18446744073709551615ULL;
+  if ((double)uz != 18446744073709551616.0) return 20;
+  if ((float)uz != 18446744073709551616.0f) return 21;
+  if ((unsigned long long)dz != 3) return 22;
+  if ((unsigned int)dz != 3) return 23;
+  float inf = 1.0f / 0.0f;
+  if (!(inf > 1.0f)) return 24;
+  float nan = 0.0f / 0.0f;
+  if (!(nan != nan)) return 25;
+  float smallest = 1.17549435e-38f / 2.0f;
+  if (!(smallest > 0.0f)) return 26;
+  if (smallest * 2.0f != 1.17549435e-38f) return 27;
+  return 0;
+}
+`, 'softfloat-slice');
+  const text = emitModule(module);
+  for (const helper of [
+    '$iflow$sf_add32', '$iflow$sf_sub32', '$iflow$sf_mul32', '$iflow$sf_div32',
+    '$iflow$sf_add64', '$iflow$sf_sub64', '$iflow$sf_mul64', '$iflow$sf_div64',
+    '$iflow$sf_f32_to_i32', '$iflow$sf_f32_to_f64', '$iflow$sf_i64_to_f32',
+    '$iflow$sf_i64_to_f64', '$iflow$sf_u32_to_f32', '$iflow$sf_f64_to_f32',
+    '$iflow$sf_u64_to_f32', '$iflow$sf_u64_to_f64', '$iflow$sf_f64_to_u64',
+    '$iflow$sf_f64_to_u32',
+  ]) {
+    assert.ok(text.includes(helper), `missing ${helper}`);
+  }
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', [], {
+    maxSteps: 50000000,
+  });
+  assert.strictEqual(result, 0);
+});
+
+test('emits only reachable soft-float helpers', () => {
+  const arithmetic = compile(`
+float add(float a, float b) { return a + b; }
+int main(void) { return 0; }
+`, 'softfloat-subset');
+  const text = emitModule(arithmetic);
+  assert.ok(text.includes('$iflow$sf_add32'));
+  assert.ok(!text.includes('$iflow$sf_add64'));
+  assert.ok(!text.includes('$iflow$sf_div32'));
+
+  const comparison = compile(`
+int main(void) {
+  float value = 1.0f;
+  return value < 2.0f;
+}
+`, 'softfloat-none');
+  assert.ok(!emitModule(comparison).includes('$iflow$sf_'));
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }

@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline y atómico de 32 bits verificados.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómico de 32 bits y soft-float binary32/binary64 verificados.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -18,10 +18,10 @@ C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contr
 vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
 entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
 direcciones y un backend `.flowasm` v3 con slices escalar, de agregados, de
-64 bits, de ensamblador inline y atómico de 32 bits; todavía no cierra el
-alcance completo de C2.
+64 bits, de ensamblador inline, atómico de 32 bits y soft-float binary32/binary64;
+todavía no cierra el alcance completo de C2.
 
-## C2 en curso: slices escalar, de agregados, de 64 bits, asm inline y atómicos
+## C2 en curso: slices escalar, de agregados, de 64 bits, asm inline, atómicos y soft-float
 
 El slice implementado baja a IR y emite `.flowasm` v3 para:
 
@@ -88,21 +88,31 @@ El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
 enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
-El slice flotante actual cubre valores `float` binary32 y `double`/`long
-double` binary64 en constantes, inicializadores locales y globales, carga,
-almacenamiento, paso y retorno por el ABI (pila para argumentos y
-`R0`/`R1:R0` para retorno), negación unaria y comparaciones `==`, `!=`, `<`,
-`>`, `<=`, `>=` con detección de NaN y normalización de `-0.0`. La comparación
-mapea cada patrón IEEE-754 a una clave entera ordenable y no altera los bits
-almacenados. Las conversiones de runtime entre entero y flotante o entre
-`float` y `double`, la aritmética (`+`, `-`, `*`, `/`), `++`/`--` y las
-asignaciones compuestas flotantes fallan con `IFC0008` hasta que lleguen los
-helpers soft-float. Siguen fuera del slice los atómicos de 1, 2 u 8 bytes y el
-intercambio/CAS atómico sin superficie C. Los
-inicializadores globales de agregados se aplanan a piezas de datos; una
-expresión agregada no constante, un inicializador agregado de archivo desde una
-expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
-completar el resto de C2 antes de cerrarlo.
+El slice flotante cubre `float` binary32 y `double`/`long double` binary64 en
+constantes, inicializadores locales y globales, carga, almacenamiento, paso y
+retorno por el ABI (pila para argumentos y `R0`/`R1:R0` para retorno), negación
+unaria, comparaciones `==`, `!=`, `<`, `>`, `<=`, `>=` con detección de NaN y
+normalización de `-0.0`, y aritmética `+`, `-`, `*`, `/`, `++`/`--` y
+asignaciones compuestas. La comparación mapea cada patrón IEEE-754 a una clave
+entera ordenable y no altera los bits almacenados.
+
+Los helpers soft-float se compilan en tiempo de compilación con el propio
+pipeline de iflow-c a partir de una fuente C freestanding solo de enteros
+(`src/backend/softfloat-source.ts`). La fuente no usa tipos flotantes, libc ni
+los helpers de 64 bits: implementa un significando normalizado de 64 bits, el
+producto de 128 bits con limbos de 16 bits, división restauradora y redondeo a
+par, incluidos subnormales, infinitos y NaN. El backend inserta los helpers
+`$iflow$sf_*` en el mismo `.program` solo cuando el módulo usa aritmética o
+conversiones flotantes de runtime.
+
+Las conversiones de runtime cubren entero↔flotante para 32 y 64 bits con signo
+y sin signo, y `float`↔`double`. Los inicializadores constantes se siguen
+plegando en lowering. Siguen fuera del slice los atómicos de 1, 2 u 8 bytes y el
+intercambio/CAS atómico sin superficie C. Los inicializadores globales de
+agregados se aplanan a piezas de datos; una expresión agregada no constante, un
+inicializador agregado de archivo desde una expresión o un solapamiento parcial
+de designadores falla con `IFC0008`. Falta completar el resto de C2 antes de
+cerrarlo.
 
 ## Contrato C0
 
@@ -166,7 +176,8 @@ diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
 exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
 datos/`.bss`, cadenas, inicialización y copia de agregados, ensamblador inline
 con ejecución real, atómicos de 32 bits en IR y ejecución, la ejecución de los
-helpers de 64 bits contra aritmética `BigInt`, determinismo y la aceptación real
+helpers de 64 bits contra aritmética `BigInt`, la aritmética y conversiones
+soft-float ejecutadas con el intérprete ISA, determinismo y la aceptación real
 del `.flowasm` por el assembler v3.
 
 ## Fases
@@ -175,8 +186,8 @@ del `.flowasm` por el assembler v3.
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
-| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar, de agregados, de 64 bits, de asm inline y atómico de 32 bits |
-| C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
+| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar, de agregados, de 64 bits, de asm inline, atómico de 32 bits y soft-float |
+| C3 | ABI, `libiflow`, `crt0` y consolidación de helpers | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |
 
