@@ -470,21 +470,13 @@ int main(void) {
   }
 });
 
-test('posts a located IFC0008 for atomics and inline asm', () => {
+test('posts a located IFC0008 for atomics and file-scope asm', () => {
   const atomic = compile(`
 _Atomic int shared;
 int main(void) { shared = 1; return shared; }
 `);
   assert.ok(atomic.diagnostics.some(
     item => item.message.includes('atomic'),
-  ));
-
-  const asm = compile(`
-int main(void) { asm("nop"); return 0; }
-`);
-  assert.ok(asm.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('inline assembly'),
   ));
 
   const fileAsm = compile(`
@@ -495,6 +487,47 @@ int main(void) { return 0; }
     item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
       && item.message.includes('file-scope inline assembly'),
   ));
+});
+
+test('lowers inline asm outputs, inputs and immediate operands', () => {
+  const module = valid(`
+int add(int left, int right) {
+  int result;
+  asm volatile("MOV %0, %1\\nADD %0, %2"
+    : "=r"(result)
+    : "r"(left), "r"(right)
+    : "R5");
+  return result;
+}
+int bump(int value) {
+  asm("ADD %0, %1" : "+r"(value) : "i"(3));
+  return value;
+}
+int main(void) { return add(2, 5) + bump(4); }
+`, 'asm');
+  const add = functionNamed(module, 'add');
+  const asm = add.blocks
+    .flatMap(block => block.instructions)
+    .find(instruction => instruction.kind === 'asm');
+  assert.ok(asm, 'missing asm instruction');
+  assert.strictEqual(asm.template, 'MOV %0, %1\nADD %0, %2');
+  assert.strictEqual(asm.volatile, true);
+  assert.deepStrictEqual(
+    asm.outputs.map(operand => operand.constraint),
+    ['r'],
+  );
+  assert.deepStrictEqual(
+    asm.inputs.map(operand => operand.constraint),
+    ['r', 'r'],
+  );
+  assert.deepStrictEqual(asm.clobbers, ['R5']);
+  const bump = functionNamed(module, 'bump');
+  const bumpAsm = bump.blocks
+    .flatMap(block => block.instructions)
+    .find(instruction => instruction.kind === 'asm');
+  assert.ok(bumpAsm);
+  assert.strictEqual(bumpAsm.outputs[0].initialize, true);
+  assert.strictEqual(bumpAsm.inputs[0].constraint, 'i');
 });
 
 test('lowers block-scope compound literals with automatic storage', () => {

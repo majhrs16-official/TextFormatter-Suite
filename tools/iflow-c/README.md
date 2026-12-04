@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados y de 64 bits verificados.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 en curso: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits y de ensamblador inline verificados.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -17,10 +17,10 @@ El host nunca compila C.
 C0 no compila todavía: congela el contrato que C1–C5 deben obedecer. El contrato
 vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
 entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
-direcciones y un backend `.flowasm` v3 con slices escalar, de agregados y de
-64 bits; todavía no cierra el alcance completo de C2.
+direcciones y un backend `.flowasm` v3 con slices escalar, de agregados, de
+64 bits y de ensamblador inline; todavía no cierra el alcance completo de C2.
 
-## C2 en curso: slices escalar, de agregados y de 64 bits
+## C2 en curso: slices escalar, de agregados, de 64 bits y asm inline
 
 El slice implementado baja a IR y emite `.flowasm` v3 para:
 
@@ -42,7 +42,14 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
 - globales inicializados y en `.bss`, literales de cadena y punteros a globales,
   arrays, funciones y cadenas;
 - conversiones escalares, operaciones aritméticas, comparaciones, lógica de
-  cortocircuito y asignaciones compuestas.
+  cortocircuito y asignaciones compuestas;
+- ensamblador inline `asm`/`asm volatile` con `%N`/`%%`, constraints `r`/`m`/`i`
+  y outputs `=`/`+`: los registros se asignan en `R5`–`R12`, las entradas se
+  cargan antes del template y los outputs `r` se escriben de vuelta al lvalue.
+  Los clobbers declarados se conservan en el IR; como todos los valores viven
+  en el frame, no hace falta salvar registros. `asm goto`, `asm inline`, el asm
+  de ámbito de archivo y los operandos de registro de 8 bytes fallan con
+  `IFC0008` localizado.
 
 El ABI C v3 se aplica con argumentos de derecha a izquierda, slots de 4 bytes,
 8 bytes alineados a 8 para los de 64 bits, área de argumentos múltiplo de 8,
@@ -66,7 +73,7 @@ enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 Siguen fuera del slice y fallan con `IFC0008` localizado: valores `float`,
-`double`, atómicos, ensamblador inline y agregados por valor. Los
+`double`, atómicos y agregados por valor. Los
 inicializadores globales de agregados se aplanan a piezas de datos; una
 expresión agregada no constante, un inicializador agregado de archivo desde una
 expresión o un solapamiento parcial de designadores falla con `IFC0008`. Falta
@@ -132,9 +139,9 @@ layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
 de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
 diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
 exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
-datos/`.bss`, cadenas, inicialización y copia de agregados, la ejecución de
-los helpers de 64 bits contra aritmética `BigInt`, determinismo y la aceptación
-real del `.flowasm` por el assembler v3.
+datos/`.bss`, cadenas, inicialización y copia de agregados, ensamblador inline
+con ejecución real, la ejecución de los helpers de 64 bits contra aritmética
+`BigInt`, determinismo y la aceptación real del `.flowasm` por el assembler v3.
 
 ## Fases
 
@@ -142,7 +149,7 @@ real del `.flowasm` por el assembler v3.
 |---|---|---|
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
-| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar, de agregados y de 64 bits |
+| C2 | IR de tres direcciones y backend `.flowasm` | En curso: slices escalar, de agregados, de 64 bits y de asm inline |
 | C3 | ABI, `libiflow`, `crt0` y soft-float | Pendiente |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |

@@ -175,6 +175,39 @@ export interface IrCallInstruction extends IrInstructionBase {
   readonly functionType: CFunctionType;
 }
 
+/**
+ * One operand of an inline asm statement.
+ *
+ * Outputs that use `r` are written back from the assigned register to
+ * `address` after the template runs. `m` operands carry a storage address and
+ * are substituted as a memory reference. `i` operands carry an integer
+ * constant and are substituted literally.
+ */
+export interface IrAsmOperand {
+  readonly role: 'output' | 'input';
+  readonly constraint: 'r' | 'm' | 'i';
+  readonly value: IrValue;
+  readonly address: IrValue | null;
+  readonly type: CType;
+  /** True for `+` outputs that must preload the current lvalue value. */
+  readonly initialize: boolean;
+}
+
+/** Inline asm with GNU-style `%N` operand substitution. */
+export interface IrAsmInstruction extends IrInstructionBase {
+  readonly kind: 'asm';
+  readonly template: string;
+  readonly volatile: boolean;
+  readonly outputs: readonly IrAsmOperand[];
+  readonly inputs: readonly IrAsmOperand[];
+  /**
+   * Declared clobbers. The baseline backend spills every virtual register and
+   * never keeps a value in R5–R12 across the template, so the declaration
+   * needs no extra register save; it is kept for traceability and validation.
+   */
+  readonly clobbers: readonly string[];
+}
+
 export type IrInstruction =
   | IrAllocaInstruction
   | IrParamInstruction
@@ -187,7 +220,8 @@ export type IrInstruction =
   | IrStoreInstruction
   | IrMemcpyInstruction
   | IrMemzeroInstruction
-  | IrCallInstruction;
+  | IrCallInstruction
+  | IrAsmInstruction;
 
 export interface IrJumpTerminator {
   readonly kind: 'jump';

@@ -61,6 +61,7 @@ function runFunction(program, name, args, options = {}) {
   const memory = new Map();
   const registers = {
     R0: 0, R1: 0, R2: 0, R3: 0, R4: 0,
+    R5: 0, R6: 0, R7: 0, R8: 0, R9: 0, R10: 0, R11: 0, R12: 0,
     SP: STACK_BASE, FP: 0, LR: SENTINEL,
   };
   const flags = { Z: 0, C: 0, N: 0, V: 0 };
@@ -85,7 +86,7 @@ function runFunction(program, name, args, options = {}) {
   }
 
   function address(operand) {
-    const match = /^\[(FP|SP)(?:\s*([+-])\s*(\d+))?\]$/.exec(operand);
+    const match = /^\[(R\d+|FP|SP|LR)(?:\s*([+-])\s*(\d+))?\]$/.exec(operand);
     if (!match) {
       throw new Error(`unsupported address '${operand}'`);
     }
@@ -173,6 +174,10 @@ function runFunction(program, name, args, options = {}) {
     }
     if ((match = /^MOV\s+(\w+),\s*(.+)$/.exec(line))) {
       set(match[1], operand(match[2]));
+      continue;
+    }
+    if ((match = /^LEA\s+(\w+),\s*(\[[^\]]+\])$/.exec(line))) {
+      set(match[1], address(match[2]));
       continue;
     }
     if ((match = /^PUSH\s+(\w+)$/.exec(line))) {

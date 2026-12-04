@@ -44,6 +44,7 @@ import {
 import { IrBuilder } from './builder';
 import type {
   IrAggregateValue,
+  IrAsmOperand,
   IrDataPiece,
   IrFunction,
   IrGlobal,
@@ -423,9 +424,141 @@ class Lowerer {
         this.lowerDefault(statement);
         break;
       case 'asm-statement':
-        this.unsupported(statement.location, 'inline assembly');
+        this.lowerAsm(statement);
         break;
     }
+  }
+
+  /**
+   * Inline asm keeps the operand order of the source: outputs first, then
+   * inputs. `%0`..`%N` address that list. The backend assigns registers and
+   * writes `r` outputs back to their lvalue after the template.
+   */
+  private lowerAsm(statement: typed.TypedAsmStatement): void {
+    const builder = this.requireBuilder();
+    const outputs: IrAsmOperand[] = [];
+    const inputs: IrAsmOperand[] = [];
+    for (const operand of statement.outputs) {
+      this.rejectUnsupportedValue(operand.expression?.type ?? VOID_TYPE, operand.location);
+      const lowered = this.lowerAsmOutput(operand);
+      if (lowered !== null) {
+        outputs.push(lowered);
+      }
+    }
+    for (const operand of statement.inputs) {
+      this.rejectUnsupportedValue(operand.expression?.type ?? VOID_TYPE, operand.location);
+      const lowered = this.lowerAsmInput(operand);
+      if (lowered !== null) {
+        inputs.push(lowered);
+      }
+    }
+    builder.emit({
+      kind: 'asm',
+      template: statement.template,
+      volatile: statement.volatile,
+      outputs,
+      inputs,
+      clobbers: statement.clobbers,
+      location: statement.location,
+    });
+  }
+
+  private lowerAsmOutput(operand: typed.TypedAsmOperand): IrAsmOperand | null {
+    const expression = operand.expression;
+    if (expression === null) {
+      this.error(operand.location, 'asm output requires an expression');
+      return null;
+    }
+    const constraint = operand.constraint.replace(/^[=+]/, '');
+    if (constraint !== 'r' && constraint !== 'm') {
+      this.unsupported(operand.location, `asm output constraint '${constraint}'`);
+      return null;
+    }
+    const lvalue = this.lowerLValue(expression);
+    const valueType_ = valueType(lvalue.type);
+    if (constraint === 'r' && valueType_.size !== 4 && valueType_.size !== 2
+      && valueType_.size !== 1) {
+      this.unsupported(
+        operand.location,
+        `asm ${valueType_.size ?? 0}-byte register output`,
+      );
+      return null;
+    }
+    const initialize = operand.constraint.startsWith('+');
+    const value = constraint === 'm'
+      ? lvalue.address
+      : initialize
+        ? this.loadAddress(
+          lvalue.address,
+          lvalue.type,
+          lvalue.volatile,
+          operand.location,
+        )
+        : this.integerConstant(0n, valueType(lvalue.type));
+    return {
+      role: 'output',
+      constraint,
+      value,
+      address: lvalue.address,
+      type: lvalue.type,
+      initialize,
+    };
+  }
+
+  private lowerAsmInput(operand: typed.TypedAsmOperand): IrAsmOperand | null {
+    const expression = operand.expression;
+    if (expression === null) {
+      this.error(operand.location, 'asm input requires an expression');
+      return null;
+    }
+    const constraint = operand.constraint;
+    if (constraint !== 'r' && constraint !== 'm' && constraint !== 'i') {
+      this.unsupported(operand.location, `asm input constraint '${constraint}'`);
+      return null;
+    }
+    if (constraint === 'i') {
+      const constant = expression.constant;
+      if (constant === null || constant.kind !== 'integer') {
+        this.error(operand.location, 'asm immediate input requires an integer constant');
+        return null;
+      }
+      return {
+        role: 'input',
+        constraint,
+        value: this.integerConstant(constant.value, expression.type),
+        address: null,
+        type: expression.type,
+        initialize: false,
+      };
+    }
+    if (constraint === 'm') {
+      const lvalue = this.lowerLValue(expression);
+      return {
+        role: 'input',
+        constraint,
+        value: lvalue.address,
+        address: lvalue.address,
+        type: lvalue.type,
+        initialize: false,
+      };
+    }
+    const lowered = this.lowerExpression(expression);
+    const value = valueType(expression.type);
+    if (value.size !== 4 && value.size !== 2 && value.size !== 1) {
+      this.unsupported(
+        operand.location,
+        `asm ${value.size ?? 0}-byte register input`,
+      );
+      return null;
+    }
+    return {
+      role: 'input',
+      constraint,
+      value: lowered,
+      address: null,
+      type: expression.type,
+      initialize: false,
+    };
   }
 
   private lowerDeclaration(declaration: typed.TypedDeclaration): void {

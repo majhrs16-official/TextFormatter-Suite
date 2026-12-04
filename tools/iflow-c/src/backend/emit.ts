@@ -9,6 +9,8 @@
  */
 
 import type {
+  IrAsmInstruction,
+  IrAsmOperand,
   IrBinaryOperator,
   IrCompareOperator,
   IrDataPiece,
@@ -381,6 +383,88 @@ class FunctionEmitter {
         this.emitCall(instruction.callee, instruction.arguments,
           instruction.functionType.result, instruction.dest?.id ?? null);
         break;
+      case 'asm':
+        this.emitAsm(instruction);
+        break;
+    }
+  }
+
+  /**
+   * Emits an inline asm template without keeping state in registers across it:
+   * inputs are loaded first, `%N` is substituted, `r` outputs are stored back.
+   * Values live in the frame, so declared clobbers need no save/restore.
+   */
+  private emitAsm(instruction: IrAsmInstruction): void {
+    const operands: readonly IrAsmOperand[] = [
+      ...instruction.outputs,
+      ...instruction.inputs,
+    ];
+    const registers = new Map<IrAsmOperand, string>();
+    let next = 5;
+    const allocate = (operand: IrAsmOperand): string => {
+      const existing = registers.get(operand);
+      if (existing !== undefined) {
+        return existing;
+      }
+      if (next > 12) {
+        throw new Error('inline asm needs more than 8 registers');
+      }
+      const register = `R${next}`;
+      next += 1;
+      registers.set(operand, register);
+      return register;
+    };
+
+    for (const operand of operands) {
+      if (operand.constraint === 'i') {
+        continue;
+      }
+      const register = allocate(operand);
+      if (operand.constraint === 'm') {
+        this.loadValue(operand.value, register);
+        continue;
+      }
+      if (operand.role === 'output' && !operand.initialize) {
+        continue;
+      }
+      this.loadValue(operand.value, register);
+    }
+
+    const substitutions = operands.map((operand, index) => {
+      if (operand.constraint === 'i') {
+        if (operand.value.kind !== 'integer') {
+          throw new Error(`asm immediate operand %${index} is not an integer`);
+        }
+        return formatImmediate(operand.value.value);
+      }
+      const register = registers.get(operand);
+      if (register === undefined) {
+        throw new Error(`asm operand %${index} has no register`);
+      }
+      return operand.constraint === 'm' ? `[${register}]` : register;
+    });
+
+    const body = substituteAsmTemplate(
+      instruction.template,
+      substitutions,
+    );
+    for (const text of body.split('\n')) {
+      const trimmed = text.trimEnd();
+      if (trimmed.length > 0) {
+        this.line(trimmed);
+      }
+    }
+
+    for (const operand of instruction.outputs) {
+      if (operand.constraint !== 'r') {
+        continue;
+      }
+      const register = registers.get(operand);
+      if (register === undefined || operand.address === null) {
+        throw new Error('asm register output has no register or address');
+      }
+      this.loadValue(operand.address, 'R0');
+      this.line(`MOV${sizeSuffix(widthOf(operand.type))} [R0], ${register}`);
     }
   }
 
@@ -1131,4 +1215,24 @@ function formatImmediate(value: bigint): string {
 function sanitizeSectionName(name: string): string {
   const sanitized = name.replace(/[^A-Za-z0-9_]/g, '_');
   return sanitized.length > 0 ? sanitized : 'iflow_c';
+}
+
+/** Expands GNU-style `%N` operands and `%%` in an inline asm template. */
+function substituteAsmTemplate(
+  template: string,
+  operands: readonly string[],
+): string {
+  return template.replace(/%(%|\d+)/g, (match, token: string) => {
+    if (token === '%') {
+      return '%';
+    }
+    const index = Number(token);
+    if (index >= operands.length) {
+      throw new Error(
+        `inline asm references operand %${index} but only `
+        + `${operands.length} were declared`,
+      );
+    }
+    return operands[index];
+  });
 }

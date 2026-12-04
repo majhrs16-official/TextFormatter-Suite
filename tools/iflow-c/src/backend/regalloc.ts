@@ -84,6 +84,7 @@ function destinationOf(instruction: IrInstruction): IrRegister | null {
     case 'store':
     case 'memcpy':
     case 'memzero':
+    case 'asm':
       return null;
     default:
       return instruction.dest;

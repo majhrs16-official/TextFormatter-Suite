@@ -122,6 +122,7 @@ function destinationOf(instruction: IrInstruction): IrRegister | null {
     case 'store':
     case 'memcpy':
     case 'memzero':
+    case 'asm':
       return null;
     default:
       return instruction.dest;
@@ -152,6 +153,15 @@ function usesOf(instruction: IrInstruction): readonly IrValue[] {
       return [instruction.dest];
     case 'call':
       return [instruction.callee, ...instruction.arguments];
+    case 'asm':
+      return [
+        ...instruction.outputs.flatMap(operand => (
+          operand.address === null
+            ? [operand.value]
+            : [operand.address]
+        )),
+        ...instruction.inputs.map(operand => operand.value),
+      ];
   }
 }
 

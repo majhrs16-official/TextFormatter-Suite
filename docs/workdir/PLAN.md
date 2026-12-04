@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados y de 64 bits verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados, de 64 bits y de asm inline verificado | Completar C2 y continuar C3–C5 | Ninguno | ADR-023 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -204,7 +204,8 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
-**C2 en curso:** slices escalar, de agregados y de 64 bits. `src/ir/` define el
+**C2 en curso:** slices escalar, de agregados, de 64 bits y de ensamblador
+inline. `src/ir/` define el
 IR de tres direcciones independiente del target, el builder de bloques y
 temporales, el lowering desde el AST tipado y el verificador estructural.
 `src/backend/` asigna frame con spill de todos los registros virtuales y emite
@@ -237,17 +238,27 @@ el operador y siguen el ABI C v3; C3 puede consolidarlos en `libiflow`. La suite
 los ejecuta con un intérprete ISA v3 mínimo y los compara con `BigInt`, porque
 el assembler valida la codificación pero no el comportamiento.
 
+El slice de ensamblador inline cubre `asm`/`asm volatile` con forma extendida,
+sustitución `%N`/`%%`, constraints `r`/`m`/`i` y outputs `=`/`+`. El IR conserva
+plantilla, operandos y clobbers; el backend asigna `R5`–`R12`, carga entradas,
+emite el template y escribe de vuelta cada output `r`. Los clobbers no requieren
+salvar registros porque todos los valores virtuales viven en el frame.
+`asm goto`, `asm inline`, el asm de ámbito de archivo y los operandos de
+registro de 8 bytes fallan con `IFC0008` localizado. El runner ejecuta el
+programa con el intérprete ISA v3, no solo lo ensambla.
+
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
-y módulo, los datos, las cadenas, la inicialización y copia de agregados, la
-ejecución de los helpers contra `BigInt`, el determinismo y la aceptación real
+y módulo, el ensamblador inline en IR y en ejecución, los datos, las cadenas, la
+inicialización y copia de agregados, la ejecución de los helpers contra
+`BigInt`, el determinismo y la aceptación real
 del `.flowasm` por el assembler v3. El runner
 de emisión exige `tools/iflow-compiler/dist/v3` compilado y falla si falta; no
 se salta la verificación. El backend emite `.entry main`; el `crt0` y el enlace
 con `libiflow` son C3.
 
 Fuera del slice y con `IFC0008` localizado: valores `float` y `double`,
-atómicos, asm inline y agregados por valor. Los inicializadores globales de
+atómicos y agregados por valor. Los inicializadores globales de
 agregados se aplanan a piezas; una expresión agregada no constante, un
 inicializador agregado de archivo desde una expresión o un solapamiento parcial
 de designadores falla con `IFC0008`. C2 no está cerrado; falta completar ese
@@ -495,8 +506,8 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices escalar,
-  de agregados y de 64 bits verificados; nunca contra v2.
+- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices
+  escalar, de agregados, de 64 bits y de asm inline verificados; nunca contra v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

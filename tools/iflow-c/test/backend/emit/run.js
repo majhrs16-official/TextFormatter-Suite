@@ -547,6 +547,41 @@ int main(void) { return (int)add(1, 2); }
   assemble(text);
 });
 
+test('emits inline asm with register, memory and immediate operands', () => {
+  const module = compile(`
+int add(int left, int right) {
+  int result;
+  asm volatile("MOV %0, %1\\nADD %0, %2"
+    : "=r"(result)
+    : "r"(left), "r"(right)
+    : "R5");
+  return result;
+}
+int bump(int value) {
+  asm("ADD %0, %1" : "+r"(value) : "i"(3));
+  return value;
+}
+int store(int value) {
+  int slot = 0;
+  asm("MOV %0, %1" : "=m"(slot) : "r"(value));
+  return slot;
+}
+int main(void) { return add(2, 5) + bump(4) + store(1); }
+`, 'inlineAsm');
+  const text = emitModule(module);
+  assert.ok(text.includes('MOV R5, R6'));
+  assert.ok(text.includes('ADD R5, R7'));
+  assert.ok(text.includes('ADD R5, 0x3'));
+  assert.ok(text.includes('MOV [R5], R6'));
+  assert.ok(text.includes('MOV [R0], R5'));
+  const assembled = assemble(text);
+  assert.ok(assembled.bytes.length > 0);
+
+  const program = parseProgram(text);
+  const [result] = runFunction(program, 'main', []);
+  assert.strictEqual(result, 15);
+});
+
 test('rejects a module without an entry function', () => {
   const module = compile(`
 int helper(int value) { return value + 1; }
