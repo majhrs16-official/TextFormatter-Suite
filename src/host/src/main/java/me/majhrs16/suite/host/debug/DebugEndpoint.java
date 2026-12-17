@@ -10,6 +10,7 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
+import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PluginLogger;
@@ -21,11 +22,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * Debug endpoints for the suite (binds to localhost only, requires auth token):
@@ -35,41 +38,54 @@ import java.util.concurrent.TimeUnit;
  * - /debug/simulate - simulates a message through the full pipeline (requires auth)
  *
  * <p>Security: binds to 127.0.0.1 only, requires X-Debug-Token header matching
- * the configured token. The /debug/simulate endpoint processes messages through
- * the real {@link MessageDispatch} pipeline for load testing.</p>
+ * the configured token, stores it in a {@link Secret} and never logs it. The
+ * /debug/simulate endpoint processes messages through the real
+ * {@link MessageDispatch} pipeline for load testing.</p>
  */
 public final class DebugEndpoint {
 
     private final HttpServer server;
     private final MessageDispatch dispatch;
-    private final ChannelRegistry channels;
+    private final Supplier<ChannelRegistry> channels;
     private final PluginLogger logger;
-    private final String authToken;
+    private final Secret authToken;
     private final int port;
     private volatile boolean running = false;
+    private boolean stopped = false;
     private final long startTime = System.currentTimeMillis();
 
     private final Map<String, Object> lastSimulationResult = new ConcurrentHashMap<>();
     private final ExecutorService executor;
 
-    public DebugEndpoint(MessageDispatch dispatch, ChannelRegistry channels,
+    public DebugEndpoint(MessageDispatch dispatch, Supplier<ChannelRegistry> channels,
                          PluginLogger logger, String authToken) throws IOException {
         this(dispatch, channels, logger, authToken, 9091);
     }
 
-    public DebugEndpoint(MessageDispatch dispatch, ChannelRegistry channels,
+    public DebugEndpoint(MessageDispatch dispatch, Supplier<ChannelRegistry> channels,
                          PluginLogger logger, String authToken, int port) throws IOException {
-        this.dispatch = dispatch;
-        this.channels = channels;
-        this.logger = logger;
+        this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
+        this.channels = Objects.requireNonNull(channels, "channels");
+        this.logger = Objects.requireNonNull(logger, "logger");
+        if (port < 0 || port > 65535) {
+            throw new IllegalArgumentException("invalid debug port: " + port);
+        }
         this.port = port;
-        // Require auth token - generate one if not provided
-        this.authToken = authToken != null && !authToken.isBlank()
-            ? authToken
-            : java.util.UUID.randomUUID().toString();
+        if (authToken == null || authToken.isBlank()) {
+            throw new IllegalArgumentException("debug auth token is required");
+        }
+        this.authToken = new Secret(authToken);
 
         this.executor = Executors.newFixedThreadPool(4);
-        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        HttpServer created;
+        try {
+            created = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        } catch (IOException | RuntimeException failure) {
+            executor.shutdownNow();
+            this.authToken.close();
+            throw failure;
+        }
+        this.server = created;
         this.server.setExecutor(executor);
 
         // Debug endpoints (read-only, no message injection)
@@ -83,16 +99,17 @@ public final class DebugEndpoint {
 
     public synchronized void start() {
         if (running) return;
+        if (stopped) {
+            throw new IllegalStateException("DebugEndpoint already stopped");
+        }
         server.start();
         running = true;
         logger.info("Debug endpoint started on port " + server.getAddress().getPort());
-        if (authToken != null && authToken.length() > 8) {
-            logger.info("Debug auth token: " + authToken.substring(0, 8) + "...");
-        }
     }
 
     public synchronized void stop() {
-        if (!running) return;
+        if (stopped) return;
+        stopped = true;
         running = false;
         server.stop(0);
         executor.shutdown();
@@ -103,6 +120,8 @@ public final class DebugEndpoint {
         } catch (InterruptedException e) {
             executor.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            authToken.close();
         }
     }
 
@@ -120,7 +139,7 @@ public final class DebugEndpoint {
 
     private boolean checkAuth(HttpExchange exchange) throws IOException {
         String token = exchange.getRequestHeaders().getFirst("X-Debug-Token");
-        if (!authToken.equals(token)) {
+        if (!authToken.matches(token)) {
             sendResponse(exchange, 401, "Invalid auth token", "text/plain");
             return false;
         }
@@ -140,14 +159,15 @@ public final class DebugEndpoint {
                 return;
             }
 
-            Map<String, Object> dump = Map.of(
-                "host", Map.of(
-                    "name", "TextFormatter Suite",
-                    "version", "1.0.0"
-                ),
-                "channels", channels.paths(),
-                "timestamp", java.time.Instant.now().toString()
-            );
+            ChannelRegistry registry = channels.get();
+            Map<String, Object> dump = new LinkedHashMap<>();
+            dump.put("host", Map.of(
+                "name", "TextFormatter Suite",
+                "version", "1.0.0"
+            ));
+            dump.put("channelsAvailable", registry != null);
+            dump.put("channels", registry == null ? null : registry.paths());
+            dump.put("timestamp", java.time.Instant.now().toString());
 
             String response = toJson(dump);
             sendResponse(exchange, 200, response, "application/json");
@@ -163,13 +183,14 @@ public final class DebugEndpoint {
                 return;
             }
 
-            Map<String, Object> state = Map.of(
-                "host", "TextFormatter Suite",
-                "version", "1.0.0",
-                "uptimeMs", System.currentTimeMillis() - startTime,
-                "channelsLoaded", channels.paths().size(),
-                "timestamp", java.time.Instant.now().toString()
-            );
+            ChannelRegistry registry = channels.get();
+            Map<String, Object> state = new LinkedHashMap<>();
+            state.put("host", "TextFormatter Suite");
+            state.put("version", "1.0.0");
+            state.put("uptimeMs", System.currentTimeMillis() - startTime);
+            state.put("channelsAvailable", registry != null);
+            state.put("channelsLoaded", registry == null ? null : registry.paths().size());
+            state.put("timestamp", java.time.Instant.now().toString());
 
             String response = toJson(state);
             sendResponse(exchange, 200, response, "application/json");
@@ -185,9 +206,15 @@ public final class DebugEndpoint {
                 return;
             }
 
-            List<Map<String, Object>> channelList = channels.paths().stream()
+            ChannelRegistry registry = channels.get();
+            if (registry == null) {
+                sendResponse(exchange, 503, "Channel registry unavailable", "text/plain");
+                return;
+            }
+
+            List<Map<String, Object>> channelList = registry.paths().stream()
                 .map(path -> {
-                    var channel = channels.resolve(path);
+                    var channel = registry.resolve(path);
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("name", channel.name());
                     m.put("permission", channel.permission());
@@ -246,9 +273,15 @@ public final class DebugEndpoint {
             String sourceLangStr = params.getOrDefault("sourceLang", "auto");
             String directionStr = params.getOrDefault("direction", "OTHERS");
 
+            ChannelRegistry registry = channels.get();
+            if (registry == null) {
+                sendResponse(exchange, 503, "Channel registry unavailable", "text/plain");
+                return;
+            }
+
             try {
                 // Resolve channel
-                channels.resolve(channelName);
+                registry.resolve(channelName);
 
                 // Create sender actor
                 Actor sender = new Actor(

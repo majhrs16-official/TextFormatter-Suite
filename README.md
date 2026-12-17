@@ -41,7 +41,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Spigot/Paper adapter (`spigot-host`)** | ✅ Implementada y probada | Plugin `TextFormatterSuite`: bootstrap neutral, comandos con raíz configurable, fat-jar shadow; **compila con Paper API 1.21.4** |
 | **Fabric adapter (`fabric-host`)** | ⚠️ Compila (no probado en servidor real) | **COMPILA**: Fabric 1.21 + Fabric API 0.100.5, Brigadier, `ServerMessageEvents`, `ServerPlayConnectionEvents`, `ServerTickEvents`, death detection tick-based, claim mode configurable; **no probado en servidor real** |
 | **Module Manager (runtime)** | ✅ Núcleo y hot upgrade probados | Repositorios HTTP/file, resolver SemVer y dependencias, SHA-256 obligatorio, JARs versionados, classloader aislado, activación/desactivación real, hot upgrade con journal y detección de hilos/recursos/registros filtrados; un fallo de activación deja `ACTIVATION_FAILED` sin rollback de archivos; paquetes `DEPENDENCY` de terceros; `packages.list` es la metadata autoritativa; **no hay GitHub Releases públicos** (ver `PLAN.md`) |
-| **Observabilidad** | ✅ Implementada y probada | `/metrics` (Prometheus), `/debug/*` (auth token, 127.0.0.1), Health checks (JVM, threads, sinks); 30 tests |
+| **Observabilidad** | ✅ Implementada y probada | `/metrics` (Prometheus), Health checks (JVM, threads, sinks); 30 tests. `/debug/*` (auth por token, 127.0.0.1) vive en `host` y solo se arranca opt-in desde `SuiteRuntime` |
 | **Presets** | ✅ Catálogo y aplicación probados | Standard/RPG/Staff/Minimal, import/export YAML, aplicación real a `config/suite/` y `config/<module>/`, recarga de módulos activos mediante `/suite presets apply`; sin motor de ejecución |
 | **In-world (signs, chests, books)** | ✅ Compila y con test de contrato | WORLD/RADIUS, botones click/hover, caché + glosario; **compila con Paper API 1.21.4**, 14 tests, no probado en servidor |
 | **Extensiones (SDK)** | ✅ Implementada y probada | `ExtensionModule`, `Extension`, `ExtensionContext`, `ModuleActivator`, Capability system, ejemplo cargado por `ModuleHost`; tests de contrato e integración |
@@ -204,7 +204,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `manager-apt` | Repositorios, resolución de dependencias y fachada APT/dpkg | ⚠️ Núcleo probado (21 tests) |
 | `extension-api` | Extension SPI: `Extension`, `ExtensionContext`, `ExtensionModule`, Capability system | ✅ Probado |
 | `example-extension` | Demo de extensión como `ModuleActivator` cargada por `ModuleHost` | ✅ Probado |
-| `observability` | `/metrics` (Prometheus), `/debug/*` (auth, 127.0.0.1), Health checks (JVM, threads, sinks) | ✅ Probado (30 tests) |
+| `observability` | `/metrics` (Prometheus), Health checks (JVM, threads, sinks); 30 tests | ✅ Probado (30 tests) |
 | `inworld` | Signs, chests, books (WORLD/RADIUS), click/hover, caché + glosario | ✅ Probado (14 tests) |
 | `performance` | `PerformanceProfiler`, `HotspotDetector`, `CacheOptimizer`, `MemoryOptimizer` | ✅ Probado (7 tests) |
 | `loadtest` | JMH benchmarks + Gatling | ✅ Compila (35 tests) |

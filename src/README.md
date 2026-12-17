@@ -25,7 +25,7 @@ TextFormatter Suite
 │   ├── transport         → Transport abstraction (HTTP, codecs; dependency package)
 │   ├── gtranslate        → Google Translate provider
 │   ├── ltranslate        → LibreTranslate provider
-│   ├── observability     → Metrics, health checks, debug endpoints
+│   ├── observability     → Metrics and health checks
 │   ├── presets           → Preset catalog, YAML import/export and canonical file target
 │   ├── manager-spi       → Package metadata, manifests, versions and repository config
 │   ├── manager-core      → Package installer + local package database
@@ -88,7 +88,7 @@ TextFormatter Suite
 | `transport` | Transport abstraction (Transport, HttpTransport, MessageCodec) | `core-api` | `sync-http`, `sync-socket`, `sync-discord`, `gtranslate`, `ltranslate` |
 | `gtranslate` | Google Translate API provider | `core-api`, `transport` | `host`, `spigot-host`, `fabric-host` |
 | `ltranslate` | LibreTranslate API provider | `core-api`, `transport` | `host`, `spigot-host`, `fabric-host` |
-| `observability` | Prometheus metrics, health checks, debug/metrics HTTP endpoints | `core-api`, `host`, `textformatter` | `spigot-host`, `fabric-host` |
+| `observability` | Prometheus metrics and health checks (HTTP `/metrics`/`/health`) | `core-api`, `sync-common`, Prometheus | `spigot-host`, `fabric-host` |
 | `presets` | Preset catalog, YAML import/export and canonical file persistence (no execution engine) | `core-api`, `snakeyaml` | `suite-runtime` (paquete `PACKAGE`; comandos `presets list/apply`) |
 | `manager-spi` | Package metadata, manifests, versions and repository config | `core-api` | `manager-core`, `manager-apt`, `suite-runtime`, hosts |
 | `manager-core` | Package installer, local package database, durable journal, versioned layout | `core-api`, `manager-spi`, `kernel` | `manager-apt`, `suite-runtime` |
@@ -373,7 +373,8 @@ Module.initialize() called in order
 | **Routing/Rules (VM)** | `iflow-16` / `iflow-32` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU`, `VmConfigLoader` (v2); `Cpu`, `MachineMemory`, `HostAbi` (v3) |
 | **Translation** | `chattranslator` + `gtranslate`/`ltranslate` | `ChatTranslator`/`TranslationService`; `GTranslateProvider`/`LTranslateProvider` implement `TranslatorProvider` |
 | **Sync/Transport** | `transport` + sync modules | `Transport`, `HttpTransport`, `SyncSink` implementations |
-| **Observability** | `observability` | `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint`, `DebugEndpoint` |
+| **Observability** | `observability` | `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` |
+| **Host pipeline / debug** | `host` + `suite-runtime` | `PipelineEngine`, `ConfigLoader`, `DebugEndpoint` (opt-in desde `SuiteRuntime`) |
 | **Presets** | `presets` | `PresetManager`, `Preset` |
 | **Platform: Bukkit** | `spigot-host` | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` |
 | **Platform: Fabric** | `fabric-host` | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` |

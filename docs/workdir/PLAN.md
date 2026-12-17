@@ -86,6 +86,7 @@ Estado verificado:
 | **T5** | Cerrado: regresiones P0/P1 y matriz inline | Ninguno | Ninguno | Este PLAN |
 | **T7 — Performance/soak** | Cerrado: JMH en `loadtest`/`performance`, soak con umbrales p99/throughput/heap y alerta >10 % | Ninguno | Ninguno | Este PLAN |
 | **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
+| **TF-008 — `/debug/*`** | Cerrado: `SuiteRuntime` arranca `DebugEndpoint` opt-in con token obligatorio en `Secret`, cierre en `stop()`, sin rutas stub; README/observability corregidos | Ninguno | Ninguno | AUDITORIA TF-008 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
 
 ## V4 — `iflow-32`

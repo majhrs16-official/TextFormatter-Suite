@@ -50,6 +50,7 @@ import me.majhrs16.suite.host.SkippedStage;
 import me.majhrs16.suite.host.config.ConfigLoader;
 import me.majhrs16.suite.host.config.HostConfig;
 import me.majhrs16.suite.host.config.HostPaths;
+import me.majhrs16.suite.host.debug.DebugEndpoint;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.manager.apt.AptInstaller;
 import me.majhrs16.suite.manager.apt.ManagerFacade;
@@ -75,6 +76,15 @@ import me.majhrs16.suite.manager.spi.PackageEntry;
  */
 public final class SuiteRuntime implements AutoCloseable {
 
+    private static final String DEBUG_ENDPOINT_ENABLED =
+            "textformattersuite.debug.endpoint.enabled";
+    private static final String DEBUG_ENDPOINT_PORT =
+            "textformattersuite.debug.endpoint.port";
+    private static final String DEBUG_ENDPOINT_TOKEN =
+            "textformattersuite.debug.endpoint.token";
+    private static final String DEBUG_ENDPOINT_TOKEN_ENV =
+            "TEXTFORMATTERSUITE_DEBUG_TOKEN";
+
     private final Path dataDir;
     private final Path managerDir;
     private final Path libraryRoot;
@@ -98,6 +108,7 @@ public final class SuiteRuntime implements AutoCloseable {
     private PipelineEngine pipeline;
     private DeliveryExecutor deliveryExecutor;
     private ServiceRegistry.Registration deliveryRegistration;
+    private DebugEndpoint debugEndpoint;
     private HostConfig config;
     private YamlProgramGrantStore programGrants;
     private AppendOnlyActionAudit actionAudit;
@@ -154,6 +165,7 @@ public final class SuiteRuntime implements AutoCloseable {
         if (started) {
             return;
         }
+        DebugSettings debugSettings = loadDebugSettings();
 
         manager = new ManagerFacade(
                 managerDir,
@@ -199,7 +211,69 @@ public final class SuiteRuntime implements AutoCloseable {
             }
         }
         started = true;
-        rebuildPipeline();
+        try {
+            rebuildPipeline();
+            startDebugEndpoint(debugSettings);
+        } catch (IOException | RuntimeException failure) {
+            stop();
+            throw failure;
+        }
+    }
+
+    private DebugSettings loadDebugSettings() {
+        if (!Boolean.getBoolean(DEBUG_ENDPOINT_ENABLED)) {
+            return null;
+        }
+        String token = System.getenv(DEBUG_ENDPOINT_TOKEN_ENV);
+        if (token == null || token.isBlank()) {
+            token = System.getProperty(DEBUG_ENDPOINT_TOKEN);
+        }
+        if (token == null || token.isBlank()) {
+            throw new IllegalStateException(
+                "Debug endpoint enabled without token: set " + DEBUG_ENDPOINT_TOKEN_ENV
+                    + " or -D" + DEBUG_ENDPOINT_TOKEN);
+        }
+        String rawPort = System.getProperty(DEBUG_ENDPOINT_PORT, "9091").trim();
+        int port;
+        try {
+            port = Integer.parseInt(rawPort);
+        } catch (NumberFormatException failure) {
+            throw new IllegalStateException(
+                "Invalid debug endpoint port '" + rawPort + "' in -D"
+                    + DEBUG_ENDPOINT_PORT, failure);
+        }
+        if (port < 0 || port > 65535) {
+            throw new IllegalStateException(
+                "Debug endpoint port out of range 0..65535: " + port);
+        }
+        return new DebugSettings(port, token);
+    }
+
+    private void startDebugEndpoint(DebugSettings settings) throws IOException {
+        if (settings == null) {
+            return;
+        }
+        DebugEndpoint endpoint = new DebugEndpoint(
+            messageDispatch,
+            () -> {
+                ModuleHost host = moduleHost;
+                return host == null
+                    ? null
+                    : host.services().find(ChannelRegistry.class).orElse(null);
+            },
+            logger,
+            settings.token(),
+            settings.port());
+        try {
+            endpoint.start();
+        } catch (RuntimeException failure) {
+            endpoint.stop();
+            throw failure;
+        }
+        debugEndpoint = endpoint;
+    }
+
+    private record DebugSettings(int port, String token) {
     }
 
     private void registerPendingPlatformServices() {
@@ -383,6 +457,10 @@ public final class SuiteRuntime implements AutoCloseable {
      * call more than once.
      */
     public synchronized void stop() {
+        if (debugEndpoint != null) {
+            debugEndpoint.stop();
+            debugEndpoint = null;
+        }
         closePipeline();
         if (commandRegistration != null) {
             commandRegistration.close();

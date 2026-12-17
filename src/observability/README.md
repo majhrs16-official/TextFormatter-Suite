@@ -1,6 +1,6 @@
 # observability — Metrics, Health Checks & Debug Endpoints
 
-> **Purpose**: Provides Prometheus metrics and health checks as an activatable package. The host debug endpoint lives in `host.debug` because it needs host state.
+> **Purpose**: Provides Prometheus metrics and health checks as an activatable package. The host debug endpoint lives in `host.debug` because it needs host state and is started opt-in by `SuiteRuntime`.
 
 ---
 
@@ -18,7 +18,7 @@
 
 - **No metrics storage** — exports to Prometheus via `/metrics` endpoint
 - **No alerting** — external systems handle alerting
-- **No debug endpoint** — `DebugEndpoint` lives in `host.debug` (host adapter)
+- **No debug endpoint** — `DebugEndpoint` lives in `host.debug` and is wired by `SuiteRuntime`, not by this package
 - **No platform-specific code** — pure Java, HTTP server agnostic
 
 ---
@@ -42,7 +42,7 @@
 | module runtime | Activates `ObservabilityActivator` from the `observability` ZIP |
 | `host` / platform adapters | Resolve `HealthCheckRegistry` and `Observability` from the service registry |
 | `api.metrics.Metrics` | Modules record sync metrics through the installed sink |
-| `spigot-host` / `fabric-host` | Own `host.debug.DebugEndpoint` and mount `/debug` |
+| `host` | Host code in `suite-runtime`: owns `host.debug.DebugEndpoint` and starts it opt-in |
 
 ---
 
@@ -56,7 +56,7 @@
 | `MetricsCollector` | Collects: JVM (memory, threads, GC), CPU, custom counters |
 | `HealthCheckRegistry` | Registers health checks: `liveness`, `readiness` |
 | `MetricsEndpoint` | HTTP handler: `GET /metrics` → Prometheus format, `GET /health` |
-| `DebugEndpoint` | Host adapter in `host.debug`: `GET /debug` JSON with host state |
+| `DebugEndpoint` | Host adapter in `host.debug` (not this package): opt-in debug HTTP endpoints under `/debug/*` with mandatory token |
 | `ObservabilityModule` | Legacy kernel descriptor publishing the `observability` capability |
 
 ---
@@ -75,7 +75,7 @@ Observability.start()
          ↓
 Prometheus scrapes /metrics
 Health probes call /health
-Host adapter mounts /debug from host.debug.DebugEndpoint
+SuiteRuntime starts host.debug.DebugEndpoint opt-in (token required)
 ```
 
 ---
@@ -87,7 +87,7 @@ Host adapter mounts /debug from host.debug.DebugEndpoint
 | `ObservabilityActivator` | `ObservabilityActivator.java` | Module runtime |
 | `ObservabilityModule` | `ObservabilityModule.java` | Legacy kernel descriptor |
 | `MetricsEndpoint.handle()` | `MetricsEndpoint.java` | HTTP server |
-| `DebugEndpoint.handle()` | `../host/.../host/debug/DebugEndpoint.java` | Host HTTP server |
+| `DebugEndpoint` (opt-in) | `../host/.../host/debug/DebugEndpoint.java` | Started by `SuiteRuntime` with explicit system properties and secret token |
 
 ---
 
@@ -111,7 +111,9 @@ metrics endpoint or `Observability` facade is created.
 `PackageRuntimeTest.installsObservabilityPackageAndServesHealthEndpoint`
 installs the real `sync-common` and `observability` packages on a free port,
 checks `GET /health`, then unloads the package and asserts it is no longer
-active.
+active. `SuiteRuntimeTest.debugEndpointStartsWhenEnabledAndStopsWithRuntime`
+verifies opt-in wiring, authentication and shutdown; `host` tests cover token
+validation and channel-registry availability.
 
 ---
 
@@ -143,7 +145,7 @@ active.
 
 - [core-api](../core-api/README.md) — Module SPI and `api.metrics` facade
 - [sync-common](../sync-common/README.md) — YAML reader (`DEPENDENCY`)
-- [host](../host/README.md) — Owns `host.debug.DebugEndpoint`
+- [host](../host/README.md) — Owns `host.debug.DebugEndpoint`; started opt-in by `SuiteRuntime`
 - [kernel](../kernel/README.md) — Loads legacy module descriptor
 - [spigot-host](../spigot-host/README.md) / [fabric-host](../fabric-host/README.md) — Mount HTTP endpoints
 

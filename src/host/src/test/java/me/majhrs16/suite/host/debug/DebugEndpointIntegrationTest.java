@@ -74,7 +74,7 @@ class DebugEndpointIntegrationTest {
             .thenReturn(new DispatchOutcome(PipelineStatus.READY, 1, 1, 0, 0, 0, 0, 0,
                     java.util.List.of()));
 
-        debugEndpoint = new DebugEndpoint(dispatcher, channels, logger, authToken, 0);
+        debugEndpoint = new DebugEndpoint(dispatcher, () -> channels, logger, authToken, 0);
         debugEndpoint.start();
 
         httpClient = HttpClient.newBuilder()
@@ -276,14 +276,60 @@ class DebugEndpointIntegrationTest {
     }
 
     @Test
-    @DisplayName("genera token automáticamente si no se proporciona")
-    void generatesTokenAutomaticallyIfNotProvided() throws IOException {
-        DebugEndpoint noTokenEndpoint = new DebugEndpoint(dispatcher, channels, logger, null, 0);
-        noTokenEndpoint.start();
+    @DisplayName("rechaza token vacío en lugar de generar uno inaccesible")
+    void rejectsMissingToken() {
+        assertThatThrownBy(() -> new DebugEndpoint(
+                dispatcher, () -> channels, logger, " ", 0))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("auth token");
+        assertThatThrownBy(() -> new DebugEndpoint(
+                dispatcher, () -> channels, logger, null, 0))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("auth token");
+    }
 
-        assertThat(noTokenEndpoint.isRunning()).isTrue();
-        
-        // The endpoint should have generated a token
-        noTokenEndpoint.stop();
+    @Test
+    @DisplayName("sin ChannelRegistry responde explícitamente y no finge estado vacío")
+    void reportsUnavailableChannelRegistryExplicitly() throws Exception {
+        DebugEndpoint noChannels = new DebugEndpoint(
+            dispatcher, () -> null, logger, authToken, 0);
+        noChannels.start();
+        try {
+            int port = noChannels.getPort();
+            HttpRequest stateRequest = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/debug/state"))
+                .header("X-Debug-Token", authToken)
+                .GET()
+                .build();
+
+            HttpResponse<String> state = httpClient.send(
+                stateRequest, HttpResponse.BodyHandlers.ofString());
+            assertThat(state.statusCode()).isEqualTo(200);
+            assertThat(state.body()).contains("\"channelsAvailable\":false");
+            assertThat(state.body()).contains("\"channelsLoaded\":null");
+
+            HttpRequest channelsRequest = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/debug/channels"))
+                .header("X-Debug-Token", authToken)
+                .GET()
+                .build();
+            HttpResponse<String> channelsResponse = httpClient.send(
+                channelsRequest, HttpResponse.BodyHandlers.ofString());
+            assertThat(channelsResponse.statusCode()).isEqualTo(503);
+            assertThat(channelsResponse.body()).contains("Channel registry unavailable");
+
+            HttpRequest simulateRequest = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/debug/simulate"))
+                .header("X-Debug-Token", authToken)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"channel\":\"chat.global\"}"))
+                .build();
+            HttpResponse<String> simulateResponse = httpClient.send(
+                simulateRequest, HttpResponse.BodyHandlers.ofString());
+            assertThat(simulateResponse.statusCode()).isEqualTo(503);
+            verify(dispatcher, never()).dispatchAndReport(any(Message.class));
+        } finally {
+            noChannels.stop();
+        }
     }
 }

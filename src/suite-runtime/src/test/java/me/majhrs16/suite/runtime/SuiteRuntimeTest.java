@@ -7,6 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -578,6 +585,60 @@ class SuiteRuntimeTest {
         assertThrows(IllegalStateException.class, runtime::snapshot);
         assertThrows(IllegalStateException.class,
                 () -> runtime.installLocal(tempDir.resolve("missing.zip"), false));
+    }
+
+    @Test
+    void debugEndpointStartsWhenEnabledAndStopsWithRuntime() throws Exception {
+        String token = "suite-debug-token-regression";
+        int port = freePort();
+        System.setProperty("textformattersuite.debug.endpoint.enabled", "true");
+        System.setProperty("textformattersuite.debug.endpoint.port", Integer.toString(port));
+        System.setProperty("textformattersuite.debug.endpoint.token", token);
+        HttpClient client = HttpClient.newHttpClient();
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + port + "/debug/state"))
+            .header("X-Debug-Token", token)
+            .GET()
+            .build();
+        try {
+            try (SuiteRuntime runtime = new SuiteRuntime(tempDir.resolve("data"), ports, logger)) {
+                runtime.start();
+
+                HttpResponse<String> response = client.send(
+                    request, HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, response.statusCode());
+                assertTrue(response.body().contains("\"channelsAvailable\":false"));
+            }
+
+            assertThrows(IOException.class, () -> client.send(
+                request, HttpResponse.BodyHandlers.ofString()));
+        } finally {
+            System.clearProperty("textformattersuite.debug.endpoint.enabled");
+            System.clearProperty("textformattersuite.debug.endpoint.port");
+            System.clearProperty("textformattersuite.debug.endpoint.token");
+        }
+    }
+
+    @Test
+    void invalidDebugEndpointPortFailsExplicitly() throws Exception {
+        System.setProperty("textformattersuite.debug.endpoint.enabled", "true");
+        System.setProperty("textformattersuite.debug.endpoint.port", "not-a-port");
+        System.setProperty("textformattersuite.debug.endpoint.token", "suite-debug-token");
+        try (SuiteRuntime runtime = new SuiteRuntime(tempDir.resolve("data"), ports, logger)) {
+            IllegalStateException failure = assertThrows(
+                IllegalStateException.class, runtime::start);
+            assertTrue(failure.getMessage().contains("port"));
+        } finally {
+            System.clearProperty("textformattersuite.debug.endpoint.enabled");
+            System.clearProperty("textformattersuite.debug.endpoint.port");
+            System.clearProperty("textformattersuite.debug.endpoint.token");
+        }
+    }
+
+    private static int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            return socket.getLocalPort();
+        }
     }
 
     private record Delivered(Actor recipient, Component rendered, Message message) {}

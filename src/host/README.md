@@ -23,8 +23,13 @@
   fallback a los recursos.
 - **Schema generation** — `ConfigSchemaGenerator` genera el esquema del editor
   web desde las rutas de configuración.
-- **Debug endpoint** — `DebugEndpoint` expone simulación y estado para
-  diagnóstico.
+- **Debug endpoint (opt-in)** — `DebugEndpoint` expone `/debug/dump`, `/debug/state`,
+  `/debug/channels` y `/debug/simulate` en `127.0.0.1` con token obligatorio
+  (`X-Debug-Token`). `SuiteRuntime` lo arranca solo con
+  `-Dtextformattersuite.debug.endpoint.enabled=true`, puerto
+  `-Dtextformattersuite.debug.endpoint.port` (9091 por defecto) y token en
+  `TEXTFORMATTERSUITE_DEBUG_TOKEN` (o `-Dtextformattersuite.debug.endpoint.token`);
+  sin token falla explícitamente. No hay rutas `rules`/`sinks`.
 
 ## 2. Non-responsibilities
 

@@ -28,6 +28,12 @@
 - **Estado y eventos** — `RuntimeStateStore`, `RuntimeEventBus` y
   `RuntimeScheduler` sostienen el estado de ejecución y la publicación de eventos
   de ciclo de vida.
+- **Debug opt-in** — `SuiteRuntime` arranca `host.debug.DebugEndpoint` solo si
+  `-Dtextformattersuite.debug.endpoint.enabled=true`, con puerto
+  `-Dtextformattersuite.debug.endpoint.port` (9091 por defecto) y token
+  obligatorio en `TEXTFORMATTERSUITE_DEBUG_TOKEN` (o
+  `-Dtextformattersuite.debug.endpoint.token`). Sin token o puerto inválido el
+  arranque falla explícitamente; `stop()` cierra el endpoint.
 
 ## 2. Non-responsibilities
 
@@ -59,7 +65,7 @@
 
 | Component | Role |
 |-----------|------|
-| `SuiteRuntime` | Fachada de arranque, recarga, activación y parada |
+| `SuiteRuntime` | Fachada de arranque, recarga, activación, parada y debug opt-in |
 | `ModuleHost` / `DefaultModuleContext` | Contexto neutral entregado a cada módulo |
 | `ModuleClassLoader` | Carga aislada de los JARs de módulo |
 | `PackageRuntime` | Aplica cambios de paquete y activa/desactiva módulos |
@@ -90,3 +96,7 @@ los carga en `HostConfig` y el motor resuelve el plan efectivo por mensaje.
 ```bash
 ./gradlew :src:suite-runtime:test --no-daemon
 ```
+
+`SuiteRuntimeTest.debugEndpointStartsWhenEnabledAndStopsWithRuntime` cubre el
+arranque opt-in de `DebugEndpoint`, la autenticación y su cierre con el runtime;
+`invalidDebugEndpointPortFailsExplicitly` cubre la configuración inválida.
