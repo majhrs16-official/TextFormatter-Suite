@@ -1,6 +1,6 @@
 # performance — Profiling & Optimization
 
-> **Purpose**: Provides performance profiling, hotspot detection, and optimization utilities.
+> **Purpose**: Provides performance profiling, hotspot detection, optimization utilities and regression gating.
 
 ---
 
@@ -10,6 +10,8 @@
 - **Profiling** — `PerformanceProfiler` collects method-level timing
 - **Cache optimization** — `CacheOptimizer` tunes cache sizes
 - **Memory optimization** — `MemoryOptimizer` analyzes heap usage
+- **Regression gate** — `PerformanceProbe` + `PerformanceRegressionGate` miden p99/throughput/heap y alertan regresiones >10 %
+- **JMH benchmarks** — `PerformanceComponentsBenchmark` mide cache, object pool y profiler
 
 ---
 
@@ -25,6 +27,7 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `Module` SPI |
+| JMH `1.37` | Harness | Benchmarks `PerformanceComponentsBenchmark` |
 
 ---
 
@@ -34,6 +37,7 @@
 |----------|-------|
 | `spigot-host` | Performance monitoring |
 | `fabric-host` | Performance monitoring |
+| `loadtest` | Soak y gate de regresión del pipeline |
 
 ---
 
@@ -45,6 +49,10 @@
 | `PerformanceProfiler` | Method-level profiling (async) |
 | `CacheOptimizer` | Recommends cache size adjustments |
 | `MemoryOptimizer` | Analyzes heap, suggests GC tuning |
+| `PerformanceProbe` | Mide p99, throughput y heap con mediana de rondas |
+| `PerformanceRegressionGate` | Compara snapshots y reporta regresiones sobre el umbral |
+| `PerformanceBaselineStore` | Lee/escribe baseline `version=1.0` con fallo explícito |
+| `PerformanceComponentsBenchmark` | JMH de `CacheOptimizer`, `MemoryOptimizer` y `PerformanceProfiler` |
 
 ---
 
@@ -57,6 +65,8 @@ HotspotDetector.analyze() → hotspot report
          ↓
 CacheOptimizer/MemoryOptimizer → recommendations
          ↓
+PerformanceProbe → PerformanceRegressionGate → ALERTA / OK
+         ↓
 Observability exports metrics
 ```
 
@@ -67,16 +77,20 @@ Observability exports metrics
 | Entry Point | Location | Called By |
 |-------------|----------|-----------|
 | Module (if any) | — | `ModuleLoader` (legacy descriptor); no runtime activator |
+| `:src:performance:jmh` | Gradle JavaExec | Benchmarks JMH |
+| `performanceGate` | `:src:loadtest` | Soak contra baseline |
 
 ---
 
 ## 8. Exploration Path
 
 ```
-1. HotspotDetector.java           → Hotspot detection
-2. PerformanceProfiler.java       → Profiling
-3. CacheOptimizer.java            → Cache tuning
-4. MemoryOptimizer.java           → Memory analysis
+1. HotspotDetector.java                  → Hotspot detection
+2. PerformanceProfiler.java              → Profiling
+3. CacheOptimizer.java                   → Cache tuning
+4. MemoryOptimizer.java                  → Memory analysis
+5. regression/PerformanceRegressionGate.java → Umbrales p99/throughput/heap
+6. benchmark/PerformanceComponentsBenchmark.java → JMH
 ```
 
 ---
@@ -86,4 +100,5 @@ Observability exports metrics
 - [core-api](../core-api/README.md) — Module SPI
 - [observability](../observability/README.md) — Metrics export
 - [host](../host/README.md) — Integration
+- [loadtest](../loadtest/README.md) — Soak y gate del pipeline
 - [kernel](../kernel/README.md) — Loads module

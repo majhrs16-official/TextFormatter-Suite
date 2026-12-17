@@ -53,6 +53,13 @@ Estado verificado:
   intentos por propiedad. La propiedad de escape destapó que `MiniEscape` escapaba caracteres sin
   significado sintáctico en MiniMessage y los renderizaba con barra visible; queda limitado a `<`
   y `\` (ADR-003 actualizado).
+- **T7 — Performance/soak:** cerrado con JMH en `loadtest` (`MessageProcessingBenchmark`,
+  `:src:loadtest:jmh`) y `performance` (`PerformanceComponentsBenchmark`,
+  `:src:performance:jmh`). `PerformanceProbe` mide p99, throughput y heap retenido usando la
+  mediana de varias rondas; `PerformanceRegressionGate` compara contra
+  `src/loadtest/config/performance-baseline.properties` con umbral del 10 % por métrica.
+  `./gradlew :src:loadtest:performanceGate --no-daemon` imprime `ALERTA` y termina con código 1
+  si p99, throughput o heap regresan más del 10 %; `-PsoakUpdateBaseline=true` regenera el baseline.
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
 - **Pipeline y sync:** ADR-036 implementado en su alcance; `outputs`/`outputs-parallel` están
   implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
@@ -76,7 +83,8 @@ Estado verificado:
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
-| **T5/T7** | Pendientes | Regresión bug→test y JMH | Ninguno | Este PLAN |
+| **T5** | Pendiente | Regresión bug→test y matriz inline | Ninguno | Este PLAN |
+| **T7 — Performance/soak** | Cerrado: JMH en `loadtest`/`performance`, soak con umbrales p99/throughput/heap y alerta >10 % | Ninguno | Ninguno | Este PLAN |
 | **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
 
@@ -583,8 +591,14 @@ dominio. Alcance y estado:
   falla sin el fix y pasa con él. Matriz bug→test inline en este PLAN.
 - **T6 — Fuzzing/property-based (cerrado):** `textformatter`, `messages`, bytecode `iflow-16` y
   loader `iflow-wasm` con jqwik 1.8.5; campaña nocturna con 10 000 intentos por propiedad.
-- **T7 — Performance/soak:** `loadtest` y `performance` con JMH, umbrales de regresión p99,
-  throughput y heap; alerta si la regresión supera 10 %.
+- **T7 — Performance/soak (cerrado):** `loadtest` y `performance` tienen benchmarks JMH
+  (`MessageProcessingBenchmark` y `PerformanceComponentsBenchmark`). `performance` publica
+  `PerformanceProbe`, `PerformanceRegressionGate`, `PerformanceBaselineStore` y el snapshot
+  p99/throughput/heap; `loadtest` ejecuta el soak real con `performanceGate` contra
+  `src/loadtest/config/performance-baseline.properties`, con umbrales independientes de 10 % por
+  defecto y alerta + salida distinta de cero ante regresión superior al umbral. La medición usa
+  mediana de 5 rondas para amortiguar ruido transitorio; el baseline se regenera explícitamente con
+  `-PsoakUpdateBaseline=true`.
 
 Objetivo de cobertura: líneas/branches ≥ 70 % en producción y ≥ 90 % en SPI/API pública. Los gaps
 conocidos por debajo de 70 % son `sync-fabric`, `sync-discord-jda`, `fabric-host`, `spigot-host`,

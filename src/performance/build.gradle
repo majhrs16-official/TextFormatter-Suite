@@ -25,6 +25,7 @@ dependencies {
 
     implementation 'org.openjdk.jmh:jmh-core:1.37'
     implementation 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+    annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
 
     testImplementation project(':src:kernel')
     testImplementation platform('org.junit:junit-bom:5.10.2')
