@@ -40,15 +40,21 @@ import java.util.Set;
 public final class TelegramSink implements SyncSink {
 
     private static final String CHAT_TITLE_SET = "chat.title.set";
+    private static final String CHAT_DESCRIPTION_SET = "chat.description.set";
+    private static final String CHAT_PERMISSION_SET = "chat.permission.set";
     private static final String CHAT_LEAVE = "chat.leave";
     private static final String MESSAGE_DELETE = "message.delete";
     private static final String MESSAGE_EDIT = "message.edit";
+    private static final String MESSAGE_PIN = "message.pin";
+    private static final String MESSAGE_UNPIN = "message.unpin";
     private static final String CHAT_MEMBER_BAN = "chat.member.ban";
     private static final String CHAT_MEMBER_UNBAN = "chat.member.unban";
+    private static final String CHAT_MEMBER_RESTRICT = "chat.member.restrict";
 
     private static final Set<String> NATIVE_ACTIONS = Set.of(
-        CHAT_TITLE_SET, CHAT_LEAVE, MESSAGE_DELETE, MESSAGE_EDIT,
-        CHAT_MEMBER_BAN, CHAT_MEMBER_UNBAN);
+        CHAT_TITLE_SET, CHAT_DESCRIPTION_SET, CHAT_PERMISSION_SET, CHAT_LEAVE,
+        MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_PIN, MESSAGE_UNPIN,
+        CHAT_MEMBER_BAN, CHAT_MEMBER_UNBAN, CHAT_MEMBER_RESTRICT);
 
     private static final SyncSurface SURFACE = buildSurface();
 
@@ -217,6 +223,25 @@ public final class TelegramSink implements SyncSink {
             true,
             15_000));
         actions.add(new SyncActionSpec(
+            CHAT_DESCRIPTION_SET,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("chat", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("description", SyncValueType.STRING)),
+            null,
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
+            CHAT_PERMISSION_SET,
+            ActionKind.MODERATION,
+            List.of(
+                SyncParamSpec.required("chat", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("permissions", SyncValueType.OBJECT),
+                SyncParamSpec.optional("useIndependentChatPermissions", SyncValueType.BOOLEAN)),
+            null,
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
             CHAT_LEAVE,
             ActionKind.DESTRUCTIVE,
             List.of(
@@ -244,6 +269,25 @@ public final class TelegramSink implements SyncSink {
             true,
             15_000));
         actions.add(new SyncActionSpec(
+            MESSAGE_PIN,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("chat", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("message", SyncValueType.INTEGER),
+                SyncParamSpec.optional("disableNotification", SyncValueType.BOOLEAN)),
+            null,
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
+            MESSAGE_UNPIN,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("chat", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("message", SyncValueType.INTEGER)),
+            null,
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
             CHAT_MEMBER_BAN,
             ActionKind.MODERATION,
             List.of(
@@ -263,17 +307,34 @@ public final class TelegramSink implements SyncSink {
             null,
             true,
             15_000));
+        actions.add(new SyncActionSpec(
+            CHAT_MEMBER_RESTRICT,
+            ActionKind.MODERATION,
+            List.of(
+                SyncParamSpec.required("chat", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("user", SyncValueType.ACTOR_REF),
+                SyncParamSpec.required("permissions", SyncValueType.OBJECT),
+                SyncParamSpec.optional("untilDate", SyncValueType.INTEGER),
+                SyncParamSpec.optional("useIndependentChatPermissions", SyncValueType.BOOLEAN)),
+            null,
+            true,
+            15_000));
         return new SyncSurface("telegram", SyncSurface.CURRENT_CONTRACT_VERSION, actions);
     }
 
     private static String methodOf(String action) {
         return switch (action) {
             case CHAT_TITLE_SET -> "setChatTitle";
+            case CHAT_DESCRIPTION_SET -> "setChatDescription";
+            case CHAT_PERMISSION_SET -> "setChatPermissions";
             case CHAT_LEAVE -> "leaveChat";
             case MESSAGE_DELETE -> "deleteMessage";
             case MESSAGE_EDIT -> "editMessageText";
+            case MESSAGE_PIN -> "pinChatMessage";
+            case MESSAGE_UNPIN -> "unpinChatMessage";
             case CHAT_MEMBER_BAN -> "banChatMember";
             case CHAT_MEMBER_UNBAN -> "unbanChatMember";
+            case CHAT_MEMBER_RESTRICT -> "restrictChatMember";
             default -> throw new IllegalArgumentException(
                 "unsupported Telegram action: " + action);
         };
@@ -284,6 +345,17 @@ public final class TelegramSink implements SyncSink {
             case CHAT_TITLE_SET -> new JSONObject()
                 .put("chat_id", text(call, "chat"))
                 .put("title", text(call, "title"));
+            case CHAT_DESCRIPTION_SET -> new JSONObject()
+                .put("chat_id", text(call, "chat"))
+                .put("description", description(call, "description"));
+            case CHAT_PERMISSION_SET -> {
+                JSONObject params = new JSONObject()
+                    .put("chat_id", text(call, "chat"))
+                    .put("permissions", permissions(call, "permissions"));
+                flag(call, "useIndependentChatPermissions").ifPresent(
+                    value -> params.put("use_independent_chat_permissions", value));
+                yield params;
+            }
             case CHAT_LEAVE -> new JSONObject()
                 .put("chat_id", text(call, "chat"));
             case MESSAGE_DELETE -> new JSONObject()
@@ -293,6 +365,17 @@ public final class TelegramSink implements SyncSink {
                 .put("chat_id", text(call, "chat"))
                 .put("message_id", id(call, "message"))
                 .put("text", text(call, "text"));
+            case MESSAGE_PIN -> {
+                JSONObject params = new JSONObject()
+                    .put("chat_id", text(call, "chat"))
+                    .put("message_id", id(call, "message"));
+                flag(call, "disableNotification").ifPresent(
+                    value -> params.put("disable_notification", value));
+                yield params;
+            }
+            case MESSAGE_UNPIN -> new JSONObject()
+                .put("chat_id", text(call, "chat"))
+                .put("message_id", id(call, "message"));
             case CHAT_MEMBER_BAN -> {
                 JSONObject params = new JSONObject()
                     .put("chat_id", text(call, "chat"))
@@ -309,6 +392,17 @@ public final class TelegramSink implements SyncSink {
                     value -> params.put("only_if_banned", value));
                 yield params;
             }
+            case CHAT_MEMBER_RESTRICT -> {
+                JSONObject params = new JSONObject()
+                    .put("chat_id", text(call, "chat"))
+                    .put("user_id", id(call, "user"))
+                    .put("permissions", permissions(call, "permissions"));
+                optionalNonNegativeLong(call, "untilDate").ifPresent(
+                    value -> params.put("until_date", value));
+                flag(call, "useIndependentChatPermissions").ifPresent(
+                    value -> params.put("use_independent_chat_permissions", value));
+                yield params;
+            }
             default -> throw new IllegalArgumentException(
                 "unsupported Telegram action: " + call.action());
         };
@@ -321,6 +415,66 @@ public final class TelegramSink implements SyncSink {
                 "'" + name + "' must be a non-blank string");
         }
         return text;
+    }
+
+    private static String description(SyncCall call, String name) {
+        Object value = call.args().get(name);
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException(
+                "'" + name + "' must be a string of at most 255 characters");
+        }
+        if (text.codePointCount(0, text.length()) > 255) {
+            throw new IllegalArgumentException(
+                "'" + name + "' must be a string of at most 255 characters");
+        }
+        return text;
+    }
+
+    private static JSONObject permissions(SyncCall call, String name) {
+        Object value = call.args().get(name);
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException(
+                "'" + name + "' must be an object of boolean permissions");
+        }
+        JSONObject object = new JSONObject();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || key.isBlank()) {
+                throw new IllegalArgumentException(
+                    "'" + name + "' keys must be non-blank strings");
+            }
+            if (!(entry.getValue() instanceof Boolean flag)) {
+                throw new IllegalArgumentException(
+                    "'" + name + "." + key + "' must be a boolean");
+            }
+            object.put(key, flag);
+        }
+        return object;
+    }
+
+    private static Optional<Long> optionalNonNegativeLong(SyncCall call, String name) {
+        Object value = call.args().get(name);
+        if (value == null) {
+            return Optional.empty();
+        }
+        long parsed;
+        if (value instanceof Number number) {
+            parsed = number.longValue();
+        } else if (value instanceof String text && !text.isBlank()) {
+            try {
+                parsed = Long.parseLong(text.trim());
+            } catch (NumberFormatException invalid) {
+                throw new IllegalArgumentException(
+                    "'" + name + "' must be a non-negative integer");
+            }
+        } else {
+            throw new IllegalArgumentException(
+                "'" + name + "' must be a non-negative integer");
+        }
+        if (parsed < 0) {
+            throw new IllegalArgumentException(
+                "'" + name + "' must be a non-negative integer");
+        }
+        return Optional.of(parsed);
     }
 
     /**

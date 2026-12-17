@@ -289,14 +289,23 @@ cannot execute.
 | Action | Kind | Arguments |
 |---|---|---|
 | `telegram.chat.title.set` | `WRITE` | `chat`, `title` |
+| `telegram.chat.description.set` | `WRITE` | `chat`, `description` |
+| `telegram.chat.permission.set` | `MODERATION` | `chat`, `permissions`, optional `useIndependentChatPermissions` |
 | `telegram.chat.leave` | `DESTRUCTIVE` | `chat` |
 | `telegram.message.delete` | `DESTRUCTIVE` | `chat`, `message` |
 | `telegram.message.edit` | `WRITE` | `chat`, `message`, `text` |
+| `telegram.message.pin` | `WRITE` | `chat`, `message`, optional `disableNotification` |
+| `telegram.message.unpin` | `WRITE` | `chat`, `message` |
 | `telegram.chat.member.ban` | `MODERATION` | `chat`, `user`, optional `revokeMessages` |
 | `telegram.chat.member.unban` | `MODERATION` | `chat`, `user`, optional `onlyIfBanned` |
+| `telegram.chat.member.restrict` | `MODERATION` | `chat`, `user`, `permissions`, optional `untilDate`, optional `useIndependentChatPermissions` |
 
 `chat` is a numeric chat id or an `@channel` username, `user` and `message` are
-positive Telegram ids. Native actions always require an explicit `chat`; the
+positive Telegram ids. `permissions` is an object of Telegram `ChatPermissions`
+boolean flags (`can_send_messages`, `can_pin_messages`, etc.).
+`chat.description.set` accepts 0–255 characters; an empty string clears the
+description. `untilDate` is a non-negative Unix timestamp and `0` applies the
+restrictions permanently. Native actions always require an explicit `chat`; the
 configured `chatId` is only the `message.send` destination. Telegram reports a
 missing message or chat as HTTP 400, so a `not found` description maps to
 `NotFound` and any other 400 maps to `InvalidArgument`; 401/403 and 5xx map to

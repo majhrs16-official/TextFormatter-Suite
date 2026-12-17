@@ -8,9 +8,11 @@
 
 - **Telegram Bot API integration** — HTTP calls to `api.telegram.org`
 - **Chat messaging** — send messages to the configured chat id
-- **Native action surface** — `chat.title.set`, `chat.leave`, `message.delete`,
-  `message.edit`, `chat.member.ban` and `chat.member.unban`, each executed
-  through the Bot API and mapped to an explicit `SyncResult`
+- **Native action surface** — `chat.title.set`, `chat.description.set`,
+  `chat.permission.set`, `chat.leave`, `message.delete`, `message.edit`,
+  `message.pin`, `message.unpin`, `chat.member.ban`, `chat.member.unban` and
+  `chat.member.restrict`, each executed through the Bot API and mapped to an
+  explicit `SyncResult`
 - **Inbound polling** — `poll()` reads `getUpdates` and feeds `SyncListener`
 - **Module registration** — `SyncTelegramActivator` registers the sink with the running bus
 
@@ -49,7 +51,7 @@
 
 | Component | Role |
 |-----------|------|
-| `TelegramSink` | `SyncSink` impl: publishes the LCM plus six native actions, posts `sendMessage`, long-polls `getUpdates` |
+| `TelegramSink` | `SyncSink` impl: publishes the LCM plus eleven native actions, posts `sendMessage`, long-polls `getUpdates` |
 | `TelegramApi` | Bot API client over the neutral `Transport`; parses `ok`/`error_code` bodies and zeroes the token buffer on close |
 | `SyncTelegramActivator` | Reads `config.yml`, registers the sink with the bus and unregisters it on stop |
 | `SyncTelegramModule` | Legacy kernel descriptor publishing the `sync-sink` capability |

@@ -97,16 +97,28 @@ class TelegramSinkTest {
         assertEquals("telegram", surface.backend());
         assertTrue(surface.hasLeastCommonMultiple());
         for (String action : List.of(
-                "chat.title.set", "chat.leave", "message.delete", "message.edit",
-                "chat.member.ban", "chat.member.unban")) {
+                "chat.title.set", "chat.description.set", "chat.permission.set",
+                "chat.leave", "message.delete", "message.edit", "message.pin",
+                "message.unpin", "chat.member.ban", "chat.member.unban",
+                "chat.member.restrict")) {
             assertTrue(surface.action(action).isPresent(), action);
         }
         assertEquals(ActionKind.DESTRUCTIVE,
             surface.action("message.delete").orElseThrow().kind());
         assertEquals(ActionKind.MODERATION,
             surface.action("chat.member.ban").orElseThrow().kind());
+        assertEquals(ActionKind.MODERATION,
+            surface.action("chat.permission.set").orElseThrow().kind());
+        assertEquals(ActionKind.MODERATION,
+            surface.action("chat.member.restrict").orElseThrow().kind());
         assertEquals(ActionKind.WRITE,
             surface.action("message.edit").orElseThrow().kind());
+        assertEquals(ActionKind.WRITE,
+            surface.action("chat.description.set").orElseThrow().kind());
+        assertEquals(ActionKind.WRITE,
+            surface.action("message.pin").orElseThrow().kind());
+        assertEquals(ActionKind.WRITE,
+            surface.action("message.unpin").orElseThrow().kind());
     }
 
     @Test
@@ -295,6 +307,135 @@ class TelegramSinkTest {
         assertEquals("https://api.telegram.org/botsecret-token/leaveChat",
             transport.requests.get(1).url());
         assertEquals("-1001", body(transport, 1).getString("chat_id"));
+    }
+
+    @Test
+    void descriptionAndPermissionsPostTheirMethods() {
+        StubTransport transport = new StubTransport();
+        TelegramSink sink = sink(transport);
+
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("chat.description.set",
+            Map.of("chat", "-1001", "description", ""))));
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("chat.permission.set",
+            Map.of("chat", "@canal",
+                "permissions", Map.of("can_send_messages", false, "can_pin_messages", true),
+                "useIndependentChatPermissions", true))));
+
+        assertEquals("https://api.telegram.org/botsecret-token/setChatDescription",
+            transport.requests.get(0).url());
+        JSONObject description = body(transport, 0);
+        assertEquals("-1001", description.getString("chat_id"));
+        assertEquals("", description.getString("description"));
+
+        assertEquals("https://api.telegram.org/botsecret-token/setChatPermissions",
+            transport.requests.get(1).url());
+        JSONObject permissions = body(transport, 1);
+        assertEquals("@canal", permissions.getString("chat_id"));
+        JSONObject values = permissions.getJSONObject("permissions");
+        assertFalse(values.getBoolean("can_send_messages"));
+        assertTrue(values.getBoolean("can_pin_messages"));
+        assertTrue(permissions.getBoolean("use_independent_chat_permissions"));
+    }
+
+    @Test
+    void memberRestrictPostsRestrictChatMember() {
+        StubTransport transport = new StubTransport();
+        TelegramSink sink = sink(transport);
+
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("chat.member.restrict",
+            Map.of("chat", "-1001", "user", 42,
+                "permissions", Map.of("can_send_messages", false),
+                "untilDate", 1_700_000_000L,
+                "useIndependentChatPermissions", false))));
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("chat.member.restrict",
+            Map.of("chat", "-1001", "user", "42",
+                "permissions", Map.of("can_send_messages", true)))));
+
+        assertEquals("https://api.telegram.org/botsecret-token/restrictChatMember",
+            transport.requests.get(0).url());
+        JSONObject restricted = body(transport, 0);
+        assertEquals("-1001", restricted.getString("chat_id"));
+        assertEquals(42L, restricted.getLong("user_id"));
+        assertFalse(restricted.getJSONObject("permissions").getBoolean("can_send_messages"));
+        assertEquals(1_700_000_000L, restricted.getLong("until_date"));
+        assertFalse(restricted.getBoolean("use_independent_chat_permissions"));
+
+        JSONObject permanent = body(transport, 1);
+        assertEquals(42L, permanent.getLong("user_id"));
+        assertTrue(permanent.getJSONObject("permissions").getBoolean("can_send_messages"));
+        assertFalse(permanent.has("until_date"));
+        assertFalse(permanent.has("use_independent_chat_permissions"));
+    }
+
+    @Test
+    void pinAndUnpinPostTheirMethods() {
+        StubTransport transport = new StubTransport();
+        TelegramSink sink = sink(transport);
+
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("message.pin",
+            Map.of("chat", "-1001", "message", 7, "disableNotification", true))));
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("message.pin",
+            Map.of("chat", "-1001", "message", 8))));
+        assertInstanceOf(SyncResult.Ok.class, sink.invoke(nativeCall("message.unpin",
+            Map.of("chat", "-1001", "message", 7))));
+
+        assertEquals("https://api.telegram.org/botsecret-token/pinChatMessage",
+            transport.requests.get(0).url());
+        JSONObject pinned = body(transport, 0);
+        assertEquals("-1001", pinned.getString("chat_id"));
+        assertEquals(7L, pinned.getLong("message_id"));
+        assertTrue(pinned.getBoolean("disable_notification"));
+
+        JSONObject silent = body(transport, 1);
+        assertEquals(8L, silent.getLong("message_id"));
+        assertFalse(silent.has("disable_notification"));
+
+        assertEquals("https://api.telegram.org/botsecret-token/unpinChatMessage",
+            transport.requests.get(2).url());
+        JSONObject unpinned = body(transport, 2);
+        assertEquals("-1001", unpinned.getString("chat_id"));
+        assertEquals(7L, unpinned.getLong("message_id"));
+    }
+
+    @Test
+    void invalidNewNativeArgumentsAreReportedWithoutCallingTheApi() {
+        StubTransport transport = new StubTransport();
+        TelegramSink sink = sink(transport);
+
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.description.set",
+                Map.of("chat", "-1", "description", "x".repeat(256)))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.description.set",
+                Map.of("chat", "-1", "description", 7))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.permission.set",
+                Map.of("chat", "-1", "permissions", Map.of("can_pin_messages", "yes")))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.permission.set",
+                Map.of("chat", "-1", "permissions", "all"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.member.restrict",
+                Map.of("chat", "-1", "user", 42,
+                    "permissions", Map.of("can_send_messages", true),
+                    "untilDate", -1))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.member.restrict",
+                Map.of("chat", "-1", "user", 42,
+                    "permissions", Map.of("can_send_messages", true),
+                    "untilDate", "soon"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("chat.member.restrict",
+                Map.of("chat", "-1", "user", 42,
+                    "permissions", Map.of("can_send_messages", true),
+                    "useIndependentChatPermissions", "yes"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("message.pin",
+                Map.of("chat", "-1", "message", 7, "disableNotification", "yes"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("message.unpin",
+                Map.of("chat", "-1", "message", 0))));
+        assertTrue(transport.requests.isEmpty());
     }
 
     @Test

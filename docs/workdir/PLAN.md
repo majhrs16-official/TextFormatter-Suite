@@ -413,8 +413,6 @@ Las superficies nativas principales están publicadas. Quedan estos slices:
 
 - **`sync-discord`:** `channel.permission.overwrite`, consultas de miembros/roles, canales de voz y
   eventos de auditoría.
-- **`sync-telegram`:** `chat.member.restrict` (mute), `message.pin`/`unpin`,
-  `chat.permission.set` y `chat.description.set`.
 - **`sync-http`:** cabeceras o métodos configurables cuando el adaptador pueda ejecutarlos.
 - **`sync-websocket`:** cierre de una conexión concreta y suscripción remota.
 - **`sync-socket`:** reapertura forzada del listener y métricas de datagramas.
