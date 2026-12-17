@@ -366,8 +366,8 @@ aritmética o conversiones flotantes de runtime; los inicializadores constantes 
 pliegan en lowering. C3 cubre `stdatomic.h`. Los inicializadores
 globales de agregados se aplanan a piezas; una expresión agregada no constante,
 un inicializador agregado de archivo desde una expresión o un solapamiento
-parcial de designadores falla con `IFC0008`. C2 queda cerrado; C3 está cerrado
-y el siguiente trabajo es C4.
+parcial de designadores falla con `IFC0008`. C2–C5 quedan cerrados; no hay
+trabajo abierto en V6.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -611,11 +611,12 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado; C0, C1, C2 y C3 cerrados contra el ISA v3 (con la extensión
-  atómica de 64 bits de ADR-037): slices escalar, de agregados (incluido paso y
-  retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes,
-  soft-float binary32/binary64, `crt0`, `libiflow` con helpers consolidados y
-  arena explícita, y `stdatomic.h` verificados; C4–C5 son el trabajo siguiente.
+- V6 cerrado; C0–C5 cerrados contra el ISA v3 (con la extensión atómica de
+  64 bits de ADR-037): slices escalar, de agregados (incluido paso y retorno por
+  valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float
+  binary32/binary64, `crt0`, `libiflow` con helpers consolidados y arena
+  explícita, `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con
+  múltiples unidades verificados; no queda trabajo abierto en V6.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
