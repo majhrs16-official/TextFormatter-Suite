@@ -51,7 +51,8 @@ Estado verificado:
   implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
   la precedencia mensaje → suite → default está verificada. Las superficies nativas de
   `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`, `sync-socket`,
-  `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas. Quedan slices por backend.
+  `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas. PL-2 cerrado:
+  superficies nativas y conformidad VM/Wasm cubiertas.
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe;
   Velocity compila y pasa tests de paquete. No hay E2E real. Cualquier combinación no listada es
   **desconocida**.
@@ -63,7 +64,7 @@ Estado verificado:
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
 | **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
-| **PL-2 — sync restante** | Superficies principales y conformidad VM/Wasm cubiertas | Retirar fuel de `iflow-16` en la migración v3; deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
+| **PL-2 — sync restante** | Cerrado: superficies nativas y conformidad VM/Wasm cubiertas | Ninguno; `iflow-16` conserva fuel por diseño e `iflow-32` no cobra fuel | Ninguno | ADR-036, ADR-038; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -407,14 +408,16 @@ y `PipelineDispatchTest.deliversEveryChannelFormatAsASeparateMessage`. El redire
 recipient original en `RouteStageTest` y `PipelineDispatchTest.redirectRendersWithTheOriginalRecipient`.
 No queda trabajo abierto en W3.5; V6 puede iniciar cuando se autorice.
 
-## PL-2 — superficie de acciones sync: resto
+## PL-2 — superficie de acciones sync: cerrado
 
-Las superficies nativas principales están publicadas. La conformidad VM/Wasm quedó cubierta por
+Las superficies nativas principales están publicadas y la conformidad VM/Wasm quedó cubierta por
 `SyncBridgeParityTest`: mismas peticiones TLV en ambos motores, respuestas idénticas byte a byte,
 todos los estados de `SyncResult`, peticiones inválidas, límites de buffer y ausencia de puente.
-Queda este slice:
+No queda trabajo abierto en este slice.
 
-- **Fuel:** la retirada del fuel de `iflow-16` queda para la migración v3; `iflow-32` no cobra fuel.
+- **Fuel:** `iflow-16` conserva el fuel como límite de ejecución de su línea embebida de 16 bits y
+  64 KB (ADR-038). `iflow-32` no cobra fuel (ADR-037). No hay retirada de fuel pendiente en la base
+  actual ni migración entre líneas.
 
 Deuda de nomenclatura (prioridad baja): evaluar `SyncSink` frente a `SyncBackend`/`SyncEndpoint`.
 No se renombra sin un plan y sin actualizar contratos, tests y documentación.
@@ -590,8 +593,8 @@ declaran solo al cerrar este ciclo.
 
 ## Decisiones abiertas y deuda
 
-- **PL-2:** la frase «resto de backends pendiente» ya no describe el estado; el detalle por backend
-  está en «PL-2 — superficie de acciones sync: resto».
+- **PL-2:** cerrado; el detalle de superficies, conformidad VM/Wasm y deuda de nomenclatura está
+  en «PL-2 — superficie de acciones sync: cerrado».
 - **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de
   imports, la validación de exports, el hash y el hot-reload están cerrados en ADR-031/ADR-033.
 - **ChatTranslator CT5:** el panel de backend de traducción sigue diferido con el editor web.
