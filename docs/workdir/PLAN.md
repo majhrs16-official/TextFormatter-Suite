@@ -63,7 +63,7 @@ Estado verificado:
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
 | **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
-| **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
+| **PL-2 — sync restante** | Superficies principales y conformidad VM/Wasm cubiertas | Retirar fuel de `iflow-16` en la migración v3; deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -409,10 +409,11 @@ No queda trabajo abierto en W3.5; V6 puede iniciar cuando se autorice.
 
 ## PL-2 — superficie de acciones sync: resto
 
-Las superficies nativas principales están publicadas. Quedan estos slices:
+Las superficies nativas principales están publicadas. La conformidad VM/Wasm quedó cubierta por
+`SyncBridgeParityTest`: mismas peticiones TLV en ambos motores, respuestas idénticas byte a byte,
+todos los estados de `SyncResult`, peticiones inválidas, límites de buffer y ausencia de puente.
+Queda este slice:
 
-- **Conformidad VM/Wasm:** suite cruzada de `SYNC_SURFACE`/`SYNC_INVOKE` con el mismo `TlvCodec` y
-  los mismos estados.
 - **Fuel:** la retirada del fuel de `iflow-16` queda para la migración v3; `iflow-32` no cobra fuel.
 
 Deuda de nomenclatura (prioridad baja): evaluar `SyncSink` frente a `SyncBackend`/`SyncEndpoint`.

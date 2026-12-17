@@ -58,6 +58,7 @@ src/iflow-wasm/
         ├── WasmTestModule.java
         ├── PolicySessionTest.java
         ├── WasmPolicyEngineTest.java
+        ├── SyncBridgeParityTest.java
         ├── WasmPolicyRouterTest.java
         └── IflowWasmActivatorTest.java
 ```
@@ -312,6 +313,9 @@ Cobertura actual:
 - `WasmPolicyEngineTest`: módulos binarios que llaman a `decision`, `write_property`,
   `transform_apply` y `sync_invoke`, incluyendo memoria lineal y data segments; rechazo del import
   retirado `set_channel`; mutación por el bus, `UNSUPPORTED` sin bus y mapeo de todos los estados.
+- `SyncBridgeParityTest`: suite cruzada VM v3/Wasm de `SYNC_SURFACE`/`SYNC_INVOKE` con las mismas
+  peticiones TLV, respuestas idénticas, los nueve estados de `SyncResult`, peticiones inválidas,
+  límites de buffer y ausencia de puente.
 - `IflowWasmActivatorTest`: registro del loader, contrato, router y backend; fallo cerrado sin
   artefacto.
 - `WasmPolicyRouterTest`: hash correcto/ausente/incorrecto, mapeo de acciones, recarga explícita y
