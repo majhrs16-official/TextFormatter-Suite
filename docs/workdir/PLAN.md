@@ -83,7 +83,7 @@ Estado verificado:
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
-| **T5** | Pendiente | Regresión bug→test y matriz inline | Ninguno | Este PLAN |
+| **T5** | Cerrado: regresiones P0/P1 y matriz inline | Ninguno | Ninguno | Este PLAN |
 | **T7 — Performance/soak** | Cerrado: JMH en `loadtest`/`performance`, soak con umbrales p99/throughput/heap y alerta >10 % | Ninguno | Ninguno | Este PLAN |
 | **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
@@ -587,10 +587,8 @@ la persona indique. Las correcciones son trabajo aparte; si son P0/P1, llevan te
 T0–T4 están cerrados: inventario, scaffold, gates por módulo, contratos SPI/API e integración por
 dominio. Alcance y estado:
 
-- **T5 — Regresión:** cada bug/fix P0/P1 de `AUDITORIA.md` y cada commit `fix:` tiene un test que
-  falla sin el fix y pasa con él. Matriz bug→test inline en este PLAN.
-- **T6 — Fuzzing/property-based (cerrado):** `textformatter`, `messages`, bytecode `iflow-16` y
-  loader `iflow-wasm` con jqwik 1.8.5; campaña nocturna con 10 000 intentos por propiedad.
+- **T5 — Regresión (cerrado):** cada bug/fix P0/P1 de `AUDITORIA.md` y cada commit `fix:` tiene un test que falla sin el fix y pasa con él. Matriz bug→test inline en este PLAN.
+- **T6 — Fuzzing/property-based (cerrado):** `textformatter`, `messages`, bytecode `iflow-16` y loader `iflow-wasm` con jqwik 1.8.5; campaña nocturna con 10 000 intentos por propiedad.
 - **T7 — Performance/soak (cerrado):** `loadtest` y `performance` tienen benchmarks JMH
   (`MessageProcessingBenchmark` y `PerformanceComponentsBenchmark`). `performance` publica
   `PerformanceProbe`, `PerformanceRegressionGate`, `PerformanceBaselineStore` y el snapshot
@@ -599,6 +597,25 @@ dominio. Alcance y estado:
   defecto y alerta + salida distinta de cero ante regresión superior al umbral. La medición usa
   mediana de 5 rondas para amortiguar ruido transitorio; el baseline se regenera explícitamente con
   `-PsoakUpdateBaseline=true`.
+
+### Matriz T5 — regresión P0/P1 (cerrada)
+
+| Hallazgo | Causa corregida | Fix | Test de regresión |
+|---|---|---|---|
+| **TF-001** | El pipeline exigía features concretas y bloqueaba el arranque si faltaban | `f106f904`, `da526380`, `7cb6ff8f` | `PipelineContractsTest.emptyPlanIsValidButHasNoPipeline`; `PipelineEngineTest.absentStageIsTracedAsSkipped`, `emptyPlanReturnsNoPipelineAndDeliversNothing` |
+| **TF-002** | `PERMISSION`/`WORLD` sin qualifier entregaban a todos | `9009bdc8` | `PipelineIntegrationTest.permissionDirectionWithoutQualifierDeliversNobody`, `permissionDirectionWithBlankQualifierDeliversNobody`, `worldDirectionWithoutQualifierDeliversNobody` |
+| **TF-003** | Telegram conservaba el token en `baseUrl` y en `String` temporales | `18baec3e` | `TelegramSinkTest.tokenIsNeverKeptInAStringFieldAndCloseZeroesTheBuffer` |
+| **TF-004** | HTTP/WebSocket guardaban secretos en `String` y comparaban con `equals` | `18baec3e` | `SecretTest.constantTimeEqualsRejectsNullsAndDifferentValues`, `closeClearsStoredCharactersAndFailsClosed`; `HttpSinkTest.secretsAreStoredAsCharBuffersAndClearedOnClose`; `WebSocketSyncSinkTest.secretsAreStoredAsCharBuffersAndClearedOnClose` |
+| **TF-005** | `broadcast` devolvía éxito aunque los sinks descartaran el mensaje | `37e2c488` | `DefaultSyncBusTest.sendReportsFailureWhenQueueIsFullAndAllowsRetry`, `broadcastFansOutOnlyTheLeastCommonMultiple` (regresión original en `37e2c488`) |
+| **TF-006** | `broadcastAsync` sondeaba la cola sin timeout ni identidad de mensaje | `553365ca` | `DefaultSyncBusTest.sendWaitsForThisMessageNotForAnEmptyQueue`, `sendTimesOutWhenTheSinkNeverReturns`, `sendFailsAfterRetriesAreExhausted`, `duplicateReturnsNoResultsAndDoesNotDeliverAgain` |
+| **TF-007** | `ExtensionManager` vivía paralelo al runtime y no se cargaba | `fb933a5e` | `ExtensionModuleIntegrationTest.loadsExampleExtensionThroughModuleHostAndStopsIt` |
+| **TF-009** | Repositorios remotos aceptaban HTTP y paquetes de otro origen; `file://` sin contención local | `fb933a5e` | `RepositoryUrlPolicyTest.acceptsHttpsRemoteAndSameOriginPackage`, `rejectsRemoteHttpRepositoryAndCrossOriginPackage`, `allowsFileOnlyInsideLocalRepository`; `RepositoryManagerTest.parseRepoConfig_rejectsHttpRemoteAndNonLocalFile`, `rejectsLocalIndexPackageEscapingRepositoryDirectory` |
+| **TF-010** | El rebuild/cierre del pipeline podía rechazar un dispatch en vuelo o perder su trabajo | `fb933a5e` | `PipelineEngineTest.closeWaitsForInFlightDispatchAndDoesNotShutDownWorkersUnderIt` |
+
+TF-009 no implementa firma de paquetes: ADR-003 y ADR-029 excluyen firmas, pinning y certificados
+en esta fase. La garantía vigente es HTTPS obligatorio para repositorios y paquetes remotos,
+`file://` solo para repositorios `LOCAL`, mismo origen entre paquete e índice y contención del
+paquete local dentro del directorio del repositorio.
 
 Objetivo de cobertura: líneas/branches ≥ 70 % en producción y ≥ 90 % en SPI/API pública. Los gaps
 conocidos por debajo de 70 % son `sync-fabric`, `sync-discord-jda`, `fabric-host`, `spigot-host`,
