@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados. C3 en curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -19,8 +19,9 @@ vive en `src/contract.ts` como datos inmutables y se verifica con tests. C1
 entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
 direcciones y un backend `.flowasm` v3 con slices escalar, de agregados, de
 64 bits, de ensamblador inline, atómicos de 1, 2, 4 y 8 bytes y soft-float
-binary32/binary64. C3 añadirá `libiflow`, `crt0`, la superficie `stdatomic.h` y
-la consolidación de helpers.
+binary32/binary64. C3 añade `crt0`, `libiflow` (`mem*`/`str*` bajo demanda),
+`stdatomic.h`, intercambio/CAS/fetch públicos, consolidación de helpers y
+arena explícita.
 
 ## C2: slices escalar, de agregados, de 64 bits, asm inline, atómicos y soft-float
 
@@ -89,8 +90,17 @@ suite los ejecuta con un intérprete ISA v3 mínimo
 (`test/backend/emit/interpreter.js`) y los compara con aritmética `BigInt`,
 porque el assembler valida la codificación pero no el comportamiento.
 
-El backend emite un `.program` con `.entry main`; el `crt0` definitivo y el
-enlace con `libiflow` pertenecen a C3. El assembler v3 sigue siendo el único
+El backend emite un `.program` con `.entry $iflow$crt0`; el crt0 llama a
+`main`, carga `R0 = 0` y termina con `ECALL` (`USER_EXIT`). El slice C3 de
+`libiflow` compila con el mismo pipeline una fuente C freestanding
+(`src/backend/libiflow-source.ts`) y emite solo las rutinas `mem*`/`str*`
+referenciadas por símbolos indefinidos del módulo: `memcpy`, `memmove`,
+`memset`, `memcmp`, `memchr`, `strlen`, `strcmp`, `strncmp`, `strcpy`,
+`strncpy`, `strcat`, `strncat`, `strchr`, `strrchr` y `strstr`. La cabecera
+`include/string.h` declara los prototipos con `size_t` de 4 bytes; una función
+definida por el usuario conserva prioridad y no se duplica. Quedan pendientes en
+C3 el intercambio/CAS/fetch públicos, `stdatomic.h`, la consolidación de helpers
+en `libiflow` y la arena explícita. El assembler v3 sigue siendo el único
 codificador y productor de ROM.
 
 El slice flotante cubre `float` binary32 y `double`/`long double` binary64 en
@@ -192,7 +202,7 @@ del `.flowasm` por el assembler v3.
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
 | C2 | IR de tres direcciones y backend `.flowasm` | Cerrado: slices escalar, de agregados, de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float |
-| C3 | ABI, `libiflow`, `crt0`, `stdatomic.h` y consolidación de helpers | Siguiente |
+| C3 | ABI, `libiflow`, `crt0`, `stdatomic.h` y consolidación de helpers | En curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |
 

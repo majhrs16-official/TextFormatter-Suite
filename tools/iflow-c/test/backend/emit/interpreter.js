@@ -493,6 +493,10 @@ function runFunction(program, name, args, options = {}) {
       pc = target;
       continue;
     }
+    if (line === 'ECALL') {
+      pc = SENTINEL;
+      continue;
+    }
     if (line === 'RET') {
       pc = reg('LR');
       continue;

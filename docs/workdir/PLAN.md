@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0, C1 y C2 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación) | Continuar C3–C5 (libiflow, crt0, `stdatomic.h`) | Ninguno | ADR-023, ADR-037 |
+| **V6 — compilador C** | C0, C1 y C2 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación). C3 en curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda | Continuar C3 (intercambio/CAS, `stdatomic.h`, consolidación de helpers y arena explícita) | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -203,6 +203,18 @@ diagnósticos explícitos para las exclusiones. El AST tipado y el análisis sem
 inicializadores con elisión de llaves y designadores, control de flujo, asm inline y
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
+
+**C3 en curso — `crt0` y `libiflow` básico:** el backend emite `.entry $iflow$crt0`; el
+crt0 llama a `main`, carga `R0 = 0` y sale con `ECALL` (`USER_EXIT`). `src/backend/libiflow.ts`
+compila una vez la fuente C freestanding `src/backend/libiflow-source.ts` con el mismo pipeline y
+emite por demanda las funciones `mem*`/`str*` referenciadas por símbolos indefinidos del módulo:
+`memcpy`, `memmove`, `memset`, `memcmp`, `memchr`, `strlen`, `strcmp`, `strncmp`, `strcpy`,
+`strncpy`, `strcat`, `strncat`, `strchr`, `strrchr` y `strstr`. La cabecera
+`tools/iflow-c/include/string.h` declara sus prototipos con `size_t` de 4 bytes; una definición del
+usuario conserva prioridad y no se duplica. Los tests ejecutan las rutinas en el intérprete ISA,
+comprueban el enlace selectivo, la precedencia del usuario y la aceptación real por el assembler v3.
+Quedan en C3 el intercambio, compare-exchange y fetch públicos, la superficie de `stdatomic.h`, la
+consolidación de helpers en `libiflow` y la arena explícita.
 
 **C2 cerrado:** slices escalar, de agregados, de 64 bits, de ensamblador
 inline, atómicos de 1, 2, 4 y 8 bytes y soft-float binary32/binary64. `src/ir/` define el
