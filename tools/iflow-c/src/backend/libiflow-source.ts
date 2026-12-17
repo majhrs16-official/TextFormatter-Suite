@@ -1,13 +1,79 @@
 /**
- * C source of the baseline freestanding `mem*`/`str*` half of libiflow.
+ * C source of the baseline freestanding `libiflow` runtime: `mem*`/`str*`
+ * routines and the explicit arena allocator.
  *
  * The runtime is compiled with the same pipeline as user code so it stays
  * bound to the C ABI v3 and the target's 4-byte `size_t`. Functions are
- * emitted on demand under their standard names; only functions referenced by
- * the module enter the final program.
+ * emitted on demand; only functions referenced by the module enter the final
+ * program. Allocation is explicit: there is no hidden heap, `malloc` or
+ * `free`.
  */
 export const LIBIFLOW_SOURCE = `
 typedef unsigned long size_t;
+
+struct iflow_arena {
+  unsigned char *base;
+  size_t capacity;
+  size_t used;
+};
+
+void iflow_arena_init(struct iflow_arena *arena, void *buffer, size_t capacity) {
+  if (arena == 0) {
+    return;
+  }
+  arena->base = (unsigned char *)buffer;
+  arena->capacity = buffer == 0 ? 0 : capacity;
+  arena->used = 0;
+}
+
+void *iflow_arena_alloc(
+  struct iflow_arena *arena,
+  size_t size,
+  size_t alignment
+) {
+  if (arena == 0 || arena->base == 0) {
+    return (void *)0;
+  }
+  if (alignment == 0 || (alignment & (alignment - 1)) != 0) {
+    return (void *)0;
+  }
+  if (size == 0 || arena->used > arena->capacity) {
+    return (void *)0;
+  }
+  unsigned long address =
+    (unsigned long)arena->base + (unsigned long)arena->used;
+  unsigned long padding =
+    ((unsigned long)0 - address) & (alignment - 1);
+  if (padding > (unsigned long)(arena->capacity - arena->used)) {
+    return (void *)0;
+  }
+  size_t offset = arena->used + (size_t)padding;
+  if (size > arena->capacity - offset) {
+    return (void *)0;
+  }
+  arena->used = offset + size;
+  return (void *)(address + padding);
+}
+
+void iflow_arena_reset(struct iflow_arena *arena) {
+  if (arena != 0) {
+    arena->used = 0;
+  }
+}
+
+size_t iflow_arena_used(const struct iflow_arena *arena) {
+  if (arena == 0 || arena->used > arena->capacity) {
+    return 0;
+  }
+  return arena->used;
+}
+
+size_t iflow_arena_remaining(const struct iflow_arena *arena) {
+  if (arena == 0 || arena->used > arena->capacity) {
+    return 0;
+  }
+  return arena->capacity - arena->used;
+}
 
 void *memcpy(void *dest, const void *source, size_t count) {
   unsigned char *out = (unsigned char *)dest;

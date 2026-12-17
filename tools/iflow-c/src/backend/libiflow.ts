@@ -1,10 +1,13 @@
 /**
- * On-demand linking of the baseline libiflow `mem*`/`str*` routines.
+ * On-demand linking of the baseline `libiflow` runtime.
  *
- * libiflow is compiled once through the normal frontend, lowering and
- * verifier. The emitter includes only the routines referenced by undefined
- * symbols in the user module, closes over calls between runtime routines and
- * never shadows a function or object the user already defines.
+ * The runtime is split into freestanding C sources compiled once through the
+ * normal frontend, lowering and verifier: `mem*`/`str*` plus the explicit
+ * arena, the private 64-bit integer helpers and the private IEEE-754
+ * soft-float helpers. The emitter includes only functions required by the
+ * user module (direct symbols, 64-bit operators and floating operators),
+ * closes over calls between runtime functions and never shadows a function or
+ * object the user already defines.
  */
 
 import type {
@@ -16,7 +19,20 @@ import type {
 import { verifyModule } from '../ir/verify';
 import { lowerTranslationUnit } from '../ir/lower';
 import { analyze, parse, preprocess } from '../frontend';
+import {
+  isFloatingType,
+  isIntegerType,
+  valueType,
+  type CType,
+} from '../frontend/ctype';
+import { INTEGER64_HELPERS } from './integer64';
+import { INTEGER64_SOURCE } from './integer64-source';
 import { LIBIFLOW_SOURCE } from './libiflow-source';
+import {
+  softfloatBinaryHelper,
+  softfloatConversionHelper,
+} from './softfloat';
+import { SOFTFLOAT_SOURCE } from './softfloat-source';
 
 export const LIBIFLOW_FUNCTIONS = Object.freeze([
   'memcpy',
@@ -34,18 +50,56 @@ export const LIBIFLOW_FUNCTIONS = Object.freeze([
   'strchr',
   'strrchr',
   'strstr',
+  'iflow_arena_init',
+  'iflow_arena_alloc',
+  'iflow_arena_reset',
+  'iflow_arena_used',
+  'iflow_arena_remaining',
 ] as const);
 
-let cachedModule: IrModule | null = null;
+export interface LibiflowFunction {
+  readonly function: IrFunction;
+  /** Symbol name emitted in `.flowasm`. */
+  readonly name: string;
+  /** True when the internal `__iflow_` prefix is rewritten to `$iflow$`. */
+  readonly rewritePrivate: boolean;
+}
 
-export function buildLibiflowModule(): IrModule {
-  if (cachedModule !== null) {
-    return cachedModule;
-  }
-  const preprocessed = preprocess(LIBIFLOW_SOURCE, '$libiflow.c');
+interface RuntimeSpec {
+  readonly filename: string;
+  readonly moduleName: string;
+  readonly source: string;
+}
+
+interface RuntimeEntry extends LibiflowFunction {
+  readonly module: IrModule;
+}
+
+const RUNTIME_SPECS: readonly RuntimeSpec[] = Object.freeze([
+  Object.freeze({
+    filename: '$libiflow.c',
+    moduleName: '$libiflow',
+    source: LIBIFLOW_SOURCE,
+  }),
+  Object.freeze({
+    filename: '$integer64.c',
+    moduleName: '$integer64',
+    source: INTEGER64_SOURCE,
+  }),
+  Object.freeze({
+    filename: '$softfloat.c',
+    moduleName: '$softfloat',
+    source: SOFTFLOAT_SOURCE,
+  }),
+]);
+
+let cachedEntries: readonly RuntimeEntry[] | null = null;
+
+function buildRuntimeModule(spec: RuntimeSpec): IrModule {
+  const preprocessed = preprocess(spec.source, spec.filename);
   const parsed = parse(preprocessed.tokens);
   const semantic = analyze(parsed.translationUnit);
-  const lowered = lowerTranslationUnit(semantic.unit, '$libiflow');
+  const lowered = lowerTranslationUnit(semantic.unit, spec.moduleName);
   const diagnostics = [
     ...preprocessed.diagnostics,
     ...parsed.diagnostics,
@@ -68,47 +122,156 @@ export function buildLibiflowModule(): IrModule {
       + problems.map(problem => `  ${problem}`).join('\n'),
     );
   }
-  cachedModule = lowered.module;
-  return cachedModule;
+  return lowered.module;
+}
+
+function emittedRuntimeName(name: string): string {
+  return name.startsWith('__iflow_')
+    ? `$iflow$${name.slice('__iflow_'.length)}`
+    : name;
+}
+
+function runtimeEntries(): readonly RuntimeEntry[] {
+  if (cachedEntries !== null) {
+    return cachedEntries;
+  }
+  const entries: RuntimeEntry[] = [];
+  for (const spec of RUNTIME_SPECS) {
+    const module = buildRuntimeModule(spec);
+    for (const fn of module.functions) {
+      entries.push({
+        module,
+        function: fn,
+        name: emittedRuntimeName(fn.name),
+        rewritePrivate: fn.name.startsWith('__iflow_'),
+      });
+    }
+  }
+  cachedEntries = entries;
+  return entries;
+}
+
+/** Builds the baseline module once; kept for callers and tests. */
+export function buildLibiflowModule(): IrModule {
+  return buildRuntimeModule(RUNTIME_SPECS[0]!);
 }
 
 /**
- * Returns runtime functions to emit, in runtime source order.
+ * Returns runtime functions to emit, in stable runtime source order.
  */
 export function collectLibiflowFunctions(
   module: IrModule,
-): readonly IrFunction[] {
-  const runtime = buildLibiflowModule();
-  const runtimeByName = new Map(runtime.functions.map(fn => [fn.name, fn]));
+): readonly LibiflowFunction[] {
+  const entries = runtimeEntries();
+  const byName = new Map(entries.map(entry => [entry.name, entry]));
   const provided = new Set([
     ...module.functions.map(fn => fn.name),
     ...module.globals.map(global => global.name),
     ...module.strings.map(string => string.name),
   ]);
   const required = new Set<string>();
-  const referenced = collectModuleSymbols(module);
-  const queue = [...referenced].filter(
-    name => runtimeByName.has(name) && !provided.has(name),
-  );
+  const queued = new Set<string>();
+  const queue: string[] = [];
+  const enqueue = (rawName: string): void => {
+    const name = emittedRuntimeName(rawName);
+    if (byName.has(name) && !provided.has(name)
+      && !required.has(name) && !queued.has(name)) {
+      queued.add(name);
+      queue.push(name);
+    }
+  };
+
+  for (const symbol of collectModuleSymbols(module)) {
+    enqueue(symbol);
+  }
+  for (const helper of requiredHelpers(module.functions)) {
+    enqueue(helper);
+  }
   while (queue.length > 0) {
     const name = queue.pop()!;
-    if (required.has(name)) {
+    const entry = byName.get(name);
+    if (entry === undefined || required.has(name)) {
       continue;
     }
     required.add(name);
-    const fn = runtimeByName.get(name);
-    if (fn === undefined) {
-      continue;
+    for (const symbol of collectFunctionSymbols(entry.function)) {
+      enqueue(symbol);
     }
-    for (const dependency of collectFunctionSymbols(fn)) {
-      if (runtimeByName.has(dependency)
-        && !required.has(dependency)
-        && !provided.has(dependency)) {
-        queue.push(dependency);
+    for (const helper of requiredHelpers([entry.function])) {
+      enqueue(helper);
+    }
+  }
+  return entries
+    .filter(entry => required.has(entry.name))
+    .map(({ module: _module, ...entry }) => entry);
+}
+
+function requiredHelpers(
+  functions: readonly IrFunction[],
+): ReadonlySet<string> {
+  const helpers = new Set<string>();
+  const addInteger64 = (operator: string, type: CType): void => {
+    const value = valueType(type);
+    if (!isIntegerType(value) || value.size !== 8) {
+      return;
+    }
+    switch (operator) {
+      case '*':
+        helpers.add(INTEGER64_HELPERS.multiply);
+        break;
+      case '/':
+        helpers.add(
+          value.signed
+            ? INTEGER64_HELPERS.divide
+            : INTEGER64_HELPERS.unsignedDivide,
+        );
+        break;
+      case '%':
+        helpers.add(
+          value.signed
+            ? INTEGER64_HELPERS.remainder
+            : INTEGER64_HELPERS.unsignedRemainder,
+        );
+        break;
+      default:
+        break;
+    }
+  };
+  for (const fn of functions) {
+    for (const block of fn.blocks) {
+      for (const instruction of block.instructions) {
+        if (instruction.kind === 'binary') {
+          const type = valueType(instruction.operandType);
+          if (isFloatingType(type)) {
+            const helper = softfloatBinaryHelper(
+              instruction.operator,
+              instruction.operandType,
+            );
+            if (helper !== null) {
+              helpers.add(helper);
+            }
+          } else {
+            addInteger64(instruction.operator, instruction.operandType);
+          }
+        } else if (instruction.kind === 'cast') {
+          if (isFloatingType(valueType(instruction.from))
+            || isFloatingType(valueType(instruction.to))) {
+            const helper = softfloatConversionHelper(
+              instruction.from,
+              instruction.to,
+            );
+            if (helper !== null) {
+              helpers.add(helper);
+            }
+          }
+        } else if (instruction.kind === 'atomic-rmw'
+          && valueType(instruction.type).size === 8) {
+          addInteger64(instruction.operator, instruction.operandType);
+        }
       }
     }
   }
-  return runtime.functions.filter(fn => required.has(fn.name));
+  return helpers;
 }
 
 function collectModuleSymbols(module: IrModule): ReadonlySet<string> {

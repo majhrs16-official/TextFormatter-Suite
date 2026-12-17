@@ -32,15 +32,13 @@ import {
 } from '../frontend/ctype';
 import { encodeFloatBits } from '../floating';
 import { verifyModule } from '../ir/verify';
-import {
-  collectInteger64Helpers,
-  emitInteger64Helpers,
-  INTEGER64_HELPERS,
-} from './integer64';
+import { INTEGER64_HELPERS } from './integer64';
 import { allocateFrame, type FrameLayout } from './regalloc';
-import { collectLibiflowFunctions } from './libiflow';
 import {
-  buildSoftfloatModule,
+  collectLibiflowFunctions,
+  type LibiflowFunction,
+} from './libiflow';
+import {
   softfloatBinaryHelper,
   softfloatConversionHelper,
 } from './softfloat';
@@ -57,8 +55,6 @@ const STACK_POINTER = 'SP';
 const LINK_REGISTER = 'LR';
 const ARGUMENT_BASE_OFFSET = 8;
 const ARGUMENT_SLOT_BYTES = 4;
-
-const cachedSoftfloatSubsets = new Map<string, string>();
 
 export function emitModule(module: IrModule, options: EmitOptions = {}): string {
   if (module.entry === null) {
@@ -113,14 +109,8 @@ class ModuleEmitter {
       new FunctionEmitter(fn, this.lines).emit();
     }
 
-    for (const fn of collectLibiflowFunctions(this.module)) {
-      new FunctionEmitter(fn, this.lines).emit();
-    }
-
-    emitInteger64Helpers(this.lines, collectInteger64Helpers(this.module));
-    const requiredSoftfloat = this.requiredSoftfloatHelpers();
-    if (requiredSoftfloat !== null) {
-      this.lines.push('', this.softfloatAssembly(requiredSoftfloat));
+    for (const entry of collectLibiflowFunctions(this.module)) {
+      this.emitLibiflowFunction(entry);
     }
 
     if (hasData) {
@@ -169,103 +159,15 @@ class ModuleEmitter {
     this.line('ECALL');
   }
 
-  private requiredSoftfloatHelpers(): ReadonlySet<string> | null {
-    let required: Set<string> | null = null;
-    const add = (helper: string): void => {
-      required ??= new Set<string>();
-      required.add(helper.replace('$iflow$', '__iflow_'));
-    };
-    for (const fn of this.module.functions) {
-      for (const block of fn.blocks) {
-        for (const instruction of block.instructions) {
-          if (instruction.kind === 'binary'
-            && isFloatingType(valueType(instruction.operandType))) {
-            const helper = softfloatBinaryHelper(
-              instruction.operator,
-              instruction.operandType,
-            );
-            if (helper !== null) {
-              add(helper);
-            }
-          }
-          if (instruction.kind === 'cast'
-            && (isFloatingType(valueType(instruction.from))
-              || isFloatingType(valueType(instruction.to)))) {
-            const helper = softfloatConversionHelper(
-              instruction.from,
-              instruction.to,
-            );
-            if (helper !== null) {
-              add(helper);
-            }
-          }
-        }
-      }
+  private emitLibiflowFunction(entry: LibiflowFunction): void {
+    if (!entry.rewritePrivate) {
+      new FunctionEmitter(entry.function, this.lines).emit();
+      return;
     }
-    return required;
-  }
-
-  private softfloatAssembly(required: ReadonlySet<string>): string {
-    const key = [...required].sort().join(',');
-    const cached = cachedSoftfloatSubsets.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const module = buildSoftfloatModule();
-    const functions = new Map(module.functions.map(fn => [fn.name, fn]));
-    const reachable = new Set<string>();
-    const pending = [...required];
-    while (pending.length > 0) {
-      const name = pending.pop()!;
-      if (reachable.has(name)) {
-        continue;
-      }
-      const fn = functions.get(name);
-      if (fn === undefined) {
-        throw new Error(`soft-float runtime is missing '${name}'`);
-      }
-      reachable.add(name);
-      for (const block of fn.blocks) {
-        for (const instruction of block.instructions) {
-          if (instruction.kind !== 'call') {
-            continue;
-          }
-          const callee = instruction.callee;
-          if (callee.kind === 'symbol'
-            && callee.name.startsWith('__iflow_sf_')
-            && !reachable.has(callee.name)) {
-            pending.push(callee.name);
-          }
-        }
-      }
-    }
-    const helperFunctions = module.functions.filter(fn => reachable.has(fn.name));
-    const subset = {
-      ...module,
-      entry: helperFunctions[0]!.name,
-      functions: helperFunctions,
-    };
-    const text = new ModuleEmitter(subset, {
-      sectionName: '$softfloat',
-      origin: this.origin,
-    }).emit();
-    const start = text.indexOf('; function ');
-    if (start < 0) {
-      throw new Error('soft-float runtime emitted no functions');
-    }
-    let end = text.length;
-    for (const marker of ['\n\n; internal ', '\n\n.data\n', '\n\n.bss\n']) {
-      const found = text.indexOf(marker, start);
-      if (found >= 0) {
-        end = Math.min(end, found);
-      }
-    }
-    const assembly = text
-      .slice(start, end)
-      .trimEnd()
-      .replace(/__iflow_sf_/g, '$iflow$sf_');
-    cachedSoftfloatSubsets.set(key, assembly);
-    return assembly;
+    const temporary: string[] = [];
+    new FunctionEmitter(entry.function, temporary).emit();
+    const text = temporary.join('\n').replace(/__iflow_/g, '$iflow$');
+    this.lines.push(...text.split('\n'));
   }
 
   private emitInitializedGlobal(global: IrGlobal): void {

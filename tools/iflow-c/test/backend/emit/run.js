@@ -428,6 +428,55 @@ int main(void) {
   assert.strictEqual(result, 42);
 });
 
+test('links the explicit libiflow arena on demand and enforces bounds', () => {
+  const module = compile(`
+#include <iflow_arena.h>
+int main(void) {
+  unsigned char storage[64];
+  iflow_arena arena;
+  iflow_arena_init(&arena, storage, 64);
+  if (iflow_arena_used(&arena) != 0) return 1;
+  if (iflow_arena_remaining(&arena) != 64) return 2;
+  unsigned char *first = (unsigned char *)iflow_arena_alloc(&arena, 4, 1);
+  if (first == 0) return 3;
+  unsigned char *second = (unsigned char *)iflow_arena_alloc(&arena, 8, 8);
+  if (second == 0) return 4;
+  if (((unsigned long)second & 7UL) != 0) return 5;
+  if (second < first || second - first < 4) return 6;
+  unsigned long used = iflow_arena_used(&arena);
+  if (used < 12 || used > 64) return 7;
+  if (iflow_arena_remaining(&arena) != 64 - used) return 8;
+  if (iflow_arena_alloc(&arena, 60, 1) != 0) return 9;
+  if (iflow_arena_alloc(&arena, 0, 1) != 0) return 10;
+  if (iflow_arena_alloc(&arena, 4, 3) != 0) return 11;
+  iflow_arena_reset(&arena);
+  if (iflow_arena_used(&arena) != 0 || iflow_arena_remaining(&arena) != 64) {
+    return 12;
+  }
+  unsigned char *whole = (unsigned char *)iflow_arena_alloc(&arena, 64, 1);
+  if (whole - storage != 0) return 13;
+  if (iflow_arena_remaining(&arena) != 0) return 14;
+  if (iflow_arena_alloc(&arena, 1, 1) != 0) return 15;
+  iflow_arena_init(&arena, 0, 64);
+  if (iflow_arena_remaining(&arena) != 0) return 16;
+  if (iflow_arena_alloc(&arena, 1, 1) != 0) return 17;
+  return 0;
+}
+`, 'arena', { includePaths: [includeDir] });
+  const text = emitModule(module);
+  for (const name of [
+    'iflow_arena_init', 'iflow_arena_alloc', 'iflow_arena_reset',
+    'iflow_arena_used', 'iflow_arena_remaining',
+  ]) {
+    assert.ok(text.includes(`; function ${name}`), `missing ${name}`);
+  }
+  assert.ok(!text.includes('; function memcpy'));
+  assert.ok(!text.includes('__iflow_'));
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 0);
+});
+
 test('rejects a module whose entry function is missing', () => {
   const module = compile(`
 int main(void) { return 0; }
@@ -567,8 +616,8 @@ int main(void) {
     assert.ok(text.includes(`$iflow$${helper}:`),
       `missing definition of ${helper}`);
   }
-  assert.ok(text.includes('DIVU R3, R2'));
-  assert.ok(text.includes('ADC R4, 0xFFFFFFFF'));
+  assert.ok(text.includes('DIVU R'));
+  assert.ok(!text.includes('__iflow_'));
   assemble(text);
 });
 
@@ -1126,6 +1175,7 @@ int main(void) { return 0; }
   assert.ok(text.includes('$iflow$sf_add32'));
   assert.ok(!text.includes('$iflow$sf_add64'));
   assert.ok(!text.includes('$iflow$sf_div32'));
+  assert.ok(!text.includes('__iflow_'));
 
   const comparison = compile(`
 int main(void) {
