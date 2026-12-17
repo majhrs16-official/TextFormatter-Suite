@@ -171,6 +171,15 @@ public interface SyncSink {
     /** Disconnects and releases platform resources. */
     void stop();
 
+    /**
+     * Terminal release when the owning module is deactivated. The default
+     * delegates to {@link #stop()}; sinks that hold credentials clear them
+     * here so a bus stop/start cycle can still reuse the sink.
+     */
+    default void close() {
+        stop();
+    }
+
     /** Sends a message outbound to the remote platform. */
     void send(Message message) throws Exception;
 

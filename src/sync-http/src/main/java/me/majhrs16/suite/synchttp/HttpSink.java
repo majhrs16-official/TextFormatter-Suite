@@ -1,6 +1,7 @@
 package me.majhrs16.suite.synchttp;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.ActionKind;
@@ -32,6 +33,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -81,12 +83,13 @@ public final class HttpSink implements SyncSink {
     private final int inboundPort;
     private final String inboundPath;
     private final String bindAddress;
-    private final String authToken;
-    private final String hmacSecret;
+    private final Secret authToken;
+    private final Secret hmacSecret;
     private volatile SyncListener listener;
     private volatile HttpServer server;
     private volatile HttpClient client;
     private volatile ThreadPoolExecutor executor;
+    private volatile boolean closed;
     private final ConcurrentHashMap<String, Long> recentNonces = new ConcurrentHashMap<>();
 
     public HttpSink(String outboundUrl, int inboundPort, String inboundPath, String bindAddress, String authToken, String hmacSecret) {
@@ -94,8 +97,8 @@ public final class HttpSink implements SyncSink {
         this.inboundPort = inboundPort;
         this.inboundPath = inboundPath == null ? "/hook" : inboundPath;
         this.bindAddress = bindAddress == null ? "127.0.0.1" : bindAddress;
-        this.authToken = authToken;
-        this.hmacSecret = hmacSecret;
+        this.authToken = Secret.ofNullable(authToken);
+        this.hmacSecret = Secret.ofNullable(hmacSecret);
         this.client = newClient();
         this.executor = newExecutor();
     }
@@ -179,6 +182,9 @@ public final class HttpSink implements SyncSink {
 
     @Override
     public synchronized void start() throws IOException {
+        if (closed) {
+            throw new IOException("http sink is closed");
+        }
         if (server != null) {
             return;
         }
@@ -226,6 +232,18 @@ public final class HttpSink implements SyncSink {
         if (currentClient != null) {
             currentClient.close();
         }
+    }
+
+    /**
+     * Terminal release on module deactivation: stops the server and clears the
+     * credential buffers. A closed sink cannot start again.
+     */
+    @Override
+    public synchronized void close() {
+        closed = true;
+        stop();
+        authToken.close();
+        hmacSecret.close();
     }
 
     @Override
@@ -330,7 +348,7 @@ public final class HttpSink implements SyncSink {
     
     private boolean authenticate(HttpExchange exchange, String body) {
         // If no auth configured, allow only localhost
-        if (authToken == null && hmacSecret == null) {
+        if (!authToken.isPresent() && !hmacSecret.isPresent()) {
             String remoteAddr = exchange.getRemoteAddress().getAddress().getHostAddress();
             return "127.0.0.1".equals(remoteAddr) || "::1".equals(remoteAddr);
         }
@@ -339,13 +357,13 @@ public final class HttpSink implements SyncSink {
         String authHeader = exchange.getRequestHeaders().getFirst("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
-            if (authToken != null && authToken.equals(token)) {
+            if (authToken.matches(token)) {
                 return true;
             }
         }
         
         // Check HMAC signature
-        if (hmacSecret != null) {
+        if (hmacSecret.isPresent()) {
             String signature = exchange.getRequestHeaders().getFirst("X-Signature");
             String timestamp = exchange.getRequestHeaders().getFirst("X-Timestamp");
             String nonce = exchange.getRequestHeaders().getFirst("X-Nonce");
@@ -360,7 +378,7 @@ public final class HttpSink implements SyncSink {
                     
                     // HMAC covers: nonce + timestamp + body (FIX: body included for integrity)
                     String expectedSig = computeHmac(hmacSecret, nonce + timestamp + body);
-                    if (signature.equals(expectedSig)) {
+                    if (Secret.constantTimeEquals(expectedSig, signature)) {
                         return true;
                     }
                 } catch (Exception ignored) {
@@ -373,18 +391,25 @@ public final class HttpSink implements SyncSink {
         return false;
     }
 
-    private String computeHmac(String secret, String data) {
+    private String computeHmac(Secret secret, String data) {
+        byte[] dataBytes = data.getBytes(StandardCharsets.UTF_8);
         try {
-            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(new javax.crypto.spec.SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] hash = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (byte b : hash) {
-                hex.append(String.format("%02x", b));
-            }
-            return hex.toString();
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to compute HMAC", e);
+            return secret.applyBytes(keyBytes -> {
+                try {
+                    javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+                    mac.init(new javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"));
+                    byte[] hash = mac.doFinal(dataBytes);
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : hash) {
+                        hex.append(String.format("%02x", b));
+                    }
+                    return hex.toString();
+                } catch (Exception e) {
+                    throw new IllegalStateException("Failed to compute HMAC", e);
+                }
+            });
+        } finally {
+            Arrays.fill(dataBytes, (byte) 0);
         }
     }
     
@@ -422,7 +447,7 @@ public final class HttpSink implements SyncSink {
         // If no nonce/timestamp provided:
         // - If auth is configured (token or HMAC), require nonce/timestamp for replay protection
         // - If no auth configured (localhost only), allow without nonce/timestamp
-        return authToken == null && hmacSecret == null;
+        return !authToken.isPresent() && !hmacSecret.isPresent();
     }
     
     private String readLimitedBody(InputStream inputStream, int maxBytes) throws IOException {
@@ -589,8 +614,8 @@ public final class HttpSink implements SyncSink {
         info.put("inboundPort", inboundPort());
         info.put("inboundPath", inboundPath);
         info.put("inboundRunning", server != null);
-        info.put("inboundAuthRequired", authToken != null || hmacSecret != null);
-        info.put("inboundHmacEnabled", hmacSecret != null);
+        info.put("inboundAuthRequired", authToken.isPresent() || hmacSecret.isPresent());
+        info.put("inboundHmacEnabled", hmacSecret.isPresent());
         info.put("outboundScheme", outboundUri.getScheme());
         info.put("outboundHost", outboundUri.getHost());
         info.put("outboundPort", outboundUri.getPort());

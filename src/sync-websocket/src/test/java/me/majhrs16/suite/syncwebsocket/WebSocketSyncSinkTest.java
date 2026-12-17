@@ -103,6 +103,23 @@ class WebSocketSyncSinkTest {
     }
 
     @Test
+    void secretsAreStoredAsCharBuffersAndClearedOnClose() throws Exception {
+        WebSocketSyncSink sink = new WebSocketSyncSink(0, "secret-token", LOGGER);
+
+        java.lang.reflect.Field tokenField = WebSocketSyncSink.class.getDeclaredField("authToken");
+        assertEquals(me.majhrs16.suite.api.security.Secret.class, tokenField.getType());
+        tokenField.setAccessible(true);
+        me.majhrs16.suite.api.security.Secret token =
+            (me.majhrs16.suite.api.security.Secret) tokenField.get(sink);
+        assertTrue(token.matches("secret-token"));
+
+        sink.close();
+
+        assertFalse(token.isPresent());
+        assertThrows(IOException.class, sink::start);
+    }
+
+    @Test
     void publishesLeastCommonMultipleAndNativeActions() {
         WebSocketSyncSink sink = new WebSocketSyncSink(0, "secret", LOGGER);
         try {

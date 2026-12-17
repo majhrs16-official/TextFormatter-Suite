@@ -233,6 +233,32 @@ class HttpSinkTest {
     }
 
     @Test
+    void secretsAreStoredAsCharBuffersAndClearedOnClose() throws Exception {
+        HttpSink sink = new HttpSink(
+            "http://localhost:1/unused", 0, "/hook", "127.0.0.1",
+            "bearer-secret", "hmac-secret");
+
+        java.lang.reflect.Field tokenField = HttpSink.class.getDeclaredField("authToken");
+        java.lang.reflect.Field hmacField = HttpSink.class.getDeclaredField("hmacSecret");
+        assertEquals(me.majhrs16.suite.api.security.Secret.class, tokenField.getType());
+        assertEquals(me.majhrs16.suite.api.security.Secret.class, hmacField.getType());
+        tokenField.setAccessible(true);
+        hmacField.setAccessible(true);
+        me.majhrs16.suite.api.security.Secret token =
+            (me.majhrs16.suite.api.security.Secret) tokenField.get(sink);
+        me.majhrs16.suite.api.security.Secret hmac =
+            (me.majhrs16.suite.api.security.Secret) hmacField.get(sink);
+        assertTrue(token.matches("bearer-secret"));
+        assertTrue(hmac.isPresent());
+
+        sink.close();
+
+        assertFalse(token.isPresent());
+        assertFalse(hmac.isPresent());
+        assertThrows(IOException.class, sink::start);
+    }
+
+    @Test
     void webhookSendRejectsInvalidMethodAndHeadersWithoutNetwork() {
         HttpSink sink = new HttpSink(
             "http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);

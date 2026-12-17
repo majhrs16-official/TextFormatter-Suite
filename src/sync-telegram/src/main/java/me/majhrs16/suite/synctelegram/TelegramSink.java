@@ -131,6 +131,7 @@ public final class TelegramSink implements SyncSink {
      * Releases the token buffer. The sink cannot be used afterwards; the
      * activator calls it once the package is deactivated (ADR-003 §4).
      */
+    @Override
     public void close() {
         api.close();
     }

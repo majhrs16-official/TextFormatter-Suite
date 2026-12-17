@@ -60,6 +60,7 @@ public final class SyncWebSocketActivator implements ModuleActivator {
             bus.unregister(sink.name());
         }
         sink.stop();
+        sink.close();
         sink = null;
         bus = null;
     }

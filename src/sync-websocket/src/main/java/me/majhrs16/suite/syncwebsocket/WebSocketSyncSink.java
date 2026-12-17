@@ -2,6 +2,7 @@ package me.majhrs16.suite.syncwebsocket;
 
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.metrics.Metrics;
+import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
@@ -87,12 +88,13 @@ public final class WebSocketSyncSink implements SyncSink {
     private static final long START_TIMEOUT_MILLIS = 5_000;
 
     private final int port;
-    private final String authToken;
+    private final Secret authToken;
     private final String bindAddress;
     private final PluginLogger logger;
     private volatile WebSocketServer server;
     private volatile SyncListener listener;
     private volatile boolean running = false;
+    private volatile boolean closed = false;
 
     // Subscription management
     private final Map<String, Set<WebSocket>> subscriptions = new ConcurrentHashMap<>();
@@ -114,7 +116,7 @@ public final class WebSocketSyncSink implements SyncSink {
      */
     public WebSocketSyncSink(int port, String authToken, PluginLogger logger, String bindAddress) {
         this.port = port >= 0 ? port : DEFAULT_PORT;
-        this.authToken = authToken;
+        this.authToken = Secret.ofNullable(authToken);
         this.logger = logger;
         // Bind to localhost by default for security; can be overridden via system property or parameter
         this.bindAddress = System.getProperty("textformattersuite.ws.bind", bindAddress);
@@ -185,10 +187,13 @@ public final class WebSocketSyncSink implements SyncSink {
      */
     @Override
     public synchronized void start() throws IOException {
+        if (closed) {
+            throw new IOException("WebSocket sync sink is closed");
+        }
         if (running) return;
 
         // Reject startup if no auth token configured (security requirement)
-        if (authToken == null || authToken.isBlank()) {
+        if (!authToken.isPresent()) {
             throw new IOException("WebSocket sync sink cannot start: auth token is required but not configured");
         }
 
@@ -247,6 +252,17 @@ public final class WebSocketSyncSink implements SyncSink {
             releaseServer(current);
             logger.info("WebSocket sync server stopped");
         }
+    }
+
+    /**
+     * Terminal release on module deactivation: stops the server and clears the
+     * credential buffer. A closed sink cannot start again.
+     */
+    @Override
+    public synchronized void close() {
+        closed = true;
+        stop();
+        authToken.close();
     }
 
     private void releaseServer(WebSocketServer target) {
@@ -643,12 +659,12 @@ public final class WebSocketSyncSink implements SyncSink {
             String token = extractToken(handshake);
 
             // Validate auth token - REQUIRED for security
-            if (authToken == null || authToken.isBlank()) {
+            if (!authToken.isPresent()) {
                 conn.close(4001, "Server misconfigured: no auth token set");
                 logger.warn("WebSocket connection rejected: server has no auth token configured from " + conn.getRemoteSocketAddress());
                 return;
             }
-            if (!token.equals(authToken)) {
+            if (!authToken.matches(token)) {
                 conn.close(4001, "Invalid auth token");
                 logger.warn("WebSocket connection rejected: invalid token from " + conn.getRemoteSocketAddress());
                 return;
@@ -782,7 +798,7 @@ public final class WebSocketSyncSink implements SyncSink {
 
         private void handleAuth(WebSocket conn, JsonObject json) {
             String token = json.get("token").getAsString();
-            if (authToken != null && !authToken.isBlank() && !authToken.equals(token)) {
+            if (authToken.isPresent() && !authToken.matches(token)) {
                 conn.send(createError("Invalid auth token"));
                 conn.close(4001, "Invalid auth token");
                 return;

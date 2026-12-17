@@ -511,6 +511,35 @@ class TelegramSinkTest {
     }
 
     @Test
+    void tokenIsNeverKeptInAStringFieldAndCloseZeroesTheBuffer() throws Exception {
+        StubTransport transport = new StubTransport();
+        TelegramSink sink = sink(transport);
+
+        java.lang.reflect.Field apiField = TelegramSink.class.getDeclaredField("api");
+        apiField.setAccessible(true);
+        TelegramApi api = (TelegramApi) apiField.get(sink);
+        for (java.lang.reflect.Field field : TelegramApi.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            if (field.getType() == String.class) {
+                String value = (String) field.get(api);
+                assertFalse(value != null && value.contains("secret-token"),
+                    "token leaked into String field " + field.getName());
+            }
+        }
+        java.lang.reflect.Field tokenField = TelegramApi.class.getDeclaredField("token");
+        tokenField.setAccessible(true);
+        char[] token = (char[]) tokenField.get(api);
+        assertEquals("secret-token", new String(token));
+
+        sink.close();
+
+        for (char value : token) {
+            assertEquals('\0', value);
+        }
+        assertTrue(transport.requests.isEmpty());
+    }
+
+    @Test
     void closedSinkFailsExplicitlyWithoutReachingTheNetwork() throws Exception {
         StubTransport transport = new StubTransport();
         TelegramSink sink = sink(transport);
