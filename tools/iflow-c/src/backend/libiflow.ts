@@ -197,6 +197,14 @@ function instructionValues(
       return [instruction.address, instruction.value];
     case 'atomic-rmw':
       return [instruction.address, instruction.operand];
+    case 'atomic-exchange':
+      return [instruction.address, instruction.value];
+    case 'atomic-compare-exchange':
+      return [
+        instruction.address,
+        instruction.expected,
+        instruction.desired,
+      ];
     case 'memcpy':
       return [instruction.dest, instruction.source];
     case 'memzero':

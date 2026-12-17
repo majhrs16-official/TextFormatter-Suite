@@ -678,6 +678,60 @@ int main(void) {
   ));
 });
 
+test('lowers atomic exchange, compare-exchange and fetch builtins', () => {
+  const module = valid(`
+_Atomic int shared;
+_Atomic long long wide;
+int main(void) {
+  int expected = 1;
+  int old = __iflow_atomic_exchange(&shared, 2);
+  int ok = __iflow_atomic_compare_exchange_strong(&shared, &expected, 3);
+  int fetched = __iflow_atomic_fetch_add(&shared, 4);
+  long long wideOld = __iflow_atomic_fetch_xor(&wide, 5);
+  int loaded = __iflow_atomic_load_explicit(&shared, 0);
+  __iflow_atomic_store_explicit(&shared, loaded, 0);
+  __iflow_atomic_fence(0);
+  return old + ok + fetched + (int)wideOld
+    + __iflow_atomic_is_lock_free(&shared);
+}
+`, 'atomic-builtins');
+  const fn = functionNamed(module, 'main');
+  const kinds = instructionKinds(fn);
+  for (const kind of [
+    'atomic-load',
+    'atomic-store',
+    'atomic-rmw',
+    'atomic-exchange',
+    'atomic-compare-exchange',
+    'asm',
+  ]) {
+    assert.ok(kinds.has(kind), `missing ${kind}`);
+  }
+  const instructions = fn.blocks.flatMap(block => block.instructions);
+  const exchanges = instructions.filter(
+    instruction => instruction.kind === 'atomic-exchange',
+  );
+  assert.strictEqual(exchanges.length, 1);
+  assert.strictEqual(exchanges[0].type.size, 4);
+  const compareExchanges = instructions.filter(
+    instruction => instruction.kind === 'atomic-compare-exchange',
+  );
+  assert.strictEqual(compareExchanges.length, 1);
+  assert.strictEqual(compareExchanges[0].dest.type.name, '_Bool');
+  assert.strictEqual(compareExchanges[0].type.size, 4);
+  const fetches = instructions.filter(
+    instruction => instruction.kind === 'atomic-rmw',
+  );
+  assert.strictEqual(fetches.length, 2);
+  assert.ok(fetches.every(instruction => instruction.returnPrevious === true));
+  assert.ok(fetches.some(instruction => instruction.type.size === 8));
+  const fences = instructions.filter(
+    instruction => instruction.kind === 'asm',
+  );
+  assert.strictEqual(fences.length, 1);
+  assert.strictEqual(fences[0].template, 'FENCE');
+});
+
 test('rejects atomic operands in inline assembly explicitly', () => {
   const module = compile(`
 _Atomic int shared;

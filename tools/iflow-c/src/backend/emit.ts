@@ -521,6 +521,12 @@ class FunctionEmitter {
       case 'atomic-rmw':
         this.emitAtomicRmw(instruction);
         break;
+      case 'atomic-exchange':
+        this.emitAtomicExchange(instruction);
+        break;
+      case 'atomic-compare-exchange':
+        this.emitAtomicCompareExchange(instruction);
+        break;
       case 'memcpy':
         this.emitMemcpy(instruction.dest, instruction.source, instruction.size);
         break;
@@ -697,6 +703,9 @@ class FunctionEmitter {
     this.line('LR.W R2, [R0]');
     this.line('MOV R3, R2');
     this.line(`AND R3, ${formatImmediate(mask)}`);
+    if (instruction.returnPrevious === true) {
+      this.line('MOV R5, R3');
+    }
     this.line(`${mnemonic} R3, R1`);
     this.line(`AND R3, ${formatImmediate(mask)}`);
     this.line(`AND R2, ${formatImmediate(keep)}`);
@@ -704,8 +713,9 @@ class FunctionEmitter {
     this.line('SC.W R4, R2, [R0]');
     this.line('CMP R4, 0');
     this.line(`JZ ${loop}`);
-    this.canonicalizeRegister(instruction.type, 'R3');
-    this.storeRegister(instruction.dest.id, 'R3');
+    const result = instruction.returnPrevious === true ? 'R5' : 'R3';
+    this.canonicalizeRegister(instruction.type, result);
+    this.storeRegister(instruction.dest.id, result);
   }
 
   /**
@@ -728,28 +738,49 @@ class FunctionEmitter {
     this.loadValue(instruction.address, 'R0');
     this.loadValue(instruction.operand, 'R1');
     const dest = instruction.dest.id;
+    const returnPrevious = instruction.returnPrevious === true;
+    const finish = (register: string): void => {
+      this.canonicalizeRegister(instruction.type, register);
+      this.storeRegister(dest, register);
+    };
     switch (instruction.operator) {
       case '+':
         this.line('AMOADD.W R2, R1, [R0]');
+        if (returnPrevious) {
+          finish('R2');
+          return;
+        }
         this.line('ADD R2, R1');
-        this.storeRegister(dest, 'R2');
+        finish('R2');
         return;
       case '-':
         this.line('MOV R2, 0');
         this.line('SUB R2, R1');
         this.line('AMOADD.W R3, R2, [R0]');
+        if (returnPrevious) {
+          finish('R3');
+          return;
+        }
         this.line('ADD R3, R2');
-        this.storeRegister(dest, 'R3');
+        finish('R3');
         return;
       case '&':
         this.line('AMOAND.W R2, R1, [R0]');
+        if (returnPrevious) {
+          finish('R2');
+          return;
+        }
         this.line('AND R2, R1');
-        this.storeRegister(dest, 'R2');
+        finish('R2');
         return;
       case '|':
         this.line('AMOOR.W R2, R1, [R0]');
+        if (returnPrevious) {
+          finish('R2');
+          return;
+        }
         this.line('OR R2, R1');
-        this.storeRegister(dest, 'R2');
+        finish('R2');
         return;
       default: {
         const operandType = valueType(instruction.operandType);
@@ -758,11 +789,14 @@ class FunctionEmitter {
         const loop = this.newLabel();
         this.line(`${loop}:`);
         this.line('LR.W R2, [R0]');
+        if (returnPrevious) {
+          this.line('MOV R5, R2');
+        }
         this.line(`${mnemonic} R2, R1`);
         this.line('SC.W R3, R2, [R0]');
         this.line('CMP R3, 0');
         this.line(`JZ ${loop}`);
-        this.storeRegister(dest, 'R2');
+        finish(returnPrevious ? 'R5' : 'R2');
       }
     }
   }
@@ -780,9 +814,14 @@ class FunctionEmitter {
     const operandType = valueType(instruction.operandType);
     const signed = isIntegerType(operandType) ? operandType.signed : false;
     const dest = instruction.dest.id;
+    const returnPrevious = instruction.returnPrevious === true;
     switch (instruction.operator) {
       case '+':
         this.line('AMOADD.D R4, R6, [R0]');
+        if (returnPrevious) {
+          this.storeValuePair(dest, 'R4', 'R5');
+          return;
+        }
         this.line('ADD R4, R6');
         this.line('ADC R5, R7');
         this.storeValuePair(dest, 'R4', 'R5');
@@ -795,18 +834,30 @@ class FunctionEmitter {
         this.line('ADD R8, 1');
         this.line('ADC R9, 0');
         this.line('AMOADD.D R4, R8, [R0]');
+        if (returnPrevious) {
+          this.storeValuePair(dest, 'R4', 'R5');
+          return;
+        }
         this.line('ADD R4, R8');
         this.line('ADC R5, R9');
         this.storeValuePair(dest, 'R4', 'R5');
         return;
       case '&':
         this.line('AMOAND.D R4, R6, [R0]');
+        if (returnPrevious) {
+          this.storeValuePair(dest, 'R4', 'R5');
+          return;
+        }
         this.line('AND R4, R6');
         this.line('AND R5, R7');
         this.storeValuePair(dest, 'R4', 'R5');
         return;
       case '|':
         this.line('AMOOR.D R4, R6, [R0]');
+        if (returnPrevious) {
+          this.storeValuePair(dest, 'R4', 'R5');
+          return;
+        }
         this.line('OR R4, R6');
         this.line('OR R5, R7');
         this.storeValuePair(dest, 'R4', 'R5');
@@ -815,11 +866,19 @@ class FunctionEmitter {
         const loop = this.newLabel();
         this.line(`${loop}:`);
         this.line('LR.D R2, [R0]');
-        this.emitWideAtomicCompute(instruction.operator, signed);
+        this.emitWideAtomicCompute(
+          instruction.operator,
+          signed,
+          returnPrevious,
+        );
         this.line('SC.D R8, R4, [R0]');
         this.line('CMP R8, 0');
         this.line(`JZ ${loop}`);
-        this.storeValuePair(dest, 'R4', 'R5');
+        if (returnPrevious) {
+          this.storeValuePair(dest, 'R2', 'R3');
+        } else {
+          this.storeValuePair(dest, 'R4', 'R5');
+        }
       }
     }
   }
@@ -832,6 +891,7 @@ class FunctionEmitter {
   private emitWideAtomicCompute(
     operator: IrBinaryOperator,
     signed: boolean,
+    preserveOld = false,
   ): void {
     switch (operator) {
       case '^':
@@ -916,6 +976,10 @@ class FunctionEmitter {
         this.line('PUSH R0');
         this.line('PUSH R6');
         this.line('PUSH R7');
+        if (preserveOld) {
+          this.line('PUSH R2');
+          this.line('PUSH R3');
+        }
         this.line('MOV R0, R2');
         this.line('MOV R1, R3');
         this.line('MOV R2, R6');
@@ -923,6 +987,10 @@ class FunctionEmitter {
         this.callInteger64Helper(helper);
         this.line('MOV R4, R0');
         this.line('MOV R5, R1');
+        if (preserveOld) {
+          this.line('POP R3');
+          this.line('POP R2');
+        }
         this.line('POP R7');
         this.line('POP R6');
         this.line('POP R0');
@@ -931,6 +999,132 @@ class FunctionEmitter {
       default:
         throw new Error(`unsupported wide atomic operator '${operator}'`);
     }
+  }
+
+  /** Atomic exchange; `dest` receives the value stored before the swap. */
+  private emitAtomicExchange(
+    instruction: Extract<IrInstruction, { kind: 'atomic-exchange' }>,
+  ): void {
+    const width = this.requireAtomicWidth(instruction.type);
+    this.loadValue(instruction.address, 'R0');
+    if (width === 8) {
+      this.loadValuePair(instruction.value, 'R2', 'R3');
+      this.line('AMOSWAP.D R4, R2, [R0]');
+      this.storeValuePair(instruction.dest.id, 'R4', 'R5');
+      return;
+    }
+    this.loadValue(instruction.value, 'R1');
+    if (width === 4) {
+      this.line('AMOSWAP.W R2, R1, [R0]');
+      this.canonicalizeRegister(instruction.type, 'R2');
+      this.storeRegister(instruction.dest.id, 'R2');
+      return;
+    }
+    const mask = narrowMask(width);
+    const keep = BigInt.asUintN(32, ~mask);
+    const loop = this.newLabel();
+    this.line(`AND R1, ${formatImmediate(mask)}`);
+    this.line(`${loop}:`);
+    this.line('LR.W R2, [R0]');
+    this.line('MOV R5, R2');
+    this.line(`AND R5, ${formatImmediate(mask)}`);
+    this.line(`AND R2, ${formatImmediate(keep)}`);
+    this.line('OR R2, R1');
+    this.line('SC.W R3, R2, [R0]');
+    this.line('CMP R3, 0');
+    this.line(`JZ ${loop}`);
+    this.canonicalizeRegister(instruction.type, 'R5');
+    this.storeRegister(instruction.dest.id, 'R5');
+  }
+
+  /**
+   * Atomic compare-exchange. The comparison and store stay inside one
+   * LR/SC reservation; failure writes the observed value back through the
+   * caller's `expected` pointer.
+   */
+  private emitAtomicCompareExchange(
+    instruction: Extract<IrInstruction, { kind: 'atomic-compare-exchange' }>,
+  ): void {
+    const width = this.requireAtomicWidth(instruction.type);
+    const dest = instruction.dest.id;
+    this.loadValue(instruction.address, 'R0');
+    if (width === 8) {
+      this.loadValue(instruction.expected, 'R8');
+      this.loadValuePair(instruction.desired, 'R6', 'R7');
+      const loop = this.newLabel();
+      const fail = this.newLabel();
+      const done = this.newLabel();
+      this.line(`${loop}:`);
+      this.line('LR.D R2, [R0]');
+      this.line('MOV R4, [R8]');
+      this.line('MOV R5, [R8 + 4]');
+      this.line('CMP R2, R4');
+      this.line(`JNE ${fail}`);
+      this.line('CMP R3, R5');
+      this.line(`JNE ${fail}`);
+      this.line('SC.D R4, R6, [R0]');
+      this.line('CMP R4, 0');
+      this.line(`JZ ${loop}`);
+      this.line('MOV R9, 1');
+      this.line(`JMP ${done}`);
+      this.line(`${fail}:`);
+      this.line('MOV [R8], R2');
+      this.line('MOV [R8 + 4], R3');
+      this.line('MOV R9, 0');
+      this.line(`${done}:`);
+      this.storeRegister(dest, 'R9');
+      return;
+    }
+    this.loadValue(instruction.expected, 'R5');
+    this.loadValue(instruction.desired, 'R1');
+    if (width === 4) {
+      const loop = this.newLabel();
+      const fail = this.newLabel();
+      const done = this.newLabel();
+      this.line(`${loop}:`);
+      this.line('LR.W R2, [R0]');
+      this.line('MOV R4, [R5]');
+      this.line('CMP R2, R4');
+      this.line(`JNE ${fail}`);
+      this.line('SC.W R3, R1, [R0]');
+      this.line('CMP R3, 0');
+      this.line(`JZ ${loop}`);
+      this.line('MOV R4, 1');
+      this.line(`JMP ${done}`);
+      this.line(`${fail}:`);
+      this.line('MOV [R5], R2');
+      this.line('MOV R4, 0');
+      this.line(`${done}:`);
+      this.storeRegister(dest, 'R4');
+      return;
+    }
+    const mask = narrowMask(width);
+    const keep = BigInt.asUintN(32, ~mask);
+    const suffix = sizeSuffix(width);
+    const loop = this.newLabel();
+    const fail = this.newLabel();
+    const done = this.newLabel();
+    this.line(`AND R1, ${formatImmediate(mask)}`);
+    this.line(`${loop}:`);
+    this.line('LR.W R2, [R0]');
+    this.line('MOV R3, R2');
+    this.line(`AND R3, ${formatImmediate(mask)}`);
+    this.line(`MOV${suffix} R4, [R5]`);
+    this.line(`AND R4, ${formatImmediate(mask)}`);
+    this.line('CMP R3, R4');
+    this.line(`JNE ${fail}`);
+    this.line(`AND R2, ${formatImmediate(keep)}`);
+    this.line('OR R2, R1');
+    this.line('SC.W R4, R2, [R0]');
+    this.line('CMP R4, 0');
+    this.line(`JZ ${loop}`);
+    this.line('MOV R4, 1');
+    this.line(`JMP ${done}`);
+    this.line(`${fail}:`);
+    this.line(`MOV${suffix} [R5], R3`);
+    this.line('MOV R4, 0');
+    this.line(`${done}:`);
+    this.storeRegister(dest, 'R4');
   }
 
   private emitMemcpy(dest: IrValue, source: IrValue, size: number): void {

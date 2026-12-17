@@ -168,8 +168,9 @@ export interface IrAtomicStoreInstruction extends IrInstructionBase {
 
 /**
  * Atomic read-modify-write of a scalar (1, 2, 4 or 8 bytes). `dest` receives
- * the value after the operation; `operandType` controls signedness for
- * division and shifts.
+ * the value after the operation unless `returnPrevious` is set, in which case
+ * it receives the value read before the update, as required by `atomic_fetch_*`.
+ * `operandType` controls signedness for division and shifts.
  */
 export interface IrAtomicRmwInstruction extends IrInstructionBase {
   readonly kind: 'atomic-rmw';
@@ -179,6 +180,30 @@ export interface IrAtomicRmwInstruction extends IrInstructionBase {
   readonly operand: IrValue;
   readonly type: CType;
   readonly operandType: CType;
+  readonly returnPrevious?: boolean;
+}
+
+/** Atomic exchange of a scalar; `dest` receives the previous value. */
+export interface IrAtomicExchangeInstruction extends IrInstructionBase {
+  readonly kind: 'atomic-exchange';
+  readonly dest: IrRegister;
+  readonly address: IrValue;
+  readonly value: IrValue;
+  readonly type: CType;
+}
+
+/**
+ * Atomic compare-exchange of a scalar. `expected` is a pointer to a non-atomic
+ * object; `dest` receives a boolean success result and `expected` is updated
+ * with the observed value when the comparison fails.
+ */
+export interface IrAtomicCompareExchangeInstruction extends IrInstructionBase {
+  readonly kind: 'atomic-compare-exchange';
+  readonly dest: IrRegister;
+  readonly address: IrValue;
+  readonly expected: IrValue;
+  readonly desired: IrValue;
+  readonly type: CType;
 }
 
 /** Byte copy between two aggregate storage regions. */
@@ -252,6 +277,8 @@ export type IrInstruction =
   | IrAtomicLoadInstruction
   | IrAtomicStoreInstruction
   | IrAtomicRmwInstruction
+  | IrAtomicExchangeInstruction
+  | IrAtomicCompareExchangeInstruction
   | IrMemcpyInstruction
   | IrMemzeroInstruction
   | IrCallInstruction

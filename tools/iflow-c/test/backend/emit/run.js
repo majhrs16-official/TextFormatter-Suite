@@ -829,6 +829,137 @@ int main(void) {
   assert.strictEqual(result, 22);
 });
 
+test('emits and executes C11 stdatomic.h exchange, CAS and fetch API', () => {
+  const module = compile(`#include <stdatomic.h>
+int main(void) {
+  atomic_int x = 5;
+  if (atomic_load(&x) != 5) return 1;
+  int old = atomic_exchange(&x, 9);
+  if (old != 5 || atomic_load(&x) != 9) return 2;
+  int expected = 9;
+  if (!atomic_compare_exchange_strong(&x, &expected, 12)) return 3;
+  if (expected != 9 || atomic_load(&x) != 12) return 4;
+  expected = 9;
+  if (atomic_compare_exchange_strong_explicit(&x, &expected, 20,
+      memory_order_seq_cst, memory_order_relaxed)) return 5;
+  if (expected != 12 || atomic_load(&x) != 12) return 6;
+  if (atomic_compare_exchange_weak(&x, &expected, 20) != 1) return 7;
+  if (atomic_load(&x) != 20) return 8;
+  int a = atomic_fetch_add(&x, 3);
+  int b = atomic_fetch_sub(&x, 5);
+  int c = atomic_fetch_or(&x, 1);
+  int d = atomic_fetch_and(&x, 7);
+  int e = atomic_fetch_xor(&x, 2);
+  if (a != 20 || b != 23 || c != 18 || d != 19 || e != 3
+    || atomic_load(&x) != 1) return 9;
+  atomic_store_explicit(&x, 42, memory_order_release);
+  if (atomic_load_explicit(&x, memory_order_acquire) != 42) return 10;
+  if (!atomic_is_lock_free(&x)) return 11;
+  atomic_flag flag = ATOMIC_FLAG_INIT;
+  if (atomic_flag_test_and_set(&flag)) return 12;
+  if (!atomic_flag_test_and_set(&flag)) return 13;
+  atomic_flag_clear(&flag);
+  if (atomic_flag_test_and_set_explicit(&flag, memory_order_acq_rel)) return 14;
+  atomic_flag_clear_explicit(&flag, memory_order_release);
+  atomic_thread_fence(memory_order_seq_cst);
+  atomic_signal_fence(memory_order_seq_cst);
+  int dependency = kill_dependency(1);
+  if (dependency != 1) return 15;
+  atomic_int initialized;
+  atomic_init(&initialized, 11);
+  if (atomic_load(&initialized) != 11) return 16;
+  atomic_int variable = ATOMIC_VAR_INIT(5);
+  if (atomic_load(&variable) != 5) return 17;
+  return 0;
+}
+`, 'atomic-api', { includePaths: [includeDir] });
+  const text = emitModule(module);
+  assert.ok(text.includes('AMOSWAP.W'));
+  assert.ok(text.includes('FENCE'));
+  assert.ok(text.includes('atomic_flag_test_and_set') === false);
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 0);
+});
+
+test('emits and executes narrow, wide and pointer atomic builtins', () => {
+  const module = compile(`#include <stdatomic.h>
+int main(void) {
+  atomic_schar sc = -5;
+  if (atomic_exchange(&sc, 7) != -5 || atomic_load(&sc) != 7) return 1;
+  if (atomic_fetch_add(&sc, 10) != 7 || atomic_load(&sc) != 17) return 2;
+  if (atomic_fetch_sub(&sc, 20) != 17 || atomic_load(&sc) != -3) return 3;
+  signed char expected = -3;
+  if (!atomic_compare_exchange_strong(&sc, &expected, 9)) return 4;
+  if (atomic_load(&sc) != 9) return 5;
+  expected = 100;
+  if (atomic_compare_exchange_strong(&sc, &expected, 11)) return 6;
+  if (expected != 9 || atomic_load(&sc) != 9) return 7;
+
+  atomic_uchar uc = 250;
+  if (atomic_fetch_add(&uc, 10) != 250 || atomic_load(&uc) != 4) return 8;
+  if (atomic_fetch_sub(&uc, 10) != 4 || atomic_load(&uc) != 250) return 9;
+  unsigned char expectedc = 250;
+  if (!atomic_compare_exchange_strong(&uc, &expectedc, 3)) return 10;
+  expectedc = 250;
+  if (atomic_compare_exchange_strong(&uc, &expectedc, 8)) return 11;
+  if (expectedc != 3 || atomic_load(&uc) != 3) return 12;
+
+  atomic_short sh = -1000;
+  if (atomic_exchange(&sh, -12345) != -1000) return 13;
+  short expectedh = -12345;
+  if (!atomic_compare_exchange_strong(&sh, &expectedh, 1234)) return 14;
+  if (atomic_load(&sh) != 1234) return 15;
+  expectedh = 1;
+  if (atomic_compare_exchange_strong(&sh, &expectedh, 7)) return 40;
+  if (expectedh != 1234 || atomic_load(&sh) != 1234) return 41;
+  if (atomic_fetch_xor(&sh, 0x0F0F) != 1234) return 16;
+
+  atomic_llong big = 4294967297LL;
+  long long old = atomic_exchange(&big, 8589934593LL);
+  if (old != 4294967297LL || atomic_load(&big) != 8589934593LL) return 17;
+  long long expectedl = 8589934593LL;
+  if (!atomic_compare_exchange_strong(&big, &expectedl, 0x200000001LL)) {
+    return 18;
+  }
+  if (atomic_load(&big) != 0x200000001LL) return 19;
+  expectedl = 1;
+  if (atomic_compare_exchange_strong(&big, &expectedl, 7)) return 20;
+  if (expectedl != 0x200000001LL || atomic_load(&big) != 0x200000001LL) {
+    return 21;
+  }
+  if (atomic_fetch_add(&big, 0xFFFFFFFFLL) != 0x200000001LL) return 22;
+  if (atomic_load(&big) != 0x300000000LL) return 23;
+  if (atomic_fetch_xor(&big, 0x100000000LL) != 0x300000000LL) return 24;
+  if (atomic_load(&big) != 0x200000000LL) return 25;
+  if (atomic_fetch_and(&big, 0xFFFFFFFFLL) != 0x200000000LL) return 26;
+  if (atomic_load(&big) != 0) return 27;
+  if (atomic_fetch_or(&big, 0x100000001LL) != 0) return 28;
+  if (atomic_fetch_sub(&big, 1) != 0x100000001LL) return 29;
+  if (atomic_load(&big) != 0x100000000LL) return 30;
+
+  int values[4];
+  _Atomic(int *) cursor;
+  cursor = values;
+  int *oldp = atomic_fetch_add(&cursor, 2);
+  if ((int)(oldp - values) != 0 || (int)(cursor - values) != 2) return 31;
+  int *oldp2 = atomic_fetch_sub_explicit(&cursor, 1, memory_order_relaxed);
+  if ((int)(oldp2 - values) != 2 || (int)(cursor - values) != 1) return 32;
+  return 0;
+}
+`, 'atomic-builtins-wide', { includePaths: [includeDir] });
+  const text = emitModule(module);
+  for (const mnemonic of [
+    'AMOSWAP.D', 'AMOADD.W', 'AMOADD.D',
+    'AMOAND.D', 'AMOOR.D', 'MOV.H', 'LR.D', 'SC.D',
+  ]) {
+    assert.ok(text.includes(mnemonic), `missing ${mnemonic}`);
+  }
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 0);
+});
+
 test('emits and executes aggregate parameters and returns by hidden pointer', () => {
   const module = compile(`
 struct triple { int a; int b; int c; };

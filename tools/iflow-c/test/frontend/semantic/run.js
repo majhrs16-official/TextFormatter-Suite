@@ -9,7 +9,10 @@
 'use strict';
 
 const assert = require('assert');
+const path = require('path');
 const { analyze, parse, preprocess } = require('../../../dist');
+
+const includeDir = path.resolve(__dirname, '../../../include');
 
 let passed = 0;
 let failed = 0;
@@ -29,8 +32,8 @@ function test(name, fn) {
   }
 }
 
-function analyzeSource(source) {
-  const preprocessed = preprocess(source, 'test.c');
+function analyzeSource(source, preprocessOptions = {}) {
+  const preprocessed = preprocess(source, 'test.c', preprocessOptions);
   const parsed = parse(preprocessed.tokens);
   const semantic = analyze(parsed.translationUnit);
   return {
@@ -589,6 +592,111 @@ test('accepts atomics, restrict and enum arithmetic', () => {
   assert.strictEqual(global.type.kind, 'atomic');
   assert.strictEqual(global.type.target.kind, 'integer');
   assert.strictEqual(global.type.size, 4);
+});
+
+test('types C11 stdatomic.h macros and private atomic builtins', () => {
+  const result = analyzeSource(`
+    #include <stdatomic.h>
+    int main(void) {
+      atomic_int value = 1;
+      atomic_llong wide = 2;
+      atomic_flag flag = ATOMIC_FLAG_INIT;
+      int expected = 1;
+      atomic_init(&value, 7);
+      atomic_store_explicit(&value, 8, memory_order_release);
+      int loaded = atomic_load_explicit(&value, memory_order_acquire);
+      int old = atomic_exchange_explicit(&value, 9, memory_order_acq_rel);
+      int ok = atomic_compare_exchange_weak_explicit(
+        &value, &expected, 10, memory_order_seq_cst, memory_order_relaxed);
+      int fetched = atomic_fetch_add_explicit(&value, 2, memory_order_relaxed);
+      long long swapped = atomic_fetch_xor(&wide, 1);
+      if (atomic_flag_test_and_set_explicit(&flag, memory_order_seq_cst)) {
+        atomic_flag_clear_explicit(&flag, memory_order_release);
+      }
+      atomic_thread_fence(memory_order_seq_cst);
+      atomic_signal_fence(memory_order_acquire);
+      return loaded + old + ok + fetched + (int)swapped
+        + kill_dependency(1) + atomic_is_lock_free(&value);
+    }
+  `, { includePaths: [includeDir] });
+  assert.deepStrictEqual(result.diagnostics.map(item => item.message), []);
+  const builtins = [];
+  const visit = value => {
+    if (value === null || typeof value !== 'object') {
+      return;
+    }
+    if (value.kind === 'builtin-call') {
+      builtins.push(value);
+    }
+    for (const child of Object.values(value)) {
+      if (Array.isArray(child)) {
+        child.forEach(visit);
+      } else {
+        visit(child);
+      }
+    }
+  };
+  visit(result.unit);
+  for (const name of [
+    '__iflow_atomic_exchange',
+    '__iflow_atomic_compare_exchange',
+    '__iflow_atomic_fetch_add',
+    '__iflow_atomic_fetch_xor',
+    '__iflow_atomic_load',
+    '__iflow_atomic_store',
+    '__iflow_atomic_fence',
+    '__iflow_atomic_is_lock_free',
+  ]) {
+    assert.ok(builtins.some(item => item.builtin.includes(name)), `missing ${name}`);
+  }
+});
+
+test('validates atomic builtin objects, operands and orders', () => {
+  const messageList = (source, preprocessOptions = {}) => (
+    analyzeSource(source, preprocessOptions).diagnostics
+  );
+  const nonAtomic = messageList(
+    'int main(void) { int plain = 1; return __iflow_atomic_load(&plain); }',
+  );
+  assert.ok(nonAtomic.some(
+    item => item.message.includes('requires a pointer to an atomic object'),
+  ));
+  const atomicFloat = messageList(
+    '_Atomic float f; int main(void) { return __iflow_atomic_load(&f); }',
+  );
+  assert.ok(atomicFloat.some(
+    item => item.message.includes("atomic operation on '_Atomic(float)'"),
+  ));
+  const constExpected = messageList(`
+    _Atomic int value;
+    int main(void) {
+      const int expected = 1;
+      return __iflow_atomic_compare_exchange_strong(&value, &expected, 2);
+    }
+  `);
+  assert.ok(constExpected.some(
+    item => item.message.includes('modifiable pointer'),
+  ));
+  const pointerBitwise = messageList(`
+    _Atomic(int *) cursor;
+    int main(void) { return __iflow_atomic_fetch_or(&cursor, 1); }
+  `);
+  assert.ok(pointerBitwise.some(
+    item => item.message.includes('requires an atomic integer object'),
+  ));
+  const badOrder = messageList(`
+    _Atomic int value;
+    int main(void) {
+      return __iflow_atomic_load_explicit(&value, (int *)0);
+    }
+  `);
+  assert.ok(badOrder.some(item => item.message.includes('memory_order')));
+  const badArity = messageList(
+    '_Atomic int value; int main(void) { __iflow_atomic_store(&value); return 0; }',
+  );
+  assert.ok(badArity.some(
+    item => item.message.includes('expects 2 argument(s), got 1'),
+  ));
 });
 
 test('reports declaration and type errors', () => {

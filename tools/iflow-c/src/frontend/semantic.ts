@@ -35,6 +35,7 @@ import {
   isCompleteType,
   isConstType,
   isEnumType,
+  isFloatingType,
   isFunctionType,
   isIntegerType,
   isModifiableLvalue,
@@ -61,6 +62,10 @@ import {
   type CType,
 } from './ctype';
 import type { TypeQualifier } from './ast';
+import {
+  findAtomicBuiltin,
+  type AtomicBuiltinSpec,
+} from './atomic-builtins';
 import {
   bytesToDisplayString,
   decodeCharacterConstant,
@@ -2278,6 +2283,12 @@ class SemanticAnalyzer {
   private analyzeCallExpression(
     expression: ast.CallExpression,
   ): typed.TypedExpression {
+    if (expression.callee.kind === 'identifier') {
+      const builtin = findAtomicBuiltin(expression.callee.name);
+      if (builtin !== undefined) {
+        return this.analyzeAtomicBuiltinCall(expression, builtin);
+      }
+    }
     const callee = this.analyzeExpression(expression.callee);
     let functionType: CFunctionType | null = null;
     const calleeType = valueType(callee.type);
@@ -2319,6 +2330,232 @@ class SemanticAnalyzer {
       constant: null,
       location: expression.location,
     };
+  }
+
+  private analyzeAtomicBuiltinCall(
+    expression: ast.CallExpression,
+    builtin: AtomicBuiltinSpec,
+  ): typed.TypedExpression {
+    const arguments_ = expression.arguments.map(argument => (
+      this.analyzeExpression(argument)
+    ));
+    if (arguments_.length !== builtin.arity) {
+      this.error(
+        expression.location,
+        `${builtin.identifier} expects ${builtin.arity} argument(s), `
+        + `got ${arguments_.length}`,
+      );
+      return this.invalidExpression(expression.location);
+    }
+    const voidType = createPrimitiveType('void');
+    const boolType = createPrimitiveType('_Bool');
+    if (builtin.operation === 'fence') {
+      this.requireMemoryOrderArgument(builtin, arguments_[0]);
+      return {
+        kind: 'builtin-call',
+        builtin: builtin.identifier,
+        arguments: arguments_,
+        type: voidType,
+        lvalue: false,
+        constant: null,
+        location: expression.location,
+      };
+    }
+    const atomic = this.atomicObjectArgument(builtin, arguments_[0]);
+    if (atomic === null) {
+      return this.invalidExpression(expression.location);
+    }
+    const { targetType } = atomic;
+    switch (builtin.operation) {
+      case 'load':
+      case 'is-lock-free':
+        this.validateExplicitOrderArguments(builtin, arguments_, 1);
+        return {
+          kind: 'builtin-call',
+          builtin: builtin.identifier,
+          arguments: arguments_,
+          type: builtin.operation === 'load' ? targetType : boolType,
+          lvalue: false,
+          constant: null,
+          location: expression.location,
+        };
+      case 'store':
+        this.requireAssignableAtomicValue(
+          builtin,
+          targetType,
+          arguments_[1],
+          1,
+        );
+        this.validateExplicitOrderArguments(builtin, arguments_, 2);
+        return {
+          kind: 'builtin-call',
+          builtin: builtin.identifier,
+          arguments: arguments_,
+          type: voidType,
+          lvalue: false,
+          constant: null,
+          location: expression.location,
+        };
+      case 'exchange':
+        this.requireAssignableAtomicValue(
+          builtin,
+          targetType,
+          arguments_[1],
+          1,
+        );
+        this.validateExplicitOrderArguments(builtin, arguments_, 2);
+        return {
+          kind: 'builtin-call',
+          builtin: builtin.identifier,
+          arguments: arguments_,
+          type: targetType,
+          lvalue: false,
+          constant: null,
+          location: expression.location,
+        };
+      case 'compare-exchange': {
+        this.requireAssignableAtomicValue(
+          builtin,
+          targetType,
+          arguments_[2],
+          2,
+        );
+        const expectedType = this.expressionValueType(arguments_[1]);
+        if (!isPointerType(expectedType)
+          || isAtomicType(expectedType.target)
+          || isConstType(expectedType.target)
+          || !sameCType(valueType(expectedType.target), targetType)) {
+          this.error(
+            arguments_[1].location,
+            `${builtin.identifier} expects a modifiable pointer to `
+            + `'${formatCType(targetType)}' as expected value`,
+          );
+        }
+        this.validateExplicitOrderArguments(builtin, arguments_, 3);
+        return {
+          kind: 'builtin-call',
+          builtin: builtin.identifier,
+          arguments: arguments_,
+          type: boolType,
+          lvalue: false,
+          constant: null,
+          location: expression.location,
+        };
+      }
+      case 'fetch-add':
+      case 'fetch-sub':
+      case 'fetch-and':
+      case 'fetch-or':
+      case 'fetch-xor': {
+        if (isPointerType(targetType)) {
+          if (builtin.operation !== 'fetch-add'
+            && builtin.operation !== 'fetch-sub') {
+            this.error(
+              arguments_[0].location,
+              `${builtin.identifier} requires an atomic integer object`,
+            );
+          } else if (!this.isIntegerExpression(arguments_[1])) {
+            this.error(
+              arguments_[1].location,
+              `${builtin.identifier} on an atomic pointer requires an integer operand`,
+            );
+          }
+        } else {
+          this.requireAssignableAtomicValue(
+            builtin,
+            targetType,
+            arguments_[1],
+            1,
+          );
+        }
+        this.validateExplicitOrderArguments(builtin, arguments_, 2);
+        return {
+          kind: 'builtin-call',
+          builtin: builtin.identifier,
+          arguments: arguments_,
+          type: targetType,
+          lvalue: false,
+          constant: null,
+          location: expression.location,
+        };
+      }
+    }
+    return this.invalidExpression(expression.location);
+  }
+
+  private atomicObjectArgument(
+    builtin: AtomicBuiltinSpec,
+    argument: typed.TypedExpression,
+  ): { readonly targetType: CType } | null {
+    const pointerType = this.expressionValueType(argument);
+    if (!isPointerType(pointerType) || !isAtomicType(pointerType.target)) {
+      this.error(
+        argument.location,
+        `${builtin.identifier} requires a pointer to an atomic object`,
+      );
+      return null;
+    }
+    const targetType = valueType(pointerType.target);
+    if (!isScalarType(targetType) || isFloatingType(targetType)
+      || (targetType.size !== 1 && targetType.size !== 2
+        && targetType.size !== 4 && targetType.size !== 8)) {
+      this.unsupported(
+        argument.location,
+        `atomic operation on '${formatCType(pointerType.target)}'`,
+      );
+      return null;
+    }
+    return { targetType };
+  }
+
+  private requireAssignableAtomicValue(
+    builtin: AtomicBuiltinSpec,
+    targetType: CType,
+    argument: typed.TypedExpression,
+    index: number,
+  ): void {
+    if (!this.canAssign(targetType, argument)) {
+      this.error(
+        argument.location,
+        `cannot convert argument ${index + 1} of '${builtin.identifier}' `
+        + `to '${formatCType(targetType)}'`,
+      );
+    }
+  }
+
+  private validateExplicitOrderArguments(
+    builtin: AtomicBuiltinSpec,
+    arguments_: readonly typed.TypedExpression[],
+    firstOrderIndex: number,
+  ): void {
+    if (!builtin.explicitOrder) {
+      return;
+    }
+    for (let index = firstOrderIndex; index < arguments_.length; index += 1) {
+      if (!this.isIntegerExpression(arguments_[index])) {
+        this.error(
+          arguments_[index].location,
+          `${builtin.identifier} expects a memory_order argument`,
+        );
+      }
+    }
+  }
+
+  private requireMemoryOrderArgument(
+    builtin: AtomicBuiltinSpec,
+    argument: typed.TypedExpression,
+  ): void {
+    if (!this.isIntegerExpression(argument)) {
+      this.error(
+        argument.location,
+        `${builtin.identifier} expects a memory_order argument`,
+      );
+    }
+  }
+
+  private isIntegerExpression(expression: typed.TypedExpression): boolean {
+    const type = this.expressionValueType(expression);
+    return isIntegerType(type) || isEnumType(type);
   }
 
   private analyzeMemberExpression(

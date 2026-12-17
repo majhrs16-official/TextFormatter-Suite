@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados. C3 en curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados. C3 en curso: `crt0`, `libiflow` `mem*`/`str*` bajo demanda y superficie `stdatomic.h` con intercambio/CAS/fetch públicos.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -20,7 +20,7 @@ entrega el frontend completo hasta el AST tipado. C2 añade el IR de tres
 direcciones y un backend `.flowasm` v3 con slices escalar, de agregados, de
 64 bits, de ensamblador inline, atómicos de 1, 2, 4 y 8 bytes y soft-float
 binary32/binary64. C3 añade `crt0`, `libiflow` (`mem*`/`str*` bajo demanda),
-`stdatomic.h`, intercambio/CAS/fetch públicos, consolidación de helpers y
+`stdatomic.h` con intercambio/CAS/fetch públicos, consolidación de helpers y
 arena explícita.
 
 ## C2: slices escalar, de agregados, de 64 bits, asm inline, atómicos y soft-float
@@ -68,8 +68,19 @@ El slice implementado baja a IR y emite `.flowasm` v3 para:
   atómica de 64 bits de ADR-037 (`LR.D`, `SC.D`, `AMOADD.D`, `AMOSWAP.D`,
   `AMOAND.D`, `AMOOR.D`), con `LR.D`/`SC.D` para el resto y los helpers de 64
   bits cuando el módulo los necesita. Los `_Atomic` flotantes y agregados fallan
-  con `IFC0008`. El intercambio y el compare-exchange públicos y la superficie
-  de `stdatomic.h` pertenecen a C3.
+  con `IFC0008`.
+
+La cabecera `include/stdatomic.h` expone `memory_order`, alias atómicos enteros y
+de puntero, `atomic_flag`, `atomic_init`, carga, almacén, intercambio,
+compare-exchange fuerte/débil, `atomic_fetch_{add,sub,and,or,xor}`,
+`atomic_is_lock_free`, fences, `kill_dependency` y los inicializadores
+`ATOMIC_VAR_INIT`/`ATOMIC_FLAG_INIT`. Evita `_Generic` (excluido): cada macro
+llama a un builtin privado `__iflow_atomic_*` que el semántico tipa con el objeto
+y baja a `atomic-exchange`, `atomic-compare-exchange` o `atomic-rmw` con
+`returnPrevious`. El backend emite `AMOSWAP.W`/`AMOSWAP.D` o un bucle LR/SC
+estrecho para intercambio, y un bucle LR/SC con actualización de `expected` al
+fallar para compare-exchange. Los órdenes explícitos se evalúan y se aceptan
+sobre operaciones secuencialmente consistentes.
 
 El ABI C v3 se aplica con argumentos de derecha a izquierda, slots de 4 bytes,
 8 bytes alineados a 8 para los de 64 bits, área de argumentos múltiplo de 8,
@@ -99,9 +110,8 @@ referenciadas por símbolos indefinidos del módulo: `memcpy`, `memmove`,
 `strncpy`, `strcat`, `strncat`, `strchr`, `strrchr` y `strstr`. La cabecera
 `include/string.h` declara los prototipos con `size_t` de 4 bytes; una función
 definida por el usuario conserva prioridad y no se duplica. Quedan pendientes en
-C3 el intercambio/CAS/fetch públicos, `stdatomic.h`, la consolidación de helpers
-en `libiflow` y la arena explícita. El assembler v3 sigue siendo el único
-codificador y productor de ROM.
+C3 la consolidación de helpers en `libiflow` y la arena explícita. El assembler
+v3 sigue siendo el único codificador y productor de ROM.
 
 El slice flotante cubre `float` binary32 y `double`/`long double` binary64 en
 constantes, inicializadores locales y globales, carga, almacenamiento, paso y
@@ -122,8 +132,8 @@ conversiones flotantes de runtime.
 
 Las conversiones de runtime cubren entero↔flotante para 32 y 64 bits con signo
 y sin signo, y `float`↔`double`. Los inicializadores constantes se siguen
-plegando en lowering. El intercambio/CAS público y la superficie `stdatomic.h`
-pertenecen a C3. Los inicializadores globales de agregados se aplanan a piezas
+plegando en lowering. La superficie `stdatomic.h` pertenece ya al slice C3. Los
+inicializadores globales de agregados se aplanan a piezas
 de datos; una expresión agregada no constante, un inicializador agregado de
 archivo desde una expresión o un solapamiento parcial de designadores falla con
 `IFC0008`. C2 queda cerrado; el siguiente hito es C3.
@@ -202,7 +212,7 @@ del `.flowasm` por el assembler v3.
 | C0 | Contrato, subconjunto y ABI | Cerrado |
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
 | C2 | IR de tres direcciones y backend `.flowasm` | Cerrado: slices escalar, de agregados, de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float |
-| C3 | ABI, `libiflow`, `crt0`, `stdatomic.h` y consolidación de helpers | En curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda |
+| C3 | ABI, `libiflow`, `crt0`, `stdatomic.h` y consolidación de helpers | En curso: `crt0`, `libiflow` `mem*`/`str*` y `stdatomic.h` operativos; faltan consolidación de helpers y arena explícita |
 | C4 | `-O1`, robustez y diagnósticos | Pendiente |
 | C5 | CLI `iflow-cc` y toolchain | Pendiente |
 

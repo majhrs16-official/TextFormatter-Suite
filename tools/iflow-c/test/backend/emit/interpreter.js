@@ -106,6 +106,21 @@ function runFunction(program, name, args, options = {}) {
     memory.set(address_, value & 0xFF);
   }
 
+  function readHalf(address_) {
+    if (address_ % 2 !== 0) {
+      throw new IsaTrap('ALIGNMENT');
+    }
+    return readByte(address_) | (readByte(address_ + 1) << 8);
+  }
+
+  function writeHalf(address_, value) {
+    if (address_ % 2 !== 0) {
+      throw new IsaTrap('ALIGNMENT');
+    }
+    writeByte(address_, value);
+    writeByte(address_ + 1, value >>> 8);
+  }
+
   function read(address_) {
     if (address_ % 4 !== 0) {
       throw new IsaTrap('ALIGNMENT');
@@ -236,6 +251,18 @@ function runFunction(program, name, args, options = {}) {
       set(
         match[1],
         source.startsWith('[') ? readByte(address(source)) : operand(source),
+      );
+      continue;
+    }
+    if ((match = /^MOV\.H\s+(\[[^\]]+\]),\s*(\w+)$/.exec(line))) {
+      writeHalf(address(match[1]), reg(match[2]));
+      continue;
+    }
+    if ((match = /^MOV\.H\s+(\w+),\s*(.+)$/.exec(line))) {
+      const source = match[2].trim();
+      set(
+        match[1],
+        source.startsWith('[') ? readHalf(address(source)) : operand(source),
       );
       continue;
     }
@@ -463,7 +490,7 @@ function runFunction(program, name, args, options = {}) {
       flags.V = 0;
       continue;
     }
-    if ((match = /^(JZ|JNZ|JB|JHI|JLS|JAE|JLT|JGT|JLE|JGE|JMP)\s+(\S+)$/.exec(line))) {
+    if ((match = /^(JZ|JNZ|JNE|JB|JHI|JLS|JAE|JLT|JGT|JLE|JGE|JMP)\s+(\S+)$/.exec(line))) {
       const target = program.labels.get(match[2]);
       if (target === undefined) {
         throw new Error(`unknown label '${match[2]}'`);
@@ -471,6 +498,7 @@ function runFunction(program, name, args, options = {}) {
       const jump = match[1] === 'JMP'
         || (match[1] === 'JZ' && flags.Z === 1)
         || (match[1] === 'JNZ' && flags.Z === 0)
+        || (match[1] === 'JNE' && flags.Z === 0)
         || (match[1] === 'JB' && flags.C === 0)
         || (match[1] === 'JHI' && flags.C === 1 && flags.Z === 0)
         || (match[1] === 'JLS' && (flags.C === 0 || flags.Z === 1))
@@ -491,6 +519,11 @@ function runFunction(program, name, args, options = {}) {
       }
       set('LR', pc);
       pc = target;
+      continue;
+    }
+    if (line === 'FENCE' || line === 'NOP') {
+      // The test interpreter executes a single thread in program order, so a
+      // full fence is already satisfied.
       continue;
     }
     if (line === 'ECALL') {

@@ -23,6 +23,7 @@ import {
   type SourceLocation,
 } from '../contract';
 import type * as typed from '../frontend/typed-ast';
+import { findAtomicBuiltin } from '../frontend/atomic-builtins';
 import { encodeFloatBytes } from '../floating';
 import {
   createPointerType,
@@ -1415,6 +1416,8 @@ class Lowerer {
         return this.lowerConditional(expression);
       case 'call':
         return this.lowerCall(expression);
+      case 'builtin-call':
+        return this.lowerAtomicBuiltin(expression);
       case 'member':
       case 'subscript':
         return this.loadLValue(expression);
@@ -2240,6 +2243,214 @@ class Lowerer {
       location,
     });
     return dest;
+  }
+
+  private lowerAtomicBuiltin(
+    expression: typed.TypedBuiltinCallExpression,
+  ): IrValue {
+    const builtin = findAtomicBuiltin(expression.builtin);
+    if (builtin === undefined) {
+      this.error(expression.location, `unknown compiler builtin '${expression.builtin}'`);
+      return this.voidValue();
+    }
+    if (expression.arguments.length !== builtin.arity) {
+      this.error(
+        expression.location,
+        `${builtin.identifier} expects ${builtin.arity} argument(s)`,
+      );
+      return this.voidValue();
+    }
+    const builder = this.requireBuilder();
+    if (builtin.operation === 'fence') {
+      this.lowerExpression(expression.arguments[0]);
+      builder.emit({
+        kind: 'asm',
+        template: 'FENCE',
+        volatile: true,
+        outputs: [],
+        inputs: [],
+        clobbers: [],
+        location: expression.location,
+      });
+      return this.voidValue();
+    }
+    const argumentTypes = expression.arguments.map(argument => argument.type);
+    const pointerType = valueType(argumentTypes[0]);
+    if (!isPointerType(pointerType) || !isAtomicType(pointerType.target)) {
+      this.error(
+        expression.location,
+        `${builtin.identifier} requires a pointer to an atomic object`,
+      );
+      return this.voidValue();
+    }
+    const objectType = pointerType.target;
+    if (!this.requireSupportedAtomic(objectType, expression.location)) {
+      return this.voidValue();
+    }
+    const targetType = valueType(objectType);
+    const discardOrders = (first: number): void => {
+      if (!builtin.explicitOrder) {
+        return;
+      }
+      for (let index = first; index < expression.arguments.length; index += 1) {
+        this.lowerExpression(expression.arguments[index]);
+      }
+    };
+    const address = this.lowerExpression(expression.arguments[0]);
+    switch (builtin.operation) {
+      case 'load': {
+        discardOrders(1);
+        const dest = builder.temp(targetType);
+        builder.emit({
+          kind: 'atomic-load',
+          dest,
+          address,
+          type: targetType,
+          location: expression.location,
+        });
+        return dest;
+      }
+      case 'is-lock-free': {
+        const dest = builder.temp(BOOL_TYPE);
+        builder.emit({
+          kind: 'copy',
+          dest,
+          source: this.integerConstant(1n, BOOL_TYPE),
+          location: expression.location,
+        });
+        return dest;
+      }
+      case 'store': {
+        const raw = this.lowerExpression(expression.arguments[1]);
+        const value = this.convert(
+          raw,
+          argumentTypes[1],
+          targetType,
+          expression.location,
+        );
+        discardOrders(2);
+        builder.emit({
+          kind: 'atomic-store',
+          address,
+          value,
+          type: targetType,
+          location: expression.location,
+        });
+        return this.voidValue();
+      }
+      case 'exchange': {
+        const raw = this.lowerExpression(expression.arguments[1]);
+        const value = this.convert(
+          raw,
+          argumentTypes[1],
+          targetType,
+          expression.location,
+        );
+        discardOrders(2);
+        const dest = builder.temp(targetType);
+        builder.emit({
+          kind: 'atomic-exchange',
+          dest,
+          address,
+          value,
+          type: targetType,
+          location: expression.location,
+        });
+        return dest;
+      }
+      case 'compare-exchange': {
+        const expected = this.lowerExpression(expression.arguments[1]);
+        const raw = this.lowerExpression(expression.arguments[2]);
+        const desired = this.convert(
+          raw,
+          argumentTypes[2],
+          targetType,
+          expression.location,
+        );
+        discardOrders(3);
+        const dest = builder.temp(BOOL_TYPE);
+        builder.emit({
+          kind: 'atomic-compare-exchange',
+          dest,
+          address,
+          expected,
+          desired,
+          type: targetType,
+          location: expression.location,
+        });
+        return dest;
+      }
+      case 'fetch-add':
+      case 'fetch-sub':
+      case 'fetch-and':
+      case 'fetch-or':
+      case 'fetch-xor': {
+        const operator = builtin.operation === 'fetch-add' ? '+'
+          : builtin.operation === 'fetch-sub' ? '-'
+            : builtin.operation === 'fetch-and' ? '&'
+              : builtin.operation === 'fetch-or' ? '|' : '^';
+        const raw = this.lowerExpression(expression.arguments[1]);
+        let operationType: CType;
+        let operand: IrValue;
+        if (isPointerType(targetType)) {
+          if (operator !== '+' && operator !== '-') {
+            this.unsupported(
+              expression.location,
+              `${builtin.identifier} on '${formatCType(targetType)}'`,
+            );
+            return this.voidValue();
+          }
+          operationType = targetType;
+          operand = this.scaleIndex(
+            raw,
+            this.typeSize(targetType.target, expression.location),
+            expression.location,
+          );
+        } else {
+          if (!isIntegerType(targetType) && !isEnumType(targetType)) {
+            this.unsupported(
+              expression.location,
+              `${builtin.identifier} on '${formatCType(targetType)}'`,
+            );
+            return this.voidValue();
+          }
+          operationType = usualArithmeticType(targetType, argumentTypes[1]);
+          if (!this.ensureScalar(operationType, expression.location)) {
+            return this.voidValue();
+          }
+          const operationSize = valueType(operationType).size;
+          if (operationSize !== 4
+            && !(operationSize === 8 && targetType.size === 8)) {
+            this.unsupported(
+              expression.location,
+              `atomic operation on '${formatCType(operationType)}'`,
+            );
+            return this.voidValue();
+          }
+          operand = this.convert(
+            raw,
+            argumentTypes[1],
+            operationType,
+            expression.location,
+          );
+        }
+        discardOrders(2);
+        const dest = builder.temp(targetType);
+        builder.emit({
+          kind: 'atomic-rmw',
+          operator,
+          dest,
+          address,
+          operand,
+          type: targetType,
+          operandType: operationType,
+          returnPrevious: true,
+          location: expression.location,
+        });
+        return dest;
+      }
+    }
+    return this.voidValue();
   }
 
   private lowerCall(expression: typed.TypedCallExpression): IrValue {

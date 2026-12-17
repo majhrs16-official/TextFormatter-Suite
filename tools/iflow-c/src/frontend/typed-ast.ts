@@ -111,6 +111,13 @@ export interface TypedCallExpression extends TypedExpressionBase {
   readonly functionType: CFunctionType;
 }
 
+/** Call to a private compiler builtin, resolved before ordinary lookup. */
+export interface TypedBuiltinCallExpression extends TypedExpressionBase {
+  readonly kind: 'builtin-call';
+  readonly builtin: string;
+  readonly arguments: readonly TypedExpression[];
+}
+
 export interface TypedMemberExpression extends TypedExpressionBase {
   readonly kind: 'member';
   readonly object: TypedExpression;
@@ -170,6 +177,7 @@ export type TypedExpression =
   | TypedAssignmentExpression
   | TypedConditionalExpression
   | TypedCallExpression
+  | TypedBuiltinCallExpression
   | TypedMemberExpression
   | TypedSubscriptExpression
   | TypedCastExpression

@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0, C1 y C2 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación). C3 en curso: `crt0` y `libiflow` `mem*`/`str*` enlazados bajo demanda | Continuar C3 (intercambio/CAS, `stdatomic.h`, consolidación de helpers y arena explícita) | Ninguno | ADR-023, ADR-037 |
+| **V6 — compilador C** | C0, C1 y C2 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación). C3 en curso: `crt0`, `libiflow` `mem*`/`str*` bajo demanda y superficie `stdatomic.h` con intercambio/CAS/fetch | Continuar C3 (consolidación de helpers en `libiflow` y arena explícita) | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -204,17 +204,28 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
-**C3 en curso — `crt0` y `libiflow` básico:** el backend emite `.entry $iflow$crt0`; el
-crt0 llama a `main`, carga `R0 = 0` y sale con `ECALL` (`USER_EXIT`). `src/backend/libiflow.ts`
-compila una vez la fuente C freestanding `src/backend/libiflow-source.ts` con el mismo pipeline y
-emite por demanda las funciones `mem*`/`str*` referenciadas por símbolos indefinidos del módulo:
-`memcpy`, `memmove`, `memset`, `memcmp`, `memchr`, `strlen`, `strcmp`, `strncmp`, `strcpy`,
-`strncpy`, `strcat`, `strncat`, `strchr`, `strrchr` y `strstr`. La cabecera
-`tools/iflow-c/include/string.h` declara sus prototipos con `size_t` de 4 bytes; una definición del
-usuario conserva prioridad y no se duplica. Los tests ejecutan las rutinas en el intérprete ISA,
-comprueban el enlace selectivo, la precedencia del usuario y la aceptación real por el assembler v3.
-Quedan en C3 el intercambio, compare-exchange y fetch públicos, la superficie de `stdatomic.h`, la
-consolidación de helpers en `libiflow` y la arena explícita.
+**C3 en curso — `crt0`, `libiflow` y `stdatomic.h` públicos:** el backend emite
+`.entry $iflow$crt0`; el crt0 llama a `main`, carga `R0 = 0` y sale con `ECALL` (`USER_EXIT`).
+`src/backend/libiflow.ts` compila una vez la fuente C freestanding
+`src/backend/libiflow-source.ts` con el mismo pipeline y emite por demanda las funciones
+`mem*`/`str*` referenciadas por símbolos indefinidos del módulo: `memcpy`, `memmove`, `memset`,
+`memcmp`, `memchr`, `strlen`, `strcmp`, `strncmp`, `strcpy`, `strncpy`, `strcat`, `strncat`,
+`strchr`, `strrchr` y `strstr`. La cabecera `tools/iflow-c/include/string.h` declara sus
+prototipos con `size_t` de 4 bytes; una definición del usuario conserva prioridad y no se duplica.
+Los tests ejecutan las rutinas en el intérprete ISA, comprueban el enlace selectivo, la precedencia
+del usuario y la aceptación real por el assembler v3.
+
+La superficie `tools/iflow-c/include/stdatomic.h` expone `memory_order`, los alias atómicos
+enteros y de puntero de 1/2/4/8 bytes, `atomic_flag`, `atomic_init`, carga, almacén, intercambio,
+compare-exchange fuerte/débil, `atomic_fetch_{add,sub,and,or,xor}`, `atomic_is_lock_free`,
+`atomic_thread_fence`, `atomic_signal_fence`, `kill_dependency` y `ATOMIC_{VAR,FLAG}_INIT`. Como
+`_Generic` está excluido, las macros llaman a builtins privados `__iflow_atomic_*` que el semántico
+resuelve con el tipo del objeto y bajan a instrucciones `atomic-load`, `atomic-store`,
+`atomic-exchange`, `atomic-compare-exchange` y `atomic-rmw` (con `returnPrevious` para fetch). El
+backend implementa intercambio con `AMOSWAP.W`/`AMOSWAP.D` o bucle `LR.W`/`SC.W` para estrechos, y
+compare-exchange con un bucle LR/SC que actualiza `expected` al fallar. Los órdenes explícitos se
+evalúan y se aceptan sobre operaciones secuencialmente consistentes. Quedan en C3 la consolidación
+de helpers en `libiflow` y la arena explícita.
 
 **C2 cerrado:** slices escalar, de agregados, de 64 bits, de ensamblador
 inline, atómicos de 1, 2, 4 y 8 bytes y soft-float binary32/binary64. `src/ir/` define el
@@ -279,24 +290,24 @@ extensión atómica de 64 bits de ADR-037 (`LR.D`, `SC.D`, `AMOADD.D`,
 `LR.D`/`SC.D` para el resto; los helpers privados de 64 bits se insertan cuando
 el módulo los usa. Un compuesto atómico cuyo tipo de operación efectivo no sea
 de 4 bytes, o de 8 cuando el objeto es de 8, falla con `IFC0008`. Los `_Atomic`
-flotantes y agregados también fallan con `IFC0008`. El intercambio y el
-compare-exchange públicos y la superficie de `stdatomic.h` quedan para C3. Un
-operando atómico en ensamblador inline falla con `IFC0008`: el compilador no
-puede garantizar la atomicidad de un almacén de salida `r` generado fuera del
-IR atómico.
+flotantes y agregados también fallan con `IFC0008`. El intercambio, compare-exchange y fetch
+públicos con `stdatomic.h` están cubiertos por el slice C3 descrito arriba. Un operando atómico en
+ensamblador inline falla con `IFC0008`: el compilador no puede garantizar la atomicidad de un
+almacén de salida `r` generado fuera del IR atómico.
 
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
 y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 1, 2, 4 y
 8 bytes en IR y en ejecución (incluidos los opcodes `.D` en el intérprete ISA y
-en el runner Java), los datos, las cadenas, la inicialización y copia de
+en el runner Java), la superficie `stdatomic.h` con intercambio, compare-exchange y fetch de 1, 2,
+4 y 8 bytes y punteros, los datos, las cadenas, la inicialización y copia de
 agregados, el paso y retorno de agregados por valor con puntero oculto, el
 almacenamiento, ABI, negación, comparación, aritmética y conversiones soft-float
 de `float`/`double` ejecutadas con el intérprete ISA v3, la ejecución de los
 helpers contra `BigInt`, el determinismo y la aceptación real del `.flowasm` por
 el assembler v3. El runner de emisión exige `tools/iflow-compiler/dist/v3`
 compilado y falla si falta; no se salta la verificación. El backend emite
-`.entry main`; el `crt0` y el enlace con `libiflow` son C3.
+`.entry $iflow$crt0` y enlaza por demanda las rutinas `libiflow`.
 
 El slice flotante cubre `float` binary32 y `double`/`long double` binary64:
 constantes, inicializadores locales y globales, carga, almacenamiento, paso y
@@ -310,8 +321,8 @@ helpers de 64 bits: significando normalizado de 64 bits, producto de 128 bits
 con limbos de 16 bits, división restauradora y redondeo a par, incluidos
 subnormales, infinitos y NaN. El backend inserta los helpers en el mismo
 `.program` solo si el módulo usa aritmética o conversiones flotantes de runtime;
-los inicializadores constantes se pliegan en lowering. El intercambio/CAS
-público y la superficie `stdatomic.h` pertenecen a C3. Los inicializadores
+los inicializadores constantes se pliegan en lowering. La superficie
+`stdatomic.h` pertenece ya al slice C3. Los inicializadores
 globales de agregados se aplanan a piezas; una expresión agregada no constante,
 un inicializador agregado de archivo desde una expresión o un solapamiento
 parcial de designadores falla con `IFC0008`. C2 queda cerrado; el siguiente
