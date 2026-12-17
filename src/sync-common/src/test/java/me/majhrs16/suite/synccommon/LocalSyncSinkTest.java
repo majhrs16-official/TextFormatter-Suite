@@ -72,6 +72,10 @@ class LocalSyncSinkTest {
         assertEquals(ActionKind.WRITE,
                 sink.surface().action("scoreboard.set").orElseThrow().kind());
         assertEquals(ActionKind.READ,
+                sink.surface().action("scoreboard.objectives").orElseThrow().kind());
+        assertEquals(ActionKind.READ,
+                sink.surface().action("scoreboard.scores").orElseThrow().kind());
+        assertEquals(ActionKind.READ,
                 sink.surface().action("event.info").orElseThrow().kind());
         assertEquals(ActionKind.WRITE,
                 sink.surface().action("event.cancel").orElseThrow().kind());
@@ -116,7 +120,8 @@ class LocalSyncSinkTest {
         LocalSyncSink sink = sink("bukkit", new FakeRegistry(), environment);
 
         for (String action : List.of("local.info", "player.list", "player.kick",
-                "console.command", "scoreboard.set", "event.cancel")) {
+                "console.command", "scoreboard.set", "scoreboard.objectives",
+                "scoreboard.scores", "event.cancel")) {
             SyncResult result = sink.invoke(call("bukkit", action, OFFICIAL));
             assertTrue(result instanceof SyncResult.Denied,
                     action + " must be denied, got: " + result);
@@ -228,6 +233,54 @@ class LocalSyncSinkTest {
                 PROGRAM, "", "test")));
 
         assertTrue(environment.calls.isEmpty());
+    }
+
+    @Test
+    void listsScoreboardObjectivesAndScores() {
+        FakeEnvironment environment = new FakeEnvironment();
+        environment.objectives.add(new LocalObjective("kills", "Kills"));
+        environment.objectives.add(new LocalObjective("points", "Points"));
+        environment.scores.put("points", List.of(
+                new LocalScore("Alex", 3),
+                new LocalScore("Steve", 7)));
+        LocalSyncSink sink = sink("bukkit", new FakeRegistry(), environment);
+
+        SyncResult.Ok objectives = assertInstanceOf(SyncResult.Ok.class,
+                sink.invoke(call("bukkit", "scoreboard.objectives", PROGRAM)));
+        assertEquals(List.of(
+                Map.of("name", "kills", "displayName", "Kills"),
+                Map.of("name", "points", "displayName", "Points")),
+                ((Map<?, ?>) objectives.value()).get("objectives"));
+
+        SyncResult.Ok scores = assertInstanceOf(SyncResult.Ok.class,
+                sink.invoke(new SyncCall("bukkit", "scoreboard.scores",
+                        Map.of("objective", "points"), PROGRAM, "", "test")));
+        Map<?, ?> scoreValue = (Map<?, ?>) scores.value();
+        assertEquals("points", scoreValue.get("objective"));
+        assertEquals(List.of(
+                Map.of("entry", "Alex", "value", 3),
+                Map.of("entry", "Steve", "value", 7)),
+                scoreValue.get("scores"));
+        assertEquals(List.of("scoreboard.objectives:", "scoreboard.scores:points"),
+                environment.calls);
+    }
+
+    @Test
+    void scoreboardQueriesValidateArgumentsAndMissingObjectives() {
+        FakeEnvironment environment = new FakeEnvironment();
+        LocalSyncSink sink = sink("fabric", new FakeRegistry(), environment);
+
+        assertInstanceOf(SyncResult.InvalidArgument.class, sink.invoke(
+                new SyncCall("fabric", "scoreboard.scores", Map.of("objective", " "),
+                        PROGRAM, "", "test")));
+        environment.failure = new LocalActionException(
+                LocalActionException.Kind.NOT_FOUND,
+                "scoreboard objective 'missing' does not exist");
+        assertInstanceOf(SyncResult.NotFound.class, sink.invoke(
+                new SyncCall("fabric", "scoreboard.scores", Map.of("objective", "missing"),
+                        PROGRAM, "", "test")));
+        assertTrue(environment.calls.isEmpty(),
+                "invalid or missing objectives must not reach the platform");
     }
 
     @Test
@@ -359,6 +412,8 @@ class LocalSyncSinkTest {
     private static final class FakeEnvironment implements LocalEnvironment {
 
         final List<LocalPlayer> players = new ArrayList<>();
+        final List<LocalObjective> objectives = new ArrayList<>();
+        final Map<String, List<LocalScore>> scores = new java.util.HashMap<>();
         final List<String> calls = new ArrayList<>();
         LocalEvent event;
         LocalActionException failure;
@@ -406,6 +461,26 @@ class LocalSyncSinkTest {
         public void setScore(String objective, String entry, int value) {
             failIfConfigured();
             calls.add("scoreboard.set:" + objective + ":" + entry + ":" + value);
+        }
+
+        @Override
+        public List<LocalObjective> objectives() {
+            failIfConfigured();
+            calls.add("scoreboard.objectives:");
+            return List.copyOf(objectives);
+        }
+
+        @Override
+        public List<LocalScore> scores(String objective) {
+            failIfConfigured();
+            calls.add("scoreboard.scores:" + objective);
+            List<LocalScore> values = scores.get(objective);
+            if (values == null) {
+                throw new LocalActionException(
+                        LocalActionException.Kind.NOT_FOUND,
+                        "scoreboard objective '" + objective + "' does not exist");
+            }
+            return List.copyOf(values);
         }
 
         @Override

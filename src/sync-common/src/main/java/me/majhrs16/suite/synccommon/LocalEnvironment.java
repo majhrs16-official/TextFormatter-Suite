@@ -57,6 +57,26 @@ public interface LocalEnvironment {
     void setScore(String objective, String entry, int value);
 
     /**
+     * Lists the objectives of the main scoreboard.
+     *
+     * @return objective snapshots ordered by name
+     * @throws LocalActionException when the platform cannot read the
+     *         scoreboard
+     */
+    List<LocalObjective> objectives();
+
+    /**
+     * Lists the scores recorded on one objective of the main scoreboard.
+     *
+     * @param objective existing objective name
+     * @return score snapshots ordered by entry
+     * @throws LocalActionException with kind {@code NOT_FOUND} when the
+     *         objective does not exist, or {@code HOST_FAILURE} when the
+     *         platform cannot read the scoreboard
+     */
+    List<LocalScore> scores(String objective);
+
+    /**
      * Returns the event bound to the current message, if any.
      *
      * @return the bound event; empty when the message has no platform event

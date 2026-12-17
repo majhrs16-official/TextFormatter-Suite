@@ -11,15 +11,19 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 
 import me.majhrs16.suite.synccommon.LocalActionException;
 import me.majhrs16.suite.synccommon.LocalEvent;
+import me.majhrs16.suite.synccommon.LocalObjective;
 import me.majhrs16.suite.synccommon.LocalPlayer;
+import me.majhrs16.suite.synccommon.LocalScore;
 
 import org.bukkit.Server;
 import org.bukkit.World;
@@ -135,6 +139,59 @@ class BukkitLocalEnvironmentTest {
         LocalActionException missing = assertThrows(LocalActionException.class,
                 () -> environment.setScore("unknown", "Steve", 1));
         assertEquals(LocalActionException.Kind.NOT_FOUND, missing.kind());
+    }
+
+    @Test
+    void listsScoreboardObjectivesAndScores() {
+        ScoreboardManager manager = mock(ScoreboardManager.class);
+        Scoreboard board = mock(Scoreboard.class);
+        Objective points = mock(Objective.class);
+        Objective kills = mock(Objective.class);
+        Score steve = mock(Score.class);
+        Score alex = mock(Score.class);
+        Score unset = mock(Score.class);
+        when(server.getScoreboardManager()).thenReturn(manager);
+        when(manager.getMainScoreboard()).thenReturn(board);
+        when(board.getObjectives()).thenReturn(new LinkedHashSet<>(List.of(points, kills)));
+        when(points.getName()).thenReturn("points");
+        when(points.getDisplayName()).thenReturn("Points");
+        when(kills.getName()).thenReturn("kills");
+        when(kills.getDisplayName()).thenReturn("Kills");
+        Set<String> entries = new LinkedHashSet<>(List.of("Steve", "Alex", "Ghost"));
+        when(board.getEntries()).thenReturn(entries);
+        when(board.getObjective("points")).thenReturn(points);
+        when(points.getScore("Steve")).thenReturn(steve);
+        when(points.getScore("Alex")).thenReturn(alex);
+        when(points.getScore("Ghost")).thenReturn(unset);
+        when(steve.isScoreSet()).thenReturn(true);
+        when(steve.getScore()).thenReturn(7);
+        when(alex.isScoreSet()).thenReturn(true);
+        when(alex.getScore()).thenReturn(3);
+        when(unset.isScoreSet()).thenReturn(false);
+
+        assertEquals(List.of(
+                new LocalObjective("kills", "Kills"),
+                new LocalObjective("points", "Points")),
+                environment.objectives());
+        assertEquals(List.of(
+                new LocalScore("Alex", 3),
+                new LocalScore("Steve", 7)),
+                environment.scores("points"));
+
+        LocalActionException missing = assertThrows(LocalActionException.class,
+                () -> environment.scores("unknown"));
+        assertEquals(LocalActionException.Kind.NOT_FOUND, missing.kind());
+    }
+
+    @Test
+    void scoreboardQueriesFailExplicitlyWithoutAMainScoreboard() {
+        ScoreboardManager manager = mock(ScoreboardManager.class);
+        when(server.getScoreboardManager()).thenReturn(manager);
+        when(manager.getMainScoreboard()).thenReturn(null);
+
+        LocalActionException failure = assertThrows(LocalActionException.class,
+                environment::objectives);
+        assertEquals(LocalActionException.Kind.HOST_FAILURE, failure.kind());
     }
 
     @Test

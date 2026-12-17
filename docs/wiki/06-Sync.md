@@ -414,17 +414,37 @@ disabled sink throws `IOException` instead of silently dropping the message.
 
 ### Native local actions
 
-| Action | Kind | Arguments |
-|---|---|---|
-| `bukkit.local.info` | `READ` | none |
-| `fabric.local.info` | `READ` | none |
+Both local backends publish the same neutral actions under their own namespace
+(`bukkit.<action>` and `fabric.<action>`):
+
+| Action | Kind | Arguments | Result |
+|---|---|---|---|
+| `local.info` | `READ` | none | backend, surface and delivery metadata |
+| `player.list` | `READ` | none | online players (`uuid`, `name`, `world`) |
+| `player.info` | `READ` | `player` | one online player or `NotFound` |
+| `player.message` | `WRITE` | `player`, `text` | `Ok` or `NotFound` |
+| `player.kick` | `DESTRUCTIVE` | `player`, optional `reason` | `Ok` or `NotFound` |
+| `console.command` | `DESTRUCTIVE` | `command` | `Ok` or `HostFailure` |
+| `scoreboard.set` | `WRITE` | `objective`, `entry`, `value` | `Ok` or `NotFound` |
+| `scoreboard.objectives` | `READ` | none | objectives ordered by name (`name`, `displayName`) |
+| `scoreboard.scores` | `READ` | `objective` | scores ordered by entry (`entry`, `value`) or `NotFound` |
+| `event.info` | `READ` | none | bound event or `NotFound` |
+| `event.cancel` | `WRITE` | none | `Ok`, `NotFound` or `Unsupported` |
 
 `local.info` reports the backend name, surface version, whether the host
 registered the `LocalDelivery` port, and the declared delivery semantics and
 ordering. It takes no arguments, is idempotent and works before `start()` because
 the local sink opens no connection. It never exposes the port or an envelope.
-`Principal.Official` receives `Denied`, and `message.send` returns
-`Unsupported` because the local path requires `message.deliver`.
+`player.list` returns online players; `player.info`, `player.message` and
+`player.kick` accept a player name or UUID and return `NotFound` when offline.
+`console.command` runs on the server console. `scoreboard.set` updates an existing
+objective; `scoreboard.objectives` lists main-scoreboard objectives sorted by
+name; `scoreboard.scores` lists the recorded entries and values for one objective
+sorted by entry, returning `NotFound` when the objective does not exist. Fabric
+cannot cancel an already dispatched chat event, so `fabric.event.cancel` returns
+`Unsupported`. All actions require `Principal.Program` grants; `Principal.Official`
+receives `Denied`, and `message.send` returns `Unsupported` because the local path
+requires `message.deliver`.
 
 
 ## Outputs and local delivery

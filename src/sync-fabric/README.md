@@ -21,7 +21,8 @@
   a través del puerto `LocalDelivery`.
 - **Entorno y eventos** — `FabricLocalEnvironment` implementa el puerto neutral
   `LocalEnvironment`: jugadores en línea, mensaje privado, expulsión, comando de
-  consola, scoreboard y el evento de chat ligado al dispatch. Las operaciones se
+  consola, escritura y consulta de scoreboard y el evento de chat ligado al
+  dispatch. Las operaciones se
   ejecutan en el hilo del servidor y se esperan (`submit().get()`).
 - **Ciclo de vida** — en `start()` registra los callbacks; en `stop()` los deja
   inertes. Fabric API no permite desregistrarlos, así que un unload en caliente
@@ -103,8 +104,9 @@ valores por defecto.
 
 Cubren configuración y el tracker de muerte. `FabricLocalEventTest` valida el
 contrato neutral del evento ligado, incluida la cancelación no soportada. El sink
-local se prueba en `sync-common` (`LocalSyncSinkTest`) y la compilación valida el
-uso real de la API Fabric/Minecraft. Los tests JVM no bootstrapean registros de
+local y las consultas de scoreboard se prueban en `sync-common`
+(`LocalSyncSinkTest`) y la compilación valida el uso real de la API
+Fabric/Minecraft. Los tests JVM no bootstrapean registros de
 Minecraft (`IllegalAccessError` en `SimpleRegistry`), así que
 `FabricLocalEnvironment` se valida por compilación y no con un servidor
 levantado. No hay E2E contra un servidor Fabric real.

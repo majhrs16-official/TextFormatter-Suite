@@ -21,7 +21,8 @@
   a través del puerto `LocalDelivery`.
 - **Entorno y eventos** — `BukkitLocalEnvironment` implementa el puerto neutral
   `LocalEnvironment`: jugadores en línea, mensaje privado, expulsión, comando de
-  consola, scoreboard y el evento de chat ligado al dispatch. Las operaciones se
+  consola, escritura y consulta de scoreboard y el evento de chat ligado al
+  dispatch. Las operaciones se
   ejecutan en el hilo principal y se esperan.
 - **Ciclo de vida** — registra el listener en `start()` y lo desregistra en
   `stop()` con `HandlerList.unregisterAll`.
@@ -99,7 +100,8 @@ valores por defecto. `start()` no falla por configuración ausente.
 Cubren los tres modos de claim, el despacho de chat, el offload de eventos
 tipados, la desactivación, el registro/desregistro del listener, el binding del
 evento de chat y las operaciones de entorno (jugadores, mensaje, expulsión,
-consola, scoreboard, cancelación y ejecución fuera del hilo principal). El sink
+consola, escritura y consultas de scoreboard, cancelación y ejecución fuera del
+hilo principal). El sink
 local se prueba en `sync-common` (`LocalSyncSinkTest`). No hay E2E contra un
 servidor Paper real.
 
@@ -117,6 +119,8 @@ servidor Paper real.
 | `player.kick` | `DESTRUCTIVE` | `player`, `reason` opcional | `Ok` |
 | `console.command` | `DESTRUCTIVE` | `command` | `Ok` o `HostFailure` |
 | `scoreboard.set` | `WRITE` | `objective`, `entry`, `value` | `Ok` o `NotFound` |
+| `scoreboard.objectives` | `READ` | ninguno | objetivos ordenados por nombre (`name`, `displayName`) |
+| `scoreboard.scores` | `READ` | `objective` | puntuaciones ordenadas por entrada (`entry`, `value`) o `NotFound` |
 | `event.info` | `READ` | ninguno | evento ligado o `NotFound` |
 | `event.cancel` | `WRITE` | ninguno | `Ok`, `NotFound` o `Unsupported` |
 

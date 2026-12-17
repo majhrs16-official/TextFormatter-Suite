@@ -40,6 +40,7 @@ import java.util.Set;
  * <p>Native surface: {@code local.info}, plus the environment actions
  * {@code player.list}, {@code player.info}, {@code player.message},
  * {@code player.kick}, {@code console.command}, {@code scoreboard.set},
+ * {@code scoreboard.objectives}, {@code scoreboard.scores},
  * {@code event.info} and {@code event.cancel}. Every native action requires a
  * {@link Principal.Program}; {@link Principal.Official} receives
  * {@link SyncResult.Denied} because it may only invoke the least common
@@ -55,12 +56,15 @@ public final class LocalSyncSink implements SyncSink {
     private static final String PLAYER_KICK = "player.kick";
     private static final String CONSOLE_COMMAND = "console.command";
     private static final String SCOREBOARD_SET = "scoreboard.set";
+    private static final String SCOREBOARD_OBJECTIVES = "scoreboard.objectives";
+    private static final String SCOREBOARD_SCORES = "scoreboard.scores";
     private static final String EVENT_INFO = "event.info";
     private static final String EVENT_CANCEL = "event.cancel";
 
     private static final Set<String> NATIVE_ACTIONS = Set.of(
             LOCAL_INFO, PLAYER_LIST, PLAYER_INFO, PLAYER_MESSAGE, PLAYER_KICK,
-            CONSOLE_COMMAND, SCOREBOARD_SET, EVENT_INFO, EVENT_CANCEL);
+            CONSOLE_COMMAND, SCOREBOARD_SET, SCOREBOARD_OBJECTIVES,
+            SCOREBOARD_SCORES, EVENT_INFO, EVENT_CANCEL);
 
     private final String backend;
     private final ServiceRegistry services;
@@ -210,6 +214,28 @@ public final class LocalSyncSink implements SyncSink {
                 result.put("objective", objective);
                 result.put("entry", entry);
                 result.put("value", value);
+                yield new SyncResult.Ok(result);
+            }
+            case SCOREBOARD_OBJECTIVES -> {
+                List<Map<String, Object>> objectives = environment.objectives()
+                        .stream()
+                        .map(LocalObjective::toValue)
+                        .toList();
+                yield new SyncResult.Ok(Map.of("objectives", objectives));
+            }
+            case SCOREBOARD_SCORES -> {
+                String objective = requiredString(call, "objective");
+                if (objective == null) {
+                    yield new SyncResult.InvalidArgument(
+                            "'objective' must be a non-blank string");
+                }
+                List<Map<String, Object>> scores = environment.scores(objective)
+                        .stream()
+                        .map(LocalScore::toValue)
+                        .toList();
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("objective", objective);
+                result.put("scores", scores);
                 yield new SyncResult.Ok(result);
             }
             case EVENT_INFO -> {
@@ -385,6 +411,22 @@ public final class LocalSyncSink implements SyncSink {
                 SyncParamSpec.optional("score", SyncValueType.OBJECT),
                 true,
                 10_000));
+        actions.add(new SyncActionSpec(
+                SCOREBOARD_OBJECTIVES,
+                ActionKind.READ,
+                List.of(),
+                new SyncParamSpec("objectives", SyncValueType.OBJECT, true,
+                        SyncParamSpec.required("objective", SyncValueType.OBJECT), false),
+                true,
+                5_000));
+        actions.add(new SyncActionSpec(
+                SCOREBOARD_SCORES,
+                ActionKind.READ,
+                List.of(SyncParamSpec.required("objective", SyncValueType.STRING)),
+                new SyncParamSpec("scores", SyncValueType.OBJECT, true,
+                        SyncParamSpec.required("score", SyncValueType.OBJECT), false),
+                true,
+                5_000));
         actions.add(new SyncActionSpec(
                 EVENT_INFO,
                 ActionKind.READ,

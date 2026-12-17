@@ -1,5 +1,6 @@
 package me.majhrs16.suite.syncfabric;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,9 @@ import java.util.function.Supplier;
 import me.majhrs16.suite.synccommon.LocalActionException;
 import me.majhrs16.suite.synccommon.LocalEnvironment;
 import me.majhrs16.suite.synccommon.LocalEvent;
+import me.majhrs16.suite.synccommon.LocalObjective;
 import me.majhrs16.suite.synccommon.LocalPlayer;
+import me.majhrs16.suite.synccommon.LocalScore;
 
 import net.minecraft.scoreboard.ScoreAccess;
 import net.minecraft.scoreboard.ScoreHolder;
@@ -120,6 +123,32 @@ public final class FabricLocalEnvironment implements LocalEnvironment {
                     ScoreHolder.fromName(entry), target);
             score.setScore(value);
             return null;
+        });
+    }
+
+    @Override
+    public List<LocalObjective> objectives() {
+        return onServerThread(() -> server.getScoreboard().getObjectives().stream()
+                .sorted(Comparator.comparing(ScoreboardObjective::getName))
+                .map(objective -> new LocalObjective(
+                        objective.getName(), objective.getDisplayName().getString()))
+                .toList());
+    }
+
+    @Override
+    public List<LocalScore> scores(String objective) {
+        return onServerThread(() -> {
+            Scoreboard scoreboard = server.getScoreboard();
+            ScoreboardObjective target = scoreboard.getNullableObjective(objective);
+            if (target == null) {
+                throw new LocalActionException(
+                        LocalActionException.Kind.NOT_FOUND,
+                        "scoreboard objective '" + objective + "' does not exist");
+            }
+            return scoreboard.getScoreboardEntries(target).stream()
+                    .map(entry -> new LocalScore(entry.owner(), entry.value()))
+                    .sorted(Comparator.comparing(LocalScore::entry))
+                    .toList();
         });
     }
 

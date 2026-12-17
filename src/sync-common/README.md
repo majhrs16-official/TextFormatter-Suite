@@ -19,10 +19,12 @@
 - Publish `LocalSyncSink`, the sink that both platform packages expose as
   `bukkit`/`fabric`. It owns the LCM (`backend.info`, `message.send`,
   `message.deliver`) and the environment surface (`local.info`, `player.*`,
-  `console.command`, `scoreboard.set`, `event.info`, `event.cancel`).
-- Define the neutral `LocalEnvironment` port, with `LocalPlayer`, `LocalEvent`
-  and `LocalActionException` (`NOT_FOUND`, `UNSUPPORTED`, `INVALID_ARGUMENT`,
-  `HOST_FAILURE`). Platform types never cross this port.
+  `console.command`, `scoreboard.set`, `scoreboard.objectives`,
+  `scoreboard.scores`, `event.info`, `event.cancel`).
+- Define the neutral `LocalEnvironment` port, with `LocalPlayer`, `LocalEvent`,
+  `LocalObjective`, `LocalScore` and `LocalActionException` (`NOT_FOUND`,
+  `UNSUPPORTED`, `INVALID_ARGUMENT`, `HOST_FAILURE`). Platform types never cross
+  this port.
 
 ---
 
@@ -77,8 +79,8 @@ declared dependency scope.
 | `EventMessages` | Builds neutral `Message` values for chat and typed events |
 | `SyncEventProcessor` | Dispatches chat/join/quit/death through `MessageDispatch` |
 | `LocalSyncSink` | Sink `bukkit`/`fabric`: LCM, `local.info` and environment actions |
-| `LocalEnvironment` | Neutral port implemented by each platform: players, message, kick, console, scoreboard, event |
-| `LocalPlayer` / `LocalEvent` | Immutable neutral snapshots exposed by the port |
+| `LocalEnvironment` | Neutral port implemented by each platform: players, message, kick, console, scoreboard writes/queries, event |
+| `LocalPlayer` / `LocalEvent` / `LocalObjective` / `LocalScore` | Immutable neutral snapshots exposed by the port |
 | `LocalActionException` | Typed failure that the sink maps to `SyncResult` |
 
 ---
@@ -95,5 +97,6 @@ ignored.
 `SyncEventProcessorTest` covers chat fan-out, console copy, `off` translation,
 channel fallback and typed-event gating.
 `LocalSyncSinkTest` covers the full surface, the LCM, `Principal.Official` denial,
-invalid arguments, the four failure families of `LocalActionException`, a foreign
-backend and `message.send` being rejected in favour of `message.deliver`.
+invalid arguments, scoreboard objective/score queries, the four failure families
+of `LocalActionException`, a foreign backend and `message.send` being rejected in
+favour of `message.deliver`.

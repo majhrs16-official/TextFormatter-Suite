@@ -1,6 +1,9 @@
 package me.majhrs16.suite.syncbukkit;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,7 +14,9 @@ import java.util.function.Supplier;
 import me.majhrs16.suite.synccommon.LocalActionException;
 import me.majhrs16.suite.synccommon.LocalEnvironment;
 import me.majhrs16.suite.synccommon.LocalEvent;
+import me.majhrs16.suite.synccommon.LocalObjective;
 import me.majhrs16.suite.synccommon.LocalPlayer;
+import me.majhrs16.suite.synccommon.LocalScore;
 
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
@@ -21,6 +26,8 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Score;
+import org.bukkit.scoreboard.Scoreboard;
 
 /**
  * Bukkit implementation of the neutral {@link LocalEnvironment}.
@@ -62,7 +69,7 @@ public final class BukkitLocalEnvironment implements LocalEnvironment {
     }
 
     @Override
-    public java.util.List<LocalPlayer> players() {
+    public List<LocalPlayer> players() {
         return onMainThread(() -> server.getOnlinePlayers().stream()
                 .map(this::snapshot)
                 .toList());
@@ -129,6 +136,37 @@ public final class BukkitLocalEnvironment implements LocalEnvironment {
     }
 
     @Override
+    public List<LocalObjective> objectives() {
+        return onMainThread(() -> mainScoreboard().getObjectives().stream()
+                .sorted(Comparator.comparing(Objective::getName))
+                .map(objective -> new LocalObjective(
+                        objective.getName(), objective.getDisplayName()))
+                .toList());
+    }
+
+    @Override
+    public List<LocalScore> scores(String objective) {
+        return onMainThread(() -> {
+            Scoreboard scoreboard = mainScoreboard();
+            Objective target = scoreboard.getObjective(objective);
+            if (target == null) {
+                throw new LocalActionException(
+                        LocalActionException.Kind.NOT_FOUND,
+                        "scoreboard objective '" + objective + "' does not exist");
+            }
+            List<LocalScore> scores = new ArrayList<>();
+            for (String entry : scoreboard.getEntries()) {
+                Score score = target.getScore(entry);
+                if (score != null && score.isScoreSet()) {
+                    scores.add(new LocalScore(entry, score.getScore()));
+                }
+            }
+            scores.sort(Comparator.comparing(LocalScore::entry));
+            return List.copyOf(scores);
+        });
+    }
+
+    @Override
     public Optional<LocalEvent> currentEvent() {
         return Optional.ofNullable(bound.get()).map(BukkitLocalEvent::new);
     }
@@ -166,6 +204,16 @@ public final class BukkitLocalEnvironment implements LocalEnvironment {
                     "Bukkit main-thread action failed: " + cause,
                     cause);
         }
+    }
+
+    private Scoreboard mainScoreboard() {
+        Scoreboard board = server.getScoreboardManager().getMainScoreboard();
+        if (board == null) {
+            throw new LocalActionException(
+                    LocalActionException.Kind.HOST_FAILURE,
+                    "Bukkit main scoreboard is not available");
+        }
+        return board;
     }
 
     private Player resolve(String reference) {

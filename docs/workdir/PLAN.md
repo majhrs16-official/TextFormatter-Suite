@@ -413,8 +413,6 @@ Las superficies nativas principales están publicadas. Quedan estos slices:
 
 - **`sync-discord`:** `channel.permission.overwrite`, consultas de miembros/roles, canales de voz y
   eventos de auditoría.
-- **`sync-bukkit`/`sync-fabric`:** acciones de canal local y consultas de scoreboard (listar
-  objetivos y puntuaciones). Los canales se cubren por el LCM `message.send`/`message.deliver`.
 - **Conformidad VM/Wasm:** suite cruzada de `SYNC_SURFACE`/`SYNC_INVOKE` con el mismo `TlvCodec` y
   los mismos estados.
 - **Fuel:** la retirada del fuel de `iflow-16` queda para la migración v3; `iflow-32` no cobra fuel.
