@@ -357,14 +357,25 @@ returns `HostFailure`, and `Principal.Official` receives `Denied`.
 |---|---|---|---|
 | `tcp` | `tcp.endpoint.info` | `READ` | none |
 | `tcp` | `tcp.connection.probe` | `READ` | none |
+| `tcp` | `tcp.listener.reopen` | `WRITE` | none |
 | `udp` | `udp.endpoint.info` | `READ` | none |
+| `udp` | `udp.datagram.metrics` | `READ` | none |
 
 `endpoint.info` reports the configured remote host/port, the bound inbound port
 and whether the listener is open, without credentials. `connection.probe` opens
 and closes a TCP connection to the remote listener with a 4 s connect timeout,
 sends no message, and returns `Ok` with `reachable` and latency or `HostFailure`
-when the remote is unreachable. A stopped sink returns `HostFailure` and
-`send(Message)` throws `IOException` instead of sending through a closed socket.
+when the remote is unreachable. `listener.reopen` forces the TCP inbound
+listener to close and rebind in place, dropping active inbound connections;
+a fixed port is reused and `0` picks a new ephemeral port. Its `Ok` value
+reports the new listener state plus `previousInboundPort`; a failed bind leaves
+the sink stopped and returns `HostFailure`. `datagram.metrics` reports
+`datagramsSent`, `bytesSent`, `sendErrors`, `datagramsReceived`,
+`bytesReceived`, `messagesDelivered`, `messagesDropped`, `invalidDatagrams` and
+`receiveErrors`, reset on each successful start. Blank or malformed datagrams
+are counted as invalid without stopping the receive loop. A stopped sink returns
+`HostFailure` and `send(Message)` throws `IOException` instead of sending
+through a closed socket.
 
 ### Native Velocity actions
 

@@ -105,6 +105,8 @@ class UdpSinkTest {
         assertTrue(surface.hasLeastCommonMultiple());
         assertEquals(ActionKind.READ,
             surface.action("endpoint.info").orElseThrow().kind());
+        assertEquals(ActionKind.READ,
+            surface.action("datagram.metrics").orElseThrow().kind());
     }
 
     @Test
@@ -153,11 +155,100 @@ class UdpSinkTest {
         UdpSink sink = new UdpSink("localhost", 1, 0);
 
         SyncResult info = sink.invoke(nativeCall("endpoint.info"));
+        SyncResult metrics = sink.invoke(nativeCall("datagram.metrics"));
 
         assertInstanceOf(SyncResult.HostFailure.class, info);
+        assertInstanceOf(SyncResult.HostFailure.class, metrics);
         assertThrows(IOException.class, () -> sink.send(Message.builder()
             .sender(Actor.unknown("Steve")).text("detenido").channel("udp").build()));
         assertFalse(sink.isRunning());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> metrics(UdpSink sink) {
+        SyncResult result = sink.invoke(nativeCall("datagram.metrics"));
+        return (Map<String, Object>) assertInstanceOf(SyncResult.Ok.class, result).value();
+    }
+
+    private static long counter(Map<String, Object> metrics, String name) {
+        return ((Number) metrics.get(name)).longValue();
+    }
+
+    private static void sendRaw(DatagramSocket sender, int port, String text) throws Exception {
+        byte[] payload = text.getBytes(StandardCharsets.UTF_8);
+        sender.send(new DatagramPacket(payload, payload.length,
+            new InetSocketAddress("localhost", port)));
+    }
+
+    @Test
+    void datagramMetricsCountValidAndInvalidTraffic() throws Exception {
+        CountDownLatch delivered = new CountDownLatch(2);
+        CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
+        try (DatagramSocket remote = new DatagramSocket(0)) {
+            UdpSink sink = new UdpSink("localhost", remote.getLocalPort(), 0);
+            sink.setListener(new SyncListener() {
+                @Override public void onMessage(SyncSink s, Message message) {
+                    received.add(message);
+                    delivered.countDown();
+                }
+                @Override public void onDisconnect(SyncSink s, String reason) { }
+            });
+            try {
+                sink.start();
+                sink.send(Message.builder().sender(Actor.unknown("Steve"))
+                    .direction(Direction.others()).text("saliente").channel("udp").build());
+                remote.setSoTimeout(2000);
+                DatagramPacket outbound = new DatagramPacket(new byte[4096], 4096);
+                remote.receive(outbound);
+                assertTrue(new String(outbound.getData(), 0, outbound.getLength(),
+                    StandardCharsets.UTF_8).contains("saliente"));
+
+                try (DatagramSocket sender = new DatagramSocket()) {
+                    sendRaw(sender, sink.inboundPort(), MessageCodec.toJson(
+                        Message.builder().sender(Actor.unknown("ALEX"))
+                            .text("uno").channel("udp").build()));
+                    sendRaw(sender, sink.inboundPort(), "   ");
+                    sendRaw(sender, sink.inboundPort(), "no-es-json");
+                    sendRaw(sender, sink.inboundPort(), MessageCodec.toJson(
+                        Message.builder().sender(Actor.unknown("ALEX"))
+                            .text("dos").channel("udp").build()));
+                }
+                assertTrue(delivered.await(5, TimeUnit.SECONDS),
+                    "valid datagrams were not delivered");
+
+                Map<String, Object> snapshot = metrics(sink);
+                long deadline = System.currentTimeMillis() + 3000;
+                while ((counter(snapshot, "datagramsReceived") < 4
+                        || counter(snapshot, "messagesDelivered") < 2)
+                        && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(20);
+                    snapshot = metrics(sink);
+                }
+
+                assertEquals(1L, counter(snapshot, "datagramsSent"));
+                assertTrue(counter(snapshot, "bytesSent") > 0);
+                assertEquals(0L, counter(snapshot, "sendErrors"));
+                assertEquals(4L, counter(snapshot, "datagramsReceived"));
+                assertTrue(counter(snapshot, "bytesReceived") > 0);
+                assertEquals(2L, counter(snapshot, "messagesDelivered"));
+                assertEquals(0L, counter(snapshot, "messagesDropped"));
+                assertEquals(2L, counter(snapshot, "invalidDatagrams"));
+                assertEquals(0L, counter(snapshot, "receiveErrors"));
+                assertEquals(2, received.size());
+                assertEquals("uno", received.get(0).text());
+                assertEquals("dos", received.get(1).text());
+
+                sink.stop();
+                sink.start();
+                Map<String, Object> fresh = metrics(sink);
+                assertEquals(0L, counter(fresh, "datagramsSent"));
+                assertEquals(0L, counter(fresh, "datagramsReceived"));
+                assertEquals(0L, counter(fresh, "messagesDelivered"));
+                assertEquals(0L, counter(fresh, "invalidDatagrams"));
+            } finally {
+                sink.stop();
+            }
+        }
     }
 
     @Test

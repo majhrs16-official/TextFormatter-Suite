@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Raw UDP edge: outbound sends one datagram per message to a remote listener;
@@ -31,15 +32,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the decoder through {@link SyncListener}.
  *
  * <p>The sink publishes the official least common multiple plus
- * {@code endpoint.info}, which reports the configured endpoint and the bound
- * local port without exposing credentials.</p>
+ * {@code endpoint.info} and {@code datagram.metrics}; the former reports the
+ * configured endpoint and bound port without credentials, the latter reports
+ * datagram counters since the last successful start.</p>
  */
 public final class UdpSink implements SyncSink {
 
     private static final int MAX_DATAGRAM = 65_507;
 
     private static final String ENDPOINT_INFO = "endpoint.info";
-    private static final Set<String> NATIVE_ACTIONS = Set.of(ENDPOINT_INFO);
+    private static final String DATAGRAM_METRICS = "datagram.metrics";
+    private static final Set<String> NATIVE_ACTIONS = Set.of(ENDPOINT_INFO, DATAGRAM_METRICS);
     private static final SyncSurface SURFACE = buildSurface();
 
     private final String remoteHost;
@@ -49,6 +52,15 @@ public final class UdpSink implements SyncSink {
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile DatagramSocket socket;
     private volatile Thread receiveThread;
+    private final AtomicLong datagramsSent = new AtomicLong();
+    private final AtomicLong bytesSent = new AtomicLong();
+    private final AtomicLong sendErrors = new AtomicLong();
+    private final AtomicLong datagramsReceived = new AtomicLong();
+    private final AtomicLong bytesReceived = new AtomicLong();
+    private final AtomicLong messagesDelivered = new AtomicLong();
+    private final AtomicLong messagesDropped = new AtomicLong();
+    private final AtomicLong invalidDatagrams = new AtomicLong();
+    private final AtomicLong receiveErrors = new AtomicLong();
 
     public UdpSink(String remoteHost, int remotePort, int localPort) {
         this.remoteHost = remoteHost;
@@ -95,6 +107,9 @@ public final class UdpSink implements SyncSink {
         if (!running.get()) {
             return new SyncResult.HostFailure("udp sink is stopped");
         }
+        if (DATAGRAM_METRICS.equals(call.action())) {
+            return new SyncResult.Ok(datagramMetrics());
+        }
         return new SyncResult.Ok(endpointInfo());
     }
 
@@ -115,6 +130,7 @@ public final class UdpSink implements SyncSink {
             return;
         }
         DatagramSocket created = new DatagramSocket(localPort);
+        resetMetrics();
         socket = created;
         running.set(true);
         receiveThread = new Thread(() -> receiveLoop(created), "udp-sink-inbound");
@@ -151,7 +167,14 @@ public final class UdpSink implements SyncSink {
             .getBytes(StandardCharsets.UTF_8);
         DatagramPacket packet = new DatagramPacket(payload, payload.length,
             new InetSocketAddress(remoteHost, remotePort));
-        current.send(packet);
+        try {
+            current.send(packet);
+        } catch (IOException failure) {
+            sendErrors.incrementAndGet();
+            throw failure;
+        }
+        datagramsSent.incrementAndGet();
+        bytesSent.addAndGet(payload.length);
     }
 
     @Override
@@ -165,18 +188,31 @@ public final class UdpSink implements SyncSink {
             DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
             try {
                 current.receive(packet);
+                datagramsReceived.incrementAndGet();
+                bytesReceived.addAndGet(packet.getLength());
                 String line = new String(packet.getData(), packet.getOffset(),
                     packet.getLength(), StandardCharsets.UTF_8);
                 if (line.isBlank()) {
+                    invalidDatagrams.incrementAndGet();
+                    continue;
+                }
+                Message decoded;
+                try {
+                    decoded = me.majhrs16.suite.transport.MessageCodec.fromJsonString(line);
+                } catch (RuntimeException invalid) {
+                    invalidDatagrams.incrementAndGet();
                     continue;
                 }
                 SyncListener currentListener = listener;
                 if (currentListener != null) {
-                    currentListener.onMessage(this,
-                        me.majhrs16.suite.transport.MessageCodec.fromJsonString(line));
+                    currentListener.onMessage(this, decoded);
+                    messagesDelivered.incrementAndGet();
+                } else {
+                    messagesDropped.incrementAndGet();
                 }
             } catch (IOException e) {
                 if (running.get() && !current.isClosed()) {
+                    receiveErrors.incrementAndGet();
                     SyncListener currentListener = listener;
                     if (currentListener != null) {
                         currentListener.onDisconnect(this, e.getMessage());
@@ -186,6 +222,33 @@ public final class UdpSink implements SyncSink {
                 }
             }
         }
+    }
+
+    private void resetMetrics() {
+        datagramsSent.set(0);
+        bytesSent.set(0);
+        sendErrors.set(0);
+        datagramsReceived.set(0);
+        bytesReceived.set(0);
+        messagesDelivered.set(0);
+        messagesDropped.set(0);
+        invalidDatagrams.set(0);
+        receiveErrors.set(0);
+    }
+
+    /** Snapshot of datagram counters since the last successful start. */
+    private Map<String, Object> datagramMetrics() {
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        metrics.put("datagramsSent", datagramsSent.get());
+        metrics.put("bytesSent", bytesSent.get());
+        metrics.put("sendErrors", sendErrors.get());
+        metrics.put("datagramsReceived", datagramsReceived.get());
+        metrics.put("bytesReceived", bytesReceived.get());
+        metrics.put("messagesDelivered", messagesDelivered.get());
+        metrics.put("messagesDropped", messagesDropped.get());
+        metrics.put("invalidDatagrams", invalidDatagrams.get());
+        metrics.put("receiveErrors", receiveErrors.get());
+        return metrics;
     }
 
     /** Describes the configured endpoint without exposing credentials. */
@@ -209,6 +272,13 @@ public final class UdpSink implements SyncSink {
             ActionKind.READ,
             List.of(),
             SyncParamSpec.optional("info", SyncValueType.OBJECT),
+            true,
+            5_000));
+        actions.add(new SyncActionSpec(
+            DATAGRAM_METRICS,
+            ActionKind.READ,
+            List.of(),
+            SyncParamSpec.optional("metrics", SyncValueType.OBJECT),
             true,
             5_000));
         return new SyncSurface("udp", SyncSurface.CURRENT_CONTRACT_VERSION, actions);

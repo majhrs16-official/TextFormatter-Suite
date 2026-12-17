@@ -40,9 +40,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </p>
  *
  * <p>The sink publishes the official least common multiple plus
- * {@code endpoint.info} and {@code connection.probe}, which lets a program
- * inspect the configured endpoint and verify that the remote listener accepts
- * TCP connections without sending a message.</p>
+ * {@code endpoint.info}, {@code connection.probe} and {@code listener.reopen},
+ * which lets a program inspect the configured endpoint, verify that the remote
+ * listener accepts TCP connections without sending a message, and rebind the
+ * inbound listener in place.</p>
  */
 public final class TcpSink implements SyncSink {
 
@@ -51,8 +52,9 @@ public final class TcpSink implements SyncSink {
 
     private static final String ENDPOINT_INFO = "endpoint.info";
     private static final String CONNECTION_PROBE = "connection.probe";
+    private static final String LISTENER_REOPEN = "listener.reopen";
     private static final Set<String> NATIVE_ACTIONS =
-        Set.of(ENDPOINT_INFO, CONNECTION_PROBE);
+        Set.of(ENDPOINT_INFO, CONNECTION_PROBE, LISTENER_REOPEN);
     private static final SyncSurface SURFACE = buildSurface();
 
     private final String remoteHost;
@@ -112,6 +114,9 @@ public final class TcpSink implements SyncSink {
         if (CONNECTION_PROBE.equals(call.action())) {
             return probe();
         }
+        if (LISTENER_REOPEN.equals(call.action())) {
+            return reopenListener();
+        }
         return new SyncResult.Ok(endpointInfo());
     }
 
@@ -131,8 +136,10 @@ public final class TcpSink implements SyncSink {
         if (running.get()) {
             return;
         }
-        ServerSocket created = new ServerSocket(localPort);
+        ServerSocket created = new ServerSocket();
         try {
+            created.setReuseAddress(true);
+            created.bind(new InetSocketAddress(localPort));
             // Set socket timeout to prevent slow-client DoS
             created.setSoTimeout(SOCKET_TIMEOUT_MS);
         } catch (IOException failure) {
@@ -252,6 +259,29 @@ public final class TcpSink implements SyncSink {
         return info;
     }
 
+    /**
+     * Closes and rebinds the inbound listener while keeping the sink running.
+     * Active connections are dropped; a fixed port is rebound and {@code 0}
+     * selects a new ephemeral port. If binding fails the sink stays stopped.
+     */
+    private synchronized SyncResult reopenListener() {
+        if (!running.get()) {
+            return new SyncResult.HostFailure("tcp sink is stopped");
+        }
+        int previousPort = inboundPort();
+        stop();
+        try {
+            start();
+        } catch (IOException failure) {
+            return new SyncResult.HostFailure(
+                "tcp listener reopen failed: " + describe(failure));
+        }
+        Map<String, Object> reopened = endpointInfo();
+        reopened.put("reopened", true);
+        reopened.put("previousInboundPort", previousPort);
+        return new SyncResult.Ok(reopened);
+    }
+
     /** Verifies that the remote listener accepts a TCP connection. */
     private SyncResult probe() {
         long started = System.nanoTime();
@@ -292,6 +322,13 @@ public final class TcpSink implements SyncSink {
             List.of(),
             SyncParamSpec.optional("probe", SyncValueType.OBJECT),
             true,
+            5_000));
+        actions.add(new SyncActionSpec(
+            LISTENER_REOPEN,
+            ActionKind.WRITE,
+            List.of(),
+            SyncParamSpec.optional("listener", SyncValueType.OBJECT),
+            false,
             5_000));
         return new SyncSurface("tcp", SyncSurface.CURRENT_CONTRACT_VERSION, actions);
     }

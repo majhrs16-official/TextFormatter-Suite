@@ -414,7 +414,6 @@ Las superficies nativas principales están publicadas. Quedan estos slices:
 - **`sync-discord`:** `channel.permission.overwrite`, consultas de miembros/roles, canales de voz y
   eventos de auditoría.
 - **`sync-websocket`:** cierre de una conexión concreta y suscripción remota.
-- **`sync-socket`:** reapertura forzada del listener y métricas de datagramas.
 - **`sync-velocity-core`:** reconexión del adaptador e inspección de la cola.
 - **`sync-bukkit`/`sync-fabric`:** acciones de canal local y consultas de scoreboard (listar
   objetivos y puntuaciones). Los canales se cubren por el LCM `message.send`/`message.deliver`.

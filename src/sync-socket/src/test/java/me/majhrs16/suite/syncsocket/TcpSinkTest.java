@@ -113,6 +113,8 @@ class TcpSinkTest {
             surface.action("endpoint.info").orElseThrow().kind());
         assertEquals(ActionKind.READ,
             surface.action("connection.probe").orElseThrow().kind());
+        assertEquals(ActionKind.WRITE,
+            surface.action("listener.reopen").orElseThrow().kind());
     }
 
     @Test
@@ -199,12 +201,74 @@ class TcpSinkTest {
 
         SyncResult info = sink.invoke(nativeCall("endpoint.info"));
         SyncResult probe = sink.invoke(nativeCall("connection.probe"));
+        SyncResult reopen = sink.invoke(nativeCall("listener.reopen"));
 
         assertInstanceOf(SyncResult.HostFailure.class, info);
         assertInstanceOf(SyncResult.HostFailure.class, probe);
+        assertInstanceOf(SyncResult.HostFailure.class, reopen);
         assertThrows(IOException.class, () -> sink.send(Message.builder()
             .sender(Actor.unknown("Steve")).text("detenido").channel("chat").build()));
         assertFalse(sink.isRunning());
+    }
+
+    private static void sendInbound(int port, Message message) throws Exception {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("localhost", port));
+            Writer writer = new OutputStreamWriter(socket.getOutputStream(),
+                StandardCharsets.UTF_8);
+            writer.write(MessageCodec.toJson(message));
+            writer.write("\n");
+            writer.flush();
+        }
+    }
+
+    private static void awaitSize(CopyOnWriteArrayList<Message> received, int expected)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (received.size() < expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+    }
+
+    @Test
+    void listenerReopenRebindsFixedPortAndDeliversAgain() throws Exception {
+        int port;
+        try (ServerSocket probe = new ServerSocket(0)) {
+            port = probe.getLocalPort();
+        }
+        CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
+        TcpSink sink = new TcpSink("localhost", 1, port);
+        sink.setListener(new SyncListener() {
+            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public void onDisconnect(SyncSink s, String reason) { }
+        });
+        try {
+            sink.start();
+            sendInbound(port, Message.builder()
+                .sender(Actor.unknown("ALEX")).text("antes").channel("tcp").build());
+            awaitSize(received, 1);
+
+            SyncResult result = sink.invoke(nativeCall("listener.reopen"));
+
+            String reopened = String.valueOf(
+                assertInstanceOf(SyncResult.Ok.class, result).value());
+            assertTrue(reopened.contains("reopened=true"), reopened);
+            assertTrue(reopened.contains("previousInboundPort=" + port), reopened);
+            assertTrue(reopened.contains("inboundPort=" + port), reopened);
+            assertTrue(reopened.contains("inboundListening=true"), reopened);
+            assertTrue(sink.isRunning());
+            assertEquals(port, sink.inboundPort());
+
+            sendInbound(port, Message.builder()
+                .sender(Actor.unknown("ALEX")).text("despues").channel("tcp").build());
+            awaitSize(received, 2);
+
+            assertEquals(2, received.size());
+            assertEquals("antes", received.get(0).text());
+            assertEquals("despues", received.get(1).text());
+        } finally {
+            sink.stop();
+        }
     }
 
     @Test
