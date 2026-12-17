@@ -144,7 +144,7 @@ alineación con ADR-031 y se corrige en el rediseño del pipeline.
 3. `verification-metadata.xml` y `dependencyLocking` cubren las dependencias; `checkLocks` forma
    parte del gate.
 4. Los tokens sensibles se guardan en `char[]` y se limpian con `Arrays.fill('\0')` tras su uso.
-5. `MiniEscape` escapa `< > \ { } [ ] ( ) # @`.
+5. `MiniEscape` escapa los caracteres con significado sintáctico en MiniMessage: `<` y `\`.
 6. `HttpTransport` aplica protección SSRF: rechaza rangos privados, loopback, link-local, multicast
    y patrones denegados configurables; resuelve por `getAllByName()` y no confía en el primer
    registro.

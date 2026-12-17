@@ -1,0 +1,42 @@
+name: Nightly property campaign
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  property-campaign:
+    runs-on: ubuntu-latest
+    env:
+      JAVA_VERSION: '21'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run property-based campaign
+        run: ./gradlew propertyCampaign -PpropertyCampaign=true --rerun-tasks --no-daemon
+
+      - name: Verify architecture and lockfiles
+        run: ./gradlew checkArchitecture checkLocks --no-daemon
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: property-campaign-reports
+          path: src/*/build/reports/tests/test
+          retention-days: 7

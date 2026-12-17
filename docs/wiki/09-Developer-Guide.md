@@ -458,6 +458,9 @@ public void benchmarkTemplateRendering() {
 # Run tests
 ./gradlew test
 
+# Run the property-based campaign (10,000 tries per property)
+./gradlew propertyCampaign -PpropertyCampaign=true --rerun-tasks --no-daemon
+
 # Publish to mavenLocal
 ./gradlew publishToMavenLocal
 

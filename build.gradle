@@ -79,6 +79,27 @@ subprojects {
     }
 }
 
+def propertyCampaign = providers.gradleProperty('propertyCampaign')
+    .map { it.toString().toBoolean() }
+    .getOrElse(false)
+
+subprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'jqwik.database',
+            layout.buildDirectory.file('jqwik-database').get().asFile.absolutePath
+        if (propertyCampaign) {
+            systemProperty 'jqwik.tries.default', '10000'
+        }
+    }
+}
+
+tasks.register('propertyCampaign') {
+    group = 'verification'
+    description = 'Ejecuta la campaña de property-based tests; usa -PpropertyCampaign=true para 10000 intentos'
+    dependsOn ':src:textformatter:test', ':src:messages:test',
+        ':src:iflow-16:test', ':src:iflow-wasm:test'
+}
+
 // Architecture guard: neutral modules must not import platform SDKs or host
 // internals. Adapters are allowlisted only for the SDK they adapt.
 tasks.register('checkArchitecture') {

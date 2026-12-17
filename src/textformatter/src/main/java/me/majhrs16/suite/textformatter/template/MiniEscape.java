@@ -3,18 +3,13 @@ package me.majhrs16.suite.textformatter.template;
 /**
  * Deterministic escaping of user/placeholder text so it is never interpreted
  * as MiniMessage markup.
- * <p>
- * Escapes characters that have special meaning in MiniMessage:
- * </p>
+ * <p>Escapes every character with syntactic meaning in MiniMessage:</p>
  * <ul>
- *   <li>{@code <} {@code >} — tag delimiters</li>
+ *   <li>{@code <} — starts a tag</li>
  *   <li>{@code \} — escape character</li>
- *   <li>{@code {}} — component/placeholder delimiters</li>
- *   <li>{@code []} — hover/click event delimiters</li>
- *   <li>{@code ()} — grouping</li>
- *   <li>{@code #} — hex color prefix</li>
- *   <li>{@code @} — mention/reference prefix</li>
  * </ul>
+ * <p>Escaping any other character would leave a visible backslash because
+ * MiniMessage only consumes escapes before {@code <} and {@code \}.</p>
  */
 public final class MiniEscape {
 
@@ -32,16 +27,7 @@ public final class MiniEscape {
             char c = value.charAt(i);
             switch (c) {
                 case '<':
-                case '>':
                 case '\\':
-                case '{':
-                case '}':
-                case '[':
-                case ']':
-                case '(':
-                case ')':
-                case '#':
-                case '@':
                     escaped.append('\\').append(c);
                     break;
                 default:

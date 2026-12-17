@@ -53,7 +53,7 @@ class CrossLanguageGoldenTest {
         String[] expects = {
             "Steve: hola",
             "✓ Steve » ñandú ✦",
-            "<bold\\>x</bold\\>",
+            "<bold>x</bold>",
             "%unknown_token% y",
             "eco"
         };

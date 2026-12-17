@@ -3,7 +3,12 @@
 # This file is expected to be part of source control.
 com.dylibso.chicory:runtime:1.4.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
 com.dylibso.chicory:wasm:1.4.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
-org.apiguardian:apiguardian-api:1.1.2=testCompileClasspath
+net.jqwik:jqwik-api:1.8.5=testCompileClasspath,testRuntimeClasspath
+net.jqwik:jqwik-engine:1.8.5=testRuntimeClasspath
+net.jqwik:jqwik-time:1.8.5=testCompileClasspath,testRuntimeClasspath
+net.jqwik:jqwik-web:1.8.5=testCompileClasspath,testRuntimeClasspath
+net.jqwik:jqwik:1.8.5=testCompileClasspath,testRuntimeClasspath
+org.apiguardian:apiguardian-api:1.1.2=testCompileClasspath,testRuntimeClasspath
 org.jacoco:org.jacoco.agent:0.8.12=jacocoAgent,jacocoAnt
 org.jacoco:org.jacoco.ant:0.8.12=jacocoAnt
 org.jacoco:org.jacoco.core:0.8.12=jacocoAnt

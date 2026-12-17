@@ -177,5 +177,5 @@ Templates intentionally have no `<expr>` or `${...}` scripting step. Policy deci
 |-----|-------|----------|
 | **B-04** | İ (U+0130) corruption in `<tr>` span search | `TemplateRenderer.findSpans()` — uses `Pattern.CASE_INSENSITIVE` instead of `toLowerCase()` |
 | **B-05** | Translation output not re-escaped | `TemplateRenderer.translateSpan()` — applies `MiniEscape.escape()` to translated text |
-| **SEC** | `MiniEscape` complete (10 chars: `< > \ { } [ ] ( ) # @`) | `MiniEscape.escape()` — prevents MiniMessage injection |
+| **SEC** | `MiniEscape` completo (2 chars: `<`, `\`) | `MiniEscape.escape()` — prevents MiniMessage injection |
 | **SEC** | No inline expression evaluator | Removed legacy SpEL path; the only executable policy surface is the iFlow VM |

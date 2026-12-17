@@ -154,7 +154,7 @@ class TemplateRendererTest {
             Template.of("%content%"),
             context("<b>bold</b>", Language.EN, Language.ES, false));
 
-        assertEquals("<b\\>bold</b\\>", result);
+        assertEquals("<b>bold</b>", result);
     }
 
     @Test

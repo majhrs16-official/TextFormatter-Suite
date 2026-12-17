@@ -46,6 +46,13 @@ Estado verificado:
   tres contextos y round-robin). La suite y el gate están verdes.
 - **`iflow-wasm`:** W1–W3 cerrados (contrato, runtime, router con SHA-256 y hot-reload). W3.5
   cerrado: paridad de contrato v3, matriz ejecutable y entrega N de `Formats`.
+- **T6 — Fuzzing/property-based:** cerrado con jqwik 1.8.5 y pruebas de propiedades en
+  `MiniEscapePropertyTest`, `MessagesCatalogPropertyTest`, `ProgramImagePropertyTest` y
+  `WasmModuleLoaderPropertyTest`. La campaña nocturna `.github/workflows/nightly.yml` ejecuta
+  `./gradlew propertyCampaign -PpropertyCampaign=true --rerun-tasks --no-daemon` con 10 000
+  intentos por propiedad. La propiedad de escape destapó que `MiniEscape` escapaba caracteres sin
+  significado sintáctico en MiniMessage y los renderizaba con barra visible; queda limitado a `<`
+  y `\` (ADR-003 actualizado).
 - **`iflow-firewall`:** motor legacy independiente con SpEL; no es shim ni compite con el hub.
 - **Pipeline y sync:** ADR-036 implementado en su alcance; `outputs`/`outputs-parallel` están
   implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
@@ -69,7 +76,8 @@ Estado verificado:
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
-| **T5–T7** | Pendientes | Regresión bug→test, fuzzing y JMH | Ninguno | Este PLAN |
+| **T5/T7** | Pendientes | Regresión bug→test y JMH | Ninguno | Este PLAN |
+| **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
 
 ## V4 — `iflow-32`
@@ -569,12 +577,12 @@ la persona indique. Las correcciones son trabajo aparte; si son P0/P1, llevan te
 ## Tests T5–T7 y cobertura
 
 T0–T4 están cerrados: inventario, scaffold, gates por módulo, contratos SPI/API e integración por
-dominio. Quedan:
+dominio. Alcance y estado:
 
 - **T5 — Regresión:** cada bug/fix P0/P1 de `AUDITORIA.md` y cada commit `fix:` tiene un test que
   falla sin el fix y pasa con él. Matriz bug→test inline en este PLAN.
-- **T6 — Fuzzing/property-based:** `textformatter`, `messages`, bytecode `iflow-16` y loader
-  `iflow-wasm` con jqwik o JUnit-Quickcheck; campañas nocturnas.
+- **T6 — Fuzzing/property-based (cerrado):** `textformatter`, `messages`, bytecode `iflow-16` y
+  loader `iflow-wasm` con jqwik 1.8.5; campaña nocturna con 10 000 intentos por propiedad.
 - **T7 — Performance/soak:** `loadtest` y `performance` con JMH, umbrales de regresión p99,
   throughput y heap; alerta si la regresión supera 10 %.
 

@@ -29,6 +29,7 @@ dependencies {
     testImplementation project(':src:kernel')
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'net.jqwik:jqwik:1.8.5'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

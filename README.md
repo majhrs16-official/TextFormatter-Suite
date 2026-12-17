@@ -27,7 +27,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | Funcionalidad | Estado | Evidencia |
 |---------------|--------|-----------|
 | **Arquitectura hexagonal (core-api + SPI)** | ✅ Implementada y probada | `core-api` compila sin dependencias; los puntos de extensión usan ServiceLoader; tests de kernel/module loading pasan |
-| **Motor de formateo MiniMessage (`textformatter`)** | ✅ Implementada y probada | `TemplateRenderer`, `MiniEscape` (10 chars), `ChannelRegistry`, `<tr>` tags; 47 tests |
+| **Motor de formateo MiniMessage (`textformatter`)** | ✅ Implementada y probada | `TemplateRenderer`, `MiniEscape` (2 chars: `<`, `\`), `ChannelRegistry`, `<tr>` tags; 70 tests |
 | **Motor de reglas iFlow (VM)** | ✅ l16 soportada; l32 integrada (V4 cerrado) | `iflow-16`: VM 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2 y fuel (428 tests). `iflow-32`: VM v3 de 32 bits con ROM/ISA/MMU/`HOST` v3, quantum y watchdog, V3-2 multicore, V4 completo (loader + hub/Router, bus de eventos V4-2, V4-3a.1, V4-3b, V4-4 y aceptación V4), scheduler guest con timer IRQ 0 y round-robin (`GuestSchedulerTest`), backend `.flowasm` v3 `iflow-as -f iflow-32`, 354 tests |
 | **Traducción Google (gtranslate)** | ✅ Implementada y probada | Web scraping con UA rotation, rate limit, concatena todos segmentos; 32 tests |
 | **Traducción LibreTranslate (ltranslate)** | ✅ Implementada y probada | Self-hosted/público, long-poll, tokens `char[]`; 38 tests |
@@ -48,7 +48,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Web Editor** | ⚠️ Funcional con deuda visual/funcional | Tests unitarios (StateStore, model, validate, version labels) + harnesses integración (canvas, preview, import/export ZIP, i18n EN/ES, undo/redo, docking); `npm run check` verde, pero la UI **no se considera estable** |
 | **Config schema v2.2 (single-source)** | ✅ Sincronizado | `ConfigPath` enum → `paths.json`/`js/paths.js`/`js/model.js` via `ConfigSchemaGenerator`; `verifySchema` en CI (56 paths) |
 | **Dependency Verification** | ✅ Activa con excepciones documentadas | 44 lockfiles (root + 43 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `fabric-host` quedan fuera porque Loom remapea artefactos localmente |
-| **Security Sprint 3** | ✅ Controles implementados | Tokens `char[]`, MiniEscape 10 chars, PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
+| **Security Sprint 3** | ✅ Controles implementados | Tokens `char[]`, MiniEscape 2 chars (`<`, `\`), PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
 | **Tests E2E pipeline completo** | ❌ Pendiente | Chat → iFlow → format → delivery en servidor real; 12 tests E2E unitarios existen pero requieren servidor real para validación completa |
 | **GitHub Releases / publicación** | ❌ Denegado por decisión | No se publicarán releases ni tags mientras el proyecto siga en desarrollo; distribución vía source/build local. Ver [`docs/workdir/PLAN.md`](docs/workdir/PLAN.md) |
 | **gradle.lockfile portable** | ⚠️ Parcial | Lockfiles existen pero reproducibilidad cross-platform no verificada exhaustivamente |
@@ -164,7 +164,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 ### Formateo y routing
 | Módulo | Propósito | Estado |
 |--------|-----------|--------|
-| `textformatter` | MiniMessage engine, `TemplateRenderer`, `ChannelRegistry`, `<tr>` translation, `MiniEscape` | ✅ Probado (47 tests) |
+| `textformatter` | MiniMessage engine, `TemplateRenderer`, `ChannelRegistry`, `<tr>` translation, `MiniEscape` | ✅ Probado (70 tests) |
 | `iflow` | Hub de selección: publica `IflowHub`/`Router` y elige un backend entre `iflow-firewall`, `iflow-16`, `iflow-32` e `iflow-wasm` con fallback priorizado; nunca cruza entre las dos líneas VM. `iflow-32` publica backend desde V4 | ✅ Probado (35 tests) |
 | `iflow-16` | VM legacy de 16 bits y 64 KB, SoftMMU 4 KB, bytecode `.flow` v2, `HOST` v2 y fuel; línea soportada por retrocompatibilidad | ✅ Probado (428 tests) |
 | `iflow-32` | VM v3 de 32 bits: ROM `FLOWROM`, ISA v3, MMU paginada, bus MMIO, dispositivos, ABI `HOST` v3, quantum de preempción, watchdog configurable, `CORE_COUNT`/`COREID`/`SYSINFO`, atómicas, PIC por core, IPI y `TARGET`; `MachineMemory`/`CoreMemory`/`MachineRuntime`, journal concurrente por `MIDENT`, backend `.flowasm` v3 y kernel guest con loader dinámico, bus de eventos en userspace y router V4. V4 completo: V4-3a.1 (`PIDENT` u32, bus + N políticas sin tope de 64/63, tablas y frames dinámicos), V4-3b (paralelismo entre eventos), V4-4 y aceptación V4; scheduler guest con timer IRQ 0 y round-robin | ✅ Integrado (354 tests) |

@@ -8,7 +8,7 @@ class MiniEscapeTest {
 
     @Test
     void escapesTags() {
-        assertEquals("\\<tr\\>\\</tr\\>", MiniEscape.escape("<tr></tr>"));
+        assertEquals("\\<tr>\\</tr>", MiniEscape.escape("<tr></tr>"));
     }
 
     @Test
@@ -23,8 +23,13 @@ class MiniEscapeTest {
 
     @Test
     void escapesTagsAndBackslashesTogether() {
-        // Input (after Java unescaping): <<b>\</b>>  → every <, > and \ is escaped.
+        // Input (after Java unescaping): <<b>\</b>>  → only < and \ need escaping.
         String escaped = MiniEscape.escape("<<b>\\</b>>");
-        assertEquals("\\<\\<b\\>\\\\\\</b\\>\\>", escaped);
+        assertEquals("\\<\\<b>\\\\\\</b>>", escaped);
+    }
+
+    @Test
+    void leavesOtherPunctuationUnescaped() {
+        assertEquals("> {} [] () # @", MiniEscape.escape("> {} [] () # @"));
     }
 }
