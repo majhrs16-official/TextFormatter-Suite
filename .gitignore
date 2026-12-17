@@ -36,3 +36,6 @@ __pycache__/
 *.orig
 *.rej
 *.tmp
+
+# graphify
+graphify-out/
