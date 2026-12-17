@@ -21,6 +21,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -58,6 +60,16 @@ class HttpSinkTest {
 
     private static String webhookUrl(HttpServer server) {
         return "http://localhost:" + server.getAddress().getPort() + "/webhook";
+    }
+
+    private static List<String> headerValues(
+            Map<String, List<String>> headers, String name) {
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue();
+            }
+        }
+        return List.of();
     }
 
     private static Message message(String text) {
@@ -160,6 +172,98 @@ class HttpSinkTest {
         } finally {
             sink.stop();
             webhook.stop(0);
+        }
+    }
+
+    @Test
+    void webhookSendSupportsConfiguredMethodAndHeaders() throws Exception {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        AtomicReference<Map<String, List<String>>> headers = new AtomicReference<>();
+        HttpServer webhook = HttpServer.create(new InetSocketAddress(0), 0);
+        webhook.createContext("/webhook", exchange -> {
+            method.set(exchange.getRequestMethod());
+            body.set(new String(exchange.getRequestBody().readAllBytes(),
+                StandardCharsets.UTF_8));
+            Map<String, List<String>> captured = new LinkedHashMap<>();
+            exchange.getRequestHeaders().forEach(
+                (key, values) -> captured.put(key, List.copyOf(values)));
+            headers.set(captured);
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
+        webhook.start();
+        HttpSink sink = new HttpSink(
+            webhookUrl(webhook), 0, "/hook", "127.0.0.1", null, null);
+        try {
+            SyncResult result = sink.invoke(nativeCall(
+                "webhook.send",
+                Map.<String, Object>of(
+                    "payload", Map.of("event", "update"),
+                    "method", "patch",
+                    "headers", Map.of(
+                        "Authorization", "Bearer token",
+                        "X-Trace", "abc",
+                        "Content-Type", "application/json; charset=UTF-8")),
+                PROGRAM));
+
+            assertTrue(result instanceof SyncResult.Ok, result.toString());
+            assertEquals("PATCH", method.get());
+            assertTrue(body.get().contains("\"event\":\"update\""));
+            assertEquals(List.of("abc"), headerValues(headers.get(), "X-Trace"));
+            assertEquals(List.of("Bearer token"),
+                headerValues(headers.get(), "Authorization"));
+            assertEquals(List.of("application/json; charset=UTF-8"),
+                headerValues(headers.get(), "Content-Type"));
+
+            SyncResult defaultResult = sink.invoke(nativeCall(
+                "webhook.send",
+                Map.<String, Object>of("payload", Map.of("event", "default")),
+                PROGRAM));
+
+            assertTrue(defaultResult instanceof SyncResult.Ok, defaultResult.toString());
+            assertEquals("POST", method.get());
+            assertTrue(body.get().contains("\"event\":\"default\""));
+            assertEquals(List.of("application/json"),
+                headerValues(headers.get(), "Content-Type"));
+        } finally {
+            sink.stop();
+            webhook.stop(0);
+        }
+    }
+
+    @Test
+    void webhookSendRejectsInvalidMethodAndHeadersWithoutNetwork() {
+        HttpSink sink = new HttpSink(
+            "http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);
+        Map<String, Object> duplicateHeaders = new LinkedHashMap<>();
+        duplicateHeaders.put("X-Test", "a");
+        duplicateHeaders.put("x-test", "b");
+        try {
+            List<Map<String, Object>> invalidArgs = List.of(
+                Map.of("payload", Map.of("k", "v"), "method", "GET"),
+                Map.of("payload", Map.of("k", "v"), "method", "BAD METHOD"),
+                Map.of("payload", Map.of("k", "v"), "method", 1),
+                Map.of("payload", Map.of("k", "v"), "headers", "nope"),
+                Map.of("payload", Map.of("k", "v"),
+                    "headers", Map.of("Bad Name", "v")),
+                Map.of("payload", Map.of("k", "v"),
+                    "headers", Map.of("Host", "evil")),
+                Map.of("payload", Map.of("k", "v"),
+                    "headers", Map.of("X-Test", "a\r\nb")),
+                Map.of("payload", Map.of("k", "v"),
+                    "headers", Map.of("X-Test", " ")),
+                Map.of("payload", Map.of("k", "v"),
+                    "headers", Map.of("X-Test", 1)),
+                Map.of("payload", Map.of("k", "v"), "headers", duplicateHeaders));
+
+            for (Map<String, Object> args : invalidArgs) {
+                SyncResult result = sink.invoke(nativeCall("webhook.send", args, PROGRAM));
+                assertTrue(result instanceof SyncResult.InvalidArgument,
+                    () -> args + " produced " + result);
+            }
+        } finally {
+            sink.stop();
         }
     }
 

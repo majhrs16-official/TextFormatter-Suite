@@ -68,7 +68,7 @@
 ### sync-http
 | Component | Role |
 |-----------|------|
-| `HttpSink` | Implements `SyncSink`: POST JSON to the webhook, expose the inbound endpoint, publish the LCM plus `webhook.send`/`endpoint.info` and execute them |
+| `HttpSink` | Implements `SyncSink`: send JSON to the webhook, expose the inbound endpoint, publish the LCM plus `webhook.send`/`endpoint.info` and execute them |
 | `HttpConfig` | Reads `config/sync-http/config.yml` |
 | `SyncHttpActivator` | Registers/unregisters `HttpSink` with the running bus |
 | `SyncHttpModule` | Legacy kernel descriptor publishing the `sync-sink` capability |
@@ -82,11 +82,18 @@ without touching the network.
 
 | Action | Kind | Arguments | Result |
 |---|---|---|---|
-| `webhook.send` | `WRITE` | `payload` (`OBJECT`, required) | `Ok` on 2xx |
+| `webhook.send` | `WRITE` | `payload` (`OBJECT`, required), optional `method` (`STRING`), optional `headers` (`OBJECT`, secret) | `Ok` on 2xx |
 | `endpoint.info` | `READ` | none | `Ok` with the endpoint description |
 
 `webhook.send` serializes the neutral `OBJECT` payload as the JSON body and
-posts it to the configured webhook. `endpoint.info` describes the local
+sends it to the configured webhook. `method` defaults to `POST` and accepts
+`POST`, `PUT`, `PATCH` or `DELETE` (case-insensitive). `headers` is an object
+of non-blank string values; names must be valid HTTP tokens, duplicate names
+(case-insensitive) are rejected, and restricted transport headers
+(`Connection`, `Content-Length`, `Expect`, `Host`, `Transfer-Encoding`,
+`Upgrade`) are refused. `Content-Type` defaults to `application/json` and can
+be overridden by `headers`. Invalid arguments return `InvalidArgument` without
+touching the network. `endpoint.info` describes the local
 endpoint and the outbound target without exposing secrets: no token, no HMAC
 secret, and no path or query from the webhook URL.
 
@@ -159,7 +166,7 @@ SyncBus.invoke(SyncCall)
          ↓
 HttpSink.invoke(call)
          ↓
-webhook.send → POST outboundUrl with the neutral payload
+webhook.send → configured method (default POST) to outboundUrl with the neutral payload
 endpoint.info → in-memory description of the endpoint (no network)
 ```
 
@@ -188,9 +195,10 @@ packages, verifies the sink is registered, then unloads `sync-http` and checks
 that the running bus is empty.
 
 `HttpSinkTest` covers the published surface, the neutral `webhook.send`
-payload, `Denied` for `Principal.Official`, `Unsupported` for an action the
-backend does not declare, invalid arguments (no network), the full status
-mapping (400/401/403/404/409/429/500/503), `Retry-After` in milliseconds,
+payload, configured methods and headers, `Denied` for `Principal.Official`,
+`Unsupported` for an action the backend does not declare, invalid arguments
+(no network), the full status mapping
+(400/401/403/404/409/429/500/503), `Retry-After` in milliseconds,
 `endpoint.info` without secrets, a stopped sink, and the `stop()` → `start()`
 restart that recreates the client and executor.
 

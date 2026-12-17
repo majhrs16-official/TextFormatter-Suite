@@ -316,11 +316,17 @@ missing message or chat as HTTP 400, so a `not found` description maps to
 
 | Action | Kind | Arguments |
 |---|---|---|
-| `http.webhook.send` | `WRITE` | `payload` (`OBJECT`, required) |
+| `http.webhook.send` | `WRITE` | `payload` (`OBJECT`, required), optional `method` (`STRING`), optional `headers` (`OBJECT`) |
 | `http.endpoint.info` | `READ` | none |
 
-`webhook.send` posts the neutral `OBJECT` payload as the JSON body to the
-configured webhook. `endpoint.info` describes the local inbound endpoint and the
+`webhook.send` sends the neutral `OBJECT` payload as the JSON body to the
+configured webhook. `method` defaults to `POST` and accepts `POST`, `PUT`,
+`PATCH` or `DELETE`; `headers` is an object of string values with valid HTTP
+header names, no case-insensitive duplicates, and no restricted transport
+headers (`Connection`, `Content-Length`, `Expect`, `Host`, `Transfer-Encoding`,
+`Upgrade`). `Content-Type` defaults to `application/json` and can be overridden
+through `headers`. Invalid method or headers return `InvalidArgument` without
+network access. `endpoint.info` describes the local inbound endpoint and the
 outbound target without exposing secrets: no token, no HMAC secret, and no path
 or query from the webhook URL. HTTP statuses map to explicit results: 2xx →
 `Ok`, 400 → `InvalidArgument`, 401/403 → `HostFailure`, 404 → `NotFound`, 409 →

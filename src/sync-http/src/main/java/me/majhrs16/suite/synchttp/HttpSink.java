@@ -35,6 +35,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -71,6 +72,9 @@ public final class HttpSink implements SyncSink {
     private static final String WEBHOOK_SEND = "webhook.send";
     private static final String ENDPOINT_INFO = "endpoint.info";
     private static final Set<String> NATIVE_ACTIONS = Set.of(WEBHOOK_SEND, ENDPOINT_INFO);
+    private static final Set<String> ALLOWED_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
+    private static final Set<String> RESTRICTED_HEADERS = Set.of(
+        "connection", "content-length", "expect", "host", "transfer-encoding", "upgrade");
     private static final SyncSurface SURFACE = buildSurface();
 
     private final URI outboundUri;
@@ -151,7 +155,7 @@ public final class HttpSink implements SyncSink {
             return new SyncResult.Ok(endpointInfo());
         }
         try {
-            return map(execute(payloadOf(call)));
+            return map(execute(methodOf(call), payloadOf(call), headersOf(call)));
         } catch (IllegalArgumentException invalid) {
             return new SyncResult.InvalidArgument(invalid.getMessage());
         } catch (JSONException invalidJson) {
@@ -227,7 +231,7 @@ public final class HttpSink implements SyncSink {
     @Override
     public void send(Message message) throws IOException, InterruptedException {
         String body = me.majhrs16.suite.transport.MessageCodec.toJson(message).toString();
-        HttpResponse<String> response = execute(body);
+        HttpResponse<String> response = execute("POST", body, Map.of());
         if (response.statusCode() >= 400) {
             throw new IOException("webhook HTTP " + response.statusCode());
         }
@@ -236,19 +240,32 @@ public final class HttpSink implements SyncSink {
     /**
      * Posts a JSON body to the configured webhook.
      *
-     * @param json serialized payload
+     * @param method  HTTP method, normalized by the caller
+     * @param json    serialized payload
+     * @param headers extra request headers (empty for the LCM path)
      * @return the raw response, including non-2xx statuses
      * @throws IOException when the sink is stopped or the network fails
      */
-    private HttpResponse<String> execute(String json) throws IOException, InterruptedException {
+    private HttpResponse<String> execute(
+            String method, String json, Map<String, String> headers)
+            throws IOException, InterruptedException {
         HttpClient current = client;
         if (current == null) {
             throw new IOException("http sink is stopped");
         }
-        HttpRequest request = HttpRequest.newBuilder(outboundUri)
-            .timeout(Duration.ofSeconds(10))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(outboundUri)
+            .timeout(Duration.ofSeconds(10));
+        String contentType = "application/json";
+        for (Map.Entry<String, String> header : headers.entrySet()) {
+            if ("content-type".equalsIgnoreCase(header.getKey())) {
+                contentType = header.getValue();
+            } else {
+                builder.header(header.getKey(), header.getValue());
+            }
+        }
+        HttpRequest request = builder
+            .header("Content-Type", contentType)
+            .method(method, HttpRequest.BodyPublishers.ofString(json))
             .build();
         return current.send(request, HttpResponse.BodyHandlers.ofString());
     }
@@ -429,7 +446,10 @@ public final class HttpSink implements SyncSink {
         actions.add(new SyncActionSpec(
             WEBHOOK_SEND,
             ActionKind.WRITE,
-            List.of(SyncParamSpec.required("payload", SyncValueType.OBJECT)),
+            List.of(
+                SyncParamSpec.required("payload", SyncValueType.OBJECT),
+                SyncParamSpec.optional("method", SyncValueType.STRING),
+                SyncParamSpec.secret("headers", SyncValueType.OBJECT, false)),
             null,
             false,
             15_000));
@@ -460,6 +480,66 @@ public final class HttpSink implements SyncSink {
             json.put(key, JSONObject.wrap(entry.getValue()));
         }
         return json.toString();
+    }
+
+    private static String methodOf(SyncCall call) {
+        Object value = call.args().get("method");
+        if (value == null) {
+            return "POST";
+        }
+        if (!(value instanceof String raw) || raw.isBlank()) {
+            throw new IllegalArgumentException(
+                "'method' must be one of " + ALLOWED_METHODS);
+        }
+        String method = raw.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_METHODS.contains(method)) {
+            throw new IllegalArgumentException(
+                "'method' must be one of " + ALLOWED_METHODS);
+        }
+        return method;
+    }
+
+    private static Map<String, String> headersOf(SyncCall call) {
+        Object value = call.args().get("headers");
+        if (value == null) {
+            return Map.of();
+        }
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException(
+                "'headers' must be an object of string values");
+        }
+        Map<String, String> headers = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!(entry.getKey() instanceof String name) || name.isBlank()) {
+                throw new IllegalArgumentException(
+                    "'headers' names must be non-blank strings");
+            }
+            if (!name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) {
+                throw new IllegalArgumentException(
+                    "'headers' contains an invalid header name: " + name);
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (RESTRICTED_HEADERS.contains(lower)) {
+                throw new IllegalArgumentException(
+                    "'headers' must not set restricted header: " + name);
+            }
+            if (!(entry.getValue() instanceof String headerValue) || headerValue.isBlank()) {
+                throw new IllegalArgumentException(
+                    "'headers." + name + "' must be a non-blank string");
+            }
+            if (headerValue.indexOf('\r') >= 0 || headerValue.indexOf('\n') >= 0) {
+                throw new IllegalArgumentException(
+                    "'headers." + name + "' must not contain line breaks");
+            }
+            for (String existing : headers.keySet()) {
+                if (existing.equalsIgnoreCase(name)) {
+                    throw new IllegalArgumentException(
+                        "'headers' contains duplicate header names");
+                }
+            }
+            headers.put(name, headerValue);
+        }
+        return headers;
     }
 
     /**
