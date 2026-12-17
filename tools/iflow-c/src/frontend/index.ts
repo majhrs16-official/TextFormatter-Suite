@@ -16,5 +16,5 @@ export type {
   TokenKind,
 } from './token';
 export type { ParseResult } from './parser';
-export type { PreprocessOptions, PreprocessResult } from './preprocessor';
+export type { PreprocessOptions, PreprocessResult, PredefinedMacro } from './preprocessor';
 export type * from './ast';

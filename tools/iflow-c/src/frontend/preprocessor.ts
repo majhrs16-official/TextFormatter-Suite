@@ -19,11 +19,21 @@ import { lex } from './lexer';
 import { evaluateExpression } from './pp-expression';
 import type { Token } from './token';
 
+export interface PredefinedMacro {
+  readonly name: string;
+  /** Replacement tokens; defaults to `1` for a command-line define. */
+  readonly value?: string;
+  /** When true, removes a predefined macro instead of defining it. */
+  readonly undefine?: boolean;
+}
+
 export interface PreprocessOptions {
   readonly includePaths?: readonly string[];
   /** Returns undefined when the file does not exist. Defaults to `fs`. */
   readonly readFile?: (file: string) => string | undefined;
   readonly maxIncludeDepth?: number;
+  /** Ordered command-line -D/-U operations applied before the source. */
+  readonly predefined?: readonly PredefinedMacro[];
 }
 
 export interface PreprocessResult {
@@ -96,6 +106,51 @@ class Preprocessor {
       }
     });
     this.maxIncludeDepth = options.maxIncludeDepth ?? 32;
+    for (const entry of options.predefined ?? []) {
+      this.applyPredefined(entry);
+    }
+  }
+
+  private applyPredefined(entry: PredefinedMacro): void {
+    const location: SourceLocation = {
+      file: '<command-line>',
+      line: 1,
+      column: 1,
+    };
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.name)) {
+      this.error(location, `invalid macro name '${entry.name}'`);
+      return;
+    }
+    if (entry.undefine === true) {
+      this.macros.delete(entry.name);
+      return;
+    }
+    const value = entry.value ?? '1';
+    const lexed = lex(value, '<command-line>');
+    if (lexed.diagnostics.length > 0) {
+      this.diagnostics.push(...lexed.diagnostics);
+      return;
+    }
+    const body: Token[] = [];
+    for (const token of lexed.tokens) {
+      if (token.kind === 'newline' || token.kind === 'eof') {
+        continue;
+      }
+      body.push({
+        ...token,
+        file: '<command-line>',
+        line: 1,
+        column: 1,
+        startOfLine: false,
+      });
+    }
+    this.macros.set(entry.name, {
+      name: entry.name,
+      functionLike: false,
+      params: [],
+      body,
+      location,
+    });
   }
 
   run(source: string, file: string): PreprocessResult {

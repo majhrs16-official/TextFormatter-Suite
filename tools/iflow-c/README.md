@@ -1,6 +1,6 @@
 # iflow-c — compilador C11 freestanding para iFlow v3
 
-> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados. C3 cerrado: `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita) y superficie `stdatomic.h` con intercambio/CAS/fetch públicos.
+> **Estado**: C0 cerrado (contrato). C1 cerrado: lexer, preprocesador, parser, AST tipado y análisis semántico. C2 cerrado: IR de tres direcciones y backend `.flowasm` con slices escalar, de agregados, de 64 bits, de ensamblador inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados. C3 cerrado: `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita) y superficie `stdatomic.h` con intercambio/CAS/fetch públicos. C4 cerrado: `-O1` determinista, propagación local, plegado entero, DCE, peephole, robustez y diagnósticos internos. C5 cerrado: CLI `iflow-cc`, múltiples unidades de traducción y toolchain `.flowasm` v3.
 > **Ubicación**: `tools/iflow-c/`
 > **Lenguaje**: TypeScript (Node.js 18+)
 > **Autoridad**: ADR-023 y `docs/prompts/diseno/iflow-32-contract.md`
@@ -21,7 +21,8 @@ direcciones y un backend `.flowasm` v3 con slices escalar, de agregados, de
 64 bits, de ensamblador inline, atómicos de 1, 2, 4 y 8 bytes y soft-float
 binary32/binary64. C3 añade `crt0`, `libiflow` bajo demanda (`mem*`/`str*`,
 helpers de 64 bits y soft-float, arena explícita) y `stdatomic.h` con
-intercambio/CAS/fetch públicos.
+intercambio/CAS/fetch públicos. C4 añade la optimización local determinista y
+C5 el CLI `iflow-cc` con compilación de varias unidades de traducción.
 
 ## C2: slices escalar, de agregados, de 64 bits, asm inline, atómicos y soft-float
 
@@ -141,10 +142,63 @@ aritmética o conversiones flotantes de runtime.
 
 Las conversiones de runtime cubren entero↔flotante para 32 y 64 bits con signo
 y sin signo, y `float`↔`double`. Los inicializadores constantes se siguen
-plegando en lowering. C3 cubre `stdatomic.h`. Los inicializadores globales de
-agregados se aplanan a piezas de datos; una expresión agregada no constante, un
-inicializador agregado de archivo desde una expresión o un solapamiento parcial
-de designadores falla con `IFC0008`. C2 queda cerrado; el siguiente hito es C4.
+plegando en lowering. Los inicializadores globales de agregados se aplanan a
+piezas de datos; una expresión agregada no constante, un inicializador agregado
+de archivo desde una expresión o un solapamiento parcial de designadores falla
+con `IFC0008`.
+
+## C4: optimización `-O1` determinista
+
+`-O0` es la identidad. `-O1` ejecuta un punto fijo acotado sobre el IR de tres
+direcciones con propagación local de constantes y copias, plegado de operadores
+enteros, peepholes de identidad, eliminación de código muerto puro y poda de
+ramas y bloques inalcanzables. Los locales escalares cuya dirección no escapa
+se reenvían dentro del bloque y sus almacenes muertos se eliminan; un local
+cuyo puntero se pasa, se guarda o se usa en aritmética de punteros se trata
+como escapado.
+
+La optimización es conservadora por contrato:
+
+- las cargas y almacenes `volatile`, el ensamblador inline y todas las
+  operaciones atómicas se conservan y mantienen su orden;
+- la aritmética y las comparaciones flotantes no se pliegan, preservando
+  IEEE-754, `NaN`, infinitos y cero con signo;
+- la división y el resto enteros con divisor cero o desconocido no se pliegan
+  ni se eliminan, preservando el trap `DIVIDE_BY_ZERO`;
+- el plegado reproduce el ancho y el signo del IR (incluidos `_Bool`, las
+  conversiones estrechas y los enteros de 64 bits) sin explotar *undefined
+  behavior*;
+- dos ejecuciones producen el mismo `.flowasm`, `optimizeModule` no muta la
+  entrada y aplicarlo de nuevo es idempotente.
+
+La API pública expone `optimizeModule(module, 'O0' | 'O1')`; `emitModule` acepta
+además `optimization` para aplicar el mismo pase antes del lowering final.
+`test/optimizer/run.js` cubre plegado, propagación, DCE, peepholes, poda de
+ramas, bucles y `switch` reales, volatile, atómicos, asm, soft-float,
+determinismo, idempotencia y no mutación.
+
+## C5: CLI `iflow-cc`
+
+`src/cli.ts` implementa el contrato C0 con código de salida `0` para éxito, `1`
+para error de compilación o E/S y `2` para uso incorrecto. Acepta `-o`, `-I`,
+`-D`, `-U`, `-O0`, `-O1`, `--version` y `--help`, en forma separada o adjunta
+para las opciones con argumento. Sin `-o`, escribe el `.flowasm` en stdout;
+`-o -` hace lo mismo de forma explícita. `-D`/`-U` se aplican en orden de línea
+de comandos y `-` lee una unidad desde stdin.
+
+Cada archivo se preprocesa, parsea, analiza y baja como una unidad de
+traducción separada. Después se fusionan los módulos IR: los símbolos internos
+(`static` de archivo y nombres ocultos de cadenas, literales y `static` de
+bloque) se renombran por unidad, y una definición externa duplicada falla con
+`IFC0008`. El resultado es un único `.flowasm` v3 que el assembler v3 sigue
+siendo el único en codificar y convertir en ROM.
+
+`src/compile.ts` publica `compileSources`/`compileFiles` con las mismas
+opciones. Los errores inesperados del pipeline se convierten en un diagnóstico
+`IFC0009` localizado en lugar de terminar el proceso. `test/cli/run.js` ejecuta
+el CLI real y comprueba versión, ayuda, códigos de salida, diagnósticos,
+`-I`/`-D`/`-U`, `-O0`/`-O1`, stdout, `-o`, errores de sintaxis y la fusión de
+varias unidades con símbolos internos homónimos.
 
 ## Contrato C0
 
@@ -188,31 +242,38 @@ cd ../iflow-c
 npm install
 npm run build
 npm test
+
+# Compila una o varias unidades a un único .flowasm v3.
+node dist/cli.js -O1 -I include -D FEATURE=1 -o program.flowasm \
+  src/main.c src/helpers.c
 ```
 
 `npm test` ejecuta los tests de contrato, lexer, preprocesador, parser,
-semántico y backend sobre `dist/`. El runner de backend necesita el assembler v3
-compilado en `tools/iflow-compiler/dist/v3`; si falta, falla explícitamente. El
-runner de contrato verifica tamaños, alineación, registros, pila, retornos,
-features, exclusiones, diagnósticos, CLI y determinismo. El runner del lexer
-cubre tokens, ubicaciones, comentarios, empalmes de línea, trígrafos, dígrafos,
-prefijos de literal, nombres universales y errores explícitos. El runner del
-preprocesador cubre macros de objeto/función, `#`/`##`, includes,
-`#pragma once`, guardas, condicionales, expresiones y errores explícitos. El
-runner del parser cubre declaradores, typedefs y su sombreado, agregados,
-inicializadores, expresiones, control de flujo, `_Static_assert`, asm inline y
-los diagnósticos de exclusión y sintaxis. El runner semántico cubre tipos,
-layouts, ámbitos, linkage, expresiones, conversiones, inicializadores, elisión
-de llaves, designadores, control de flujo, asm inline, `_Static_assert` y los
-diagnósticos con fase y ubicación. Los runners de backend cubren el IR, las
-exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
+semántico, backend, optimizador y CLI sobre `dist/`. El runner de backend
+necesita el assembler v3 compilado en `tools/iflow-compiler/dist/v3`; si falta,
+falla explícitamente. El runner de contrato verifica tamaños, alineación,
+registros, pila, retornos, features, exclusiones, diagnósticos, CLI y
+determinismo. El runner del lexer cubre tokens, ubicaciones, comentarios,
+empalmes de línea, trígrafos, dígrafos, prefijos de literal, nombres universales
+y errores explícitos. El runner del preprocesador cubre macros de objeto/función,
+`#`/`##`, includes, `#pragma once`, guardas, condicionales, expresiones y errores
+explícitos. El runner del parser cubre declaradores, typedefs y su sombreado,
+agregados, inicializadores, expresiones, control de flujo, `_Static_assert`, asm
+inline y los diagnósticos de exclusión y sintaxis. El runner semántico cubre
+tipos, layouts, ámbitos, linkage, expresiones, conversiones, inicializadores,
+elisión de llaves, designadores, control de flujo, asm inline, `_Static_assert`
+y los diagnósticos con fase y ubicación. Los runners de backend cubren el IR,
+las exclusiones explícitas, el frame, el ABI de llamadas, los enteros de 64 bits,
 datos/`.bss`, cadenas, inicialización y copia de agregados, ensamblador inline
 con ejecución real, atómicos de 1, 2, 4 y 8 bytes en IR y ejecución (incluida
 la extensión `.D` del ensamblador y del intérprete ISA), la ejecución de los
 helpers de 64 bits contra aritmética `BigInt`, la aritmética y conversiones
 soft-float ejecutadas con el intérprete ISA, la arena explícita, el enlace
 selectivo de `libiflow`, determinismo y la aceptación real del `.flowasm` por el
-assembler v3.
+assembler v3. El runner del optimizador compara `-O0`/`-O1`, ejecuta los
+programas en el intérprete y verifica los límites de volatile, atómicos,
+soft-float, división y determinismo. El runner del CLI comprueba códigos de
+salida, diagnósticos, opciones, stdout, `-o` y la fusión de varias unidades.
 
 ## Fases
 
@@ -222,8 +283,8 @@ assembler v3.
 | C1 | Preprocesador, lexer, parser, AST tipado y semántico | Cerrado |
 | C2 | IR de tres direcciones y backend `.flowasm` | Cerrado: slices escalar, de agregados, de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float |
 | C3 | ABI, `libiflow`, `crt0`, `stdatomic.h` y consolidación de helpers | Cerrado: `crt0`, `libiflow` bajo demanda (mem/str, helpers de 64 bits y soft-float, arena explícita) y `stdatomic.h` |
-| C4 | `-O1`, robustez y diagnósticos | Pendiente |
-| C5 | CLI `iflow-cc` y toolchain | Pendiente |
+| C4 | `-O1`, robustez y diagnósticos | Cerrado: plegado entero, propagación local, DCE, peephole, poda de control de flujo, `IFC0009` interno y tests de regresión |
+| C5 | CLI `iflow-cc` y toolchain | Cerrado: `-o`, `-I`, `-D`, `-U`, `-O0`, `-O1`, `--version`, `--help`, códigos de salida, stdout y fusión de unidades |
 
 ## Referencias
 

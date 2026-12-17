@@ -51,10 +51,19 @@ export type {
 export {
   IrBuilder,
   lowerTranslationUnit,
+  optimizeModule,
   verifyModule,
 } from './ir';
 export type * from './ir';
-export type { LowerResult } from './ir';
+export type { LowerResult, OptimizationLevel } from './ir';
+
+export {
+  compileFiles,
+  compileSources,
+  type CompileOptions,
+  type CompileResult,
+  type CompileSource,
+} from './compile';
 
 export { allocateFrame, emitModule } from './backend';
 export type { EmitOptions, FrameLayout } from './backend';

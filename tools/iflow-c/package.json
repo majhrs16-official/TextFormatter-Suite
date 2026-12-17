@@ -2,18 +2,23 @@
   "name": "iflow-c",
   "version": "1.0.0",
   "private": true,
-  "description": "iFlow C11 freestanding compiler contract, frontend and C2 backend",
+  "description": "iFlow C11 freestanding compiler contract, frontend and backend",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "iflow-cc": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc",
-    "test": "npm run test:contract && npm run test:lexer && npm run test:preprocessor && npm run test:parser && npm run test:semantic && npm run test:backend",
+    "test": "npm run test:contract && npm run test:lexer && npm run test:preprocessor && npm run test:parser && npm run test:semantic && npm run test:backend && npm run test:optimizer && npm run test:cli",
     "test:contract": "node test/contract/run.js",
     "test:lexer": "node test/frontend/lexer/run.js",
     "test:preprocessor": "node test/frontend/preprocessor/run.js",
     "test:parser": "node test/frontend/parser/run.js",
     "test:semantic": "node test/frontend/semantic/run.js",
-    "test:backend": "node test/backend/ir/run.js && node test/backend/emit/run.js"
+    "test:backend": "node test/backend/ir/run.js && node test/backend/emit/run.js",
+    "test:optimizer": "node test/optimizer/run.js",
+    "test:cli": "node test/cli/run.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

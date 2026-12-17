@@ -31,6 +31,7 @@ import {
   type CType,
 } from '../frontend/ctype';
 import { encodeFloatBits } from '../floating';
+import { optimizeModule, type OptimizationLevel } from '../ir/optimize';
 import { verifyModule } from '../ir/verify';
 import { INTEGER64_HELPERS } from './integer64';
 import { allocateFrame, type FrameLayout } from './regalloc';
@@ -48,6 +49,8 @@ export interface EmitOptions {
   readonly sectionName?: string;
   /** Overrides the program load address. */
   readonly origin?: number;
+  /** Optional local optimization applied before target lowering. */
+  readonly optimization?: OptimizationLevel;
 }
 
 const FRAME_POINTER = 'FP';
@@ -71,7 +74,12 @@ export function emitModule(module: IrModule, options: EmitOptions = {}): string 
       `cannot emit invalid IR:\n${problems.map(problem => `  ${problem}`).join('\n')}`,
     );
   }
-  return new ModuleEmitter(module, options).emit();
+  const level = options.optimization ?? 'O0';
+  if (level !== 'O0' && level !== 'O1') {
+    throw new Error(`unsupported optimization level '${String(level)}'`);
+  }
+  const target = level === 'O1' ? optimizeModule(module, 'O1') : module;
+  return new ModuleEmitter(target, options).emit();
 }
 
 class ModuleEmitter {

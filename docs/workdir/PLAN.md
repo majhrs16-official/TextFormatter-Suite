@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0, C1, C2 y C3 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación), `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita) y superficie `stdatomic.h` con intercambio/CAS/fetch | Iniciar C4 (`-O1` determinista, robustez y diagnósticos) | Ninguno | ADR-023, ADR-037 |
+| **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -239,7 +239,32 @@ resuelve con el tipo del objeto y bajan a instrucciones `atomic-load`, `atomic-s
 backend implementa intercambio con `AMOSWAP.W`/`AMOSWAP.D` o bucle `LR.W`/`SC.W` para estrechos, y
 compare-exchange con un bucle LR/SC que actualiza `expected` al fallar; las secuencias atómicas
 restantes se emiten directamente sin funciones de runtime. Los órdenes explícitos se evalúan y se
-aceptan sobre operaciones secuencialmente consistentes. C3 queda cerrado; lo siguiente es C4.
+aceptan sobre operaciones secuencialmente consistentes.
+
+**Cierre C4 — optimización `-O1` y robustez:** `tools/iflow-c/src/ir/optimize.ts`
+aplica un punto fijo acotado y determinista de propagación local de constantes
+y copias, plegado entero con ancho/signo del IR (incluidos `_Bool`, conversiones
+estrechas y 64 bits), peepholes de identidad, eliminación de código muerto puro,
+poda de ramas constantes y bloques inalcanzables, y reenvío/eliminación de
+almacenes en locales escalares cuya dirección no escapa. Conserva `volatile`,
+atómicos, ensamblador inline y el orden de efectos; no pliega aritmética ni
+comparaciones flotantes para preservar IEEE-754; no pliega ni elimina divisiones
+o restos con divisor cero o desconocido; no muta la entrada y es idempotente.
+`emitModule` acepta `optimization` y `compileSources` mapea excepciones internas
+a `IFC0009`. `tools/iflow-c/test/optimizer/run.js` ejecuta los programas en el
+intérprete ISA y cubre límites, determinismo y regresiones.
+
+**Cierre C5 — CLI `iflow-cc` y toolchain:** `tools/iflow-c/src/cli.ts` implementa
+`-o`, `-I`, `-D`, `-U`, `-O0`, `-O1`, `--version` y `--help`, formas adjuntas,
+stdout sin `-o` o con `-o -`, stdin con `-`, y códigos 0/1/2 del contrato.
+`tools/iflow-c/src/compile.ts` publica `compileSources`/`compileFiles`; cada
+archivo es una unidad de traducción independiente que se preprocesa, parsea,
+analiza y baja por separado, y los módulos IR se fusionan renombrando símbolos
+internos y ocultos por unidad y rechazando definiciones externas duplicadas con
+`IFC0008`. `tools/iflow-c/test/cli/run.js` ejecuta el CLI real y cubre opciones,
+diagnósticos, códigos de salida, `-D`/`-U` en orden, `-I`, `-O0`/`-O1`, stdout y
+la fusión de varias unidades. C3–C5 quedan cerrados; no hay trabajo abierto en
+V6.
 
 **C2 cerrado:** slices escalar, de agregados, de 64 bits, de ensamblador
 inline, atómicos de 1, 2, 4 y 8 bytes y soft-float binary32/binary64. `src/ir/` define el
