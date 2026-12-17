@@ -202,8 +202,10 @@ class DiscordSinkTest {
         assertEquals("discord", surface.backend());
         assertTrue(surface.hasLeastCommonMultiple());
         for (String action : List.of(
-                "channel.create", "channel.delete", "message.delete", "message.edit",
-                "member.ban", "role.assign")) {
+                "channel.create", "channel.delete", "channel.permission.overwrite",
+                "channel.voice.create", "message.delete", "message.edit",
+                "member.ban", "member.info", "role.assign", "role.list",
+                "audit.list")) {
             assertTrue(surface.action(action).isPresent(), action);
         }
     }
@@ -236,6 +238,79 @@ class DiscordSinkTest {
         assertEquals(Map.of("id", "99"), ok.value());
         assertEquals(List.of(new DiscordOperation.EditMessage("42", "99", "editado")),
             connection.operations);
+    }
+
+    @Test
+    void permissionOverwriteIsExecutedWithNeutralBitsAndReason() throws Exception {
+        FakeConnection connection = new FakeConnection();
+        DiscordSink sink = startedSink(connection);
+
+        SyncResult result = sink.invoke(nativeCall("channel.permission.overwrite",
+            Map.of("channel", "42", "target", "7", "targetType", "role",
+                "allow", "1024", "deny", "2048", "reason", "quiet")));
+
+        assertInstanceOf(SyncResult.Ok.class, result);
+        assertEquals(List.of(new DiscordOperation.SetPermissionOverwrite(
+                "42", "7", "role", "1024", "2048", "quiet")),
+            connection.operations);
+    }
+
+    @Test
+    void voiceChannelCreationIsExecutedByTheAdapter() throws Exception {
+        FakeConnection connection = new FakeConnection();
+        connection.next = new DiscordResult.Ok(Map.of("id", "v1", "name", "Lobby"));
+        DiscordSink sink = startedSink(connection);
+
+        SyncResult result = sink.invoke(nativeCall("channel.voice.create",
+            Map.of("guild", "7", "name", "Lobby")));
+
+        assertEquals(Map.of("id", "v1", "name", "Lobby"),
+            assertInstanceOf(SyncResult.Ok.class, result).value());
+        assertEquals(List.of(new DiscordOperation.CreateVoiceChannel("7", "Lobby")),
+            connection.operations);
+    }
+
+    @Test
+    void memberRoleAndAuditQueriesAreExecutedByTheAdapter() throws Exception {
+        FakeConnection connection = new FakeConnection();
+        DiscordSink sink = startedSink(connection);
+
+        sink.invoke(nativeCall("member.info", Map.of("guild", "7", "user", "9")));
+        sink.invoke(nativeCall("role.list", Map.of("guild", "7")));
+        sink.invoke(nativeCall("audit.list", Map.of("guild", "7")));
+        sink.invoke(nativeCall("audit.list", Map.of("guild", "7", "limit", 10)));
+
+        assertEquals(List.of(
+                new DiscordOperation.GetMember("7", "9"),
+                new DiscordOperation.ListRoles("7"),
+                new DiscordOperation.ListAuditEntries("7", 50),
+                new DiscordOperation.ListAuditEntries("7", 10)),
+            connection.operations);
+    }
+
+    @Test
+    void newNativeArgumentsAreValidatedBeforeReachingTheAdapter() throws Exception {
+        FakeConnection connection = new FakeConnection();
+        DiscordSink sink = startedSink(connection);
+
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("channel.permission.overwrite",
+                Map.of("channel", "42", "target", "7", "targetType", "user"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("channel.permission.overwrite",
+                Map.of("channel", "42", "target", "7", "targetType", "role",
+                    "allow", "not-bits"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("channel.voice.create",
+                Map.of("guild", "7"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("member.info", Map.of("guild", "7", "user", "x"))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("audit.list",
+                Map.of("guild", "7", "limit", 101))));
+        assertInstanceOf(SyncResult.InvalidArgument.class,
+            sink.invoke(nativeCall("audit.list", Map.of("guild", "7", "limit", "10"))));
+        assertTrue(connection.operations.isEmpty());
     }
 
     @Test

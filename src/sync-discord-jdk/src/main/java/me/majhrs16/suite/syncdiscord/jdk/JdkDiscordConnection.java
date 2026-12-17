@@ -9,12 +9,16 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.transport.Transport;
 import me.majhrs16.suite.transport.TransportException;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -151,8 +155,26 @@ public final class JdkDiscordConnection implements DiscordConnection {
             if (operation instanceof DiscordOperation.AssignRole assign) {
                 return assignRole(assign);
             }
+            if (operation instanceof DiscordOperation.SetPermissionOverwrite overwrite) {
+                return setPermissionOverwrite(overwrite);
+            }
+            if (operation instanceof DiscordOperation.CreateVoiceChannel voice) {
+                return createVoiceChannel(voice);
+            }
+            if (operation instanceof DiscordOperation.GetMember member) {
+                return getMember(member);
+            }
+            if (operation instanceof DiscordOperation.ListRoles roles) {
+                return listRoles(roles);
+            }
+            if (operation instanceof DiscordOperation.ListAuditEntries audit) {
+                return listAuditEntries(audit);
+            }
             return new DiscordResult.Failed(
                 "unsupported Discord operation: " + operation.getClass().getSimpleName());
+        } catch (UnsupportedOperationException unsupported) {
+            return new DiscordResult.Failed(
+                "Discord operation requires transport support: " + unsupported.getMessage());
         } catch (TransportException failure) {
             return map(failure);
         }
@@ -170,6 +192,22 @@ public final class JdkDiscordConnection implements DiscordConnection {
             apiBase + "/guilds/" + operation.guildId() + "/channels",
             headers(null),
             body.toString());
+        return channelCreated(response, operation.name());
+    }
+
+    private DiscordResult createVoiceChannel(DiscordOperation.CreateVoiceChannel operation)
+            throws Exception {
+        JSONObject body = new JSONObject()
+            .put("name", operation.name())
+            .put("type", 2);
+        String response = transport.post(
+            apiBase + "/guilds/" + operation.guildId() + "/channels",
+            headers(null),
+            body.toString());
+        return channelCreated(response, operation.name());
+    }
+
+    private static DiscordResult channelCreated(String response, String fallbackName) {
         JSONObject created = new JSONObject(response);
         String id = created.optString("id", "");
         if (id.isEmpty()) {
@@ -178,7 +216,104 @@ public final class JdkDiscordConnection implements DiscordConnection {
         }
         return new DiscordResult.Ok(Map.of(
             "id", id,
-            "name", created.optString("name", operation.name())));
+            "name", created.optString("name", fallbackName)));
+    }
+
+    private DiscordResult setPermissionOverwrite(
+            DiscordOperation.SetPermissionOverwrite operation) throws Exception {
+        JSONObject body = new JSONObject()
+            .put("type", "role".equals(operation.targetType()) ? 0 : 1)
+            .put("allow", operation.allow())
+            .put("deny", operation.deny());
+        transport.put(
+            apiBase + "/channels/" + operation.channelId()
+                + "/permissions/" + operation.targetId(),
+            headers(operation.reason()),
+            body.toString());
+        return new DiscordResult.Ok(Map.of());
+    }
+
+    private DiscordResult getMember(DiscordOperation.GetMember operation) throws Exception {
+        String response = transport.get(
+            apiBase + "/guilds/" + operation.guildId()
+                + "/members/" + operation.userId(),
+            headers(null));
+        JSONObject member = new JSONObject(response);
+        JSONObject user = member.optJSONObject("user");
+        String id = user == null
+            ? operation.userId() : user.optString("id", operation.userId());
+        String username = user == null ? "" : user.optString("username", "");
+        List<String> roles = new ArrayList<>();
+        JSONArray roleArray = member.optJSONArray("roles");
+        if (roleArray != null) {
+            for (int index = 0; index < roleArray.length(); index++) {
+                String role = roleArray.optString(index, "");
+                if (!role.isBlank()) {
+                    roles.add(role);
+                }
+            }
+        }
+        roles.sort(Comparator.naturalOrder());
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("id", id);
+        value.put("username", username);
+        value.put("nickname", member.optString("nick", ""));
+        value.put("roles", List.copyOf(roles));
+        return new DiscordResult.Ok(value);
+    }
+
+    private DiscordResult listRoles(DiscordOperation.ListRoles operation) throws Exception {
+        String response = transport.get(
+            apiBase + "/guilds/" + operation.guildId() + "/roles",
+            headers(null));
+        JSONArray array = new JSONArray(response);
+        List<Map<String, Object>> roles = new ArrayList<>();
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject role = array.optJSONObject(index);
+            if (role == null) {
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("id", role.optString("id", ""));
+            value.put("name", role.optString("name", ""));
+            value.put("position", role.optInt("position", 0));
+            value.put("color", role.optInt("color", 0));
+            value.put("hoisted", role.optBoolean("hoist", false));
+            value.put("mentionable", role.optBoolean("mentionable", false));
+            value.put("managed", role.optBoolean("managed", false));
+            value.put("permissions", role.optString("permissions", "0"));
+            roles.add(value);
+        }
+        roles.sort(Comparator
+            .comparingInt((Map<String, Object> role) -> (Integer) role.get("position"))
+            .thenComparing(role -> (String) role.get("id")));
+        return new DiscordResult.Ok(Map.of("roles", List.copyOf(roles)));
+    }
+
+    private DiscordResult listAuditEntries(DiscordOperation.ListAuditEntries operation)
+            throws Exception {
+        String url = Transport.withQuery(
+            apiBase + "/guilds/" + operation.guildId() + "/audit-logs",
+            Map.of("limit", Integer.toString(operation.limit())));
+        String response = transport.get(url, headers(null));
+        JSONArray array = new JSONObject(response).optJSONArray("audit_log_entries");
+        List<Map<String, Object>> entries = new ArrayList<>();
+        if (array != null) {
+            for (int index = 0; index < array.length(); index++) {
+                JSONObject entry = array.optJSONObject(index);
+                if (entry == null) {
+                    continue;
+                }
+                Map<String, Object> value = new LinkedHashMap<>();
+                value.put("id", entry.optString("id", ""));
+                value.put("actionType", entry.optInt("action_type", 0));
+                value.put("targetId", entry.optString("target_id", ""));
+                value.put("userId", entry.optString("user_id", ""));
+                value.put("reason", entry.optString("reason", ""));
+                entries.add(value);
+            }
+        }
+        return new DiscordResult.Ok(Map.of("entries", List.copyOf(entries)));
     }
 
     private DiscordResult deleteChannel(DiscordOperation.DeleteChannel operation)

@@ -12,7 +12,9 @@ package. It is the only Discord package that imports JDA.
 - Translate `MessageReceivedEvent` to `DiscordMessage`.
 - Send plain text to the configured channel.
 - Execute the neutral native operations (`channel.create`, `channel.delete`,
-  `message.delete`, `member.ban`, `role.assign`).
+  `channel.permission.overwrite`, `channel.voice.create`, `message.delete`,
+  `message.edit`, `member.ban`, `member.info`, `role.assign`, `role.list`,
+  `audit.list`).
 - Own the bot token copy and wipe it on close.
 - Return from `connect()` without waiting for `JDA.Status.CONNECTED`.
 
@@ -40,8 +42,10 @@ package. It is the only Discord package that imports JDA.
   adapter copy of the token is wiped immediately; JDA owns its own copy.
 - `isConnected()` is true only when JDA reports `CONNECTED`.
 - `send()` fails fast while JDA is not connected or the channel is not cached.
-- `execute()` maps each neutral operation to JDA (`createTextChannel`, `delete`,
-  `deleteMessageById`, `ban`, `addRoleToMember`) and returns an explicit
+- `execute()` maps each neutral operation to JDA (`createTextChannel`,
+  `createVoiceChannel`, generic `GuildChannel.delete`, `upsertPermissionOverride`,
+  `deleteMessageById`, `editMessageById`, `ban`, `retrieveMemberById`,
+  `addRoleToMember`, `getRoles`, `retrieveAuditLogs`) and returns an explicit
   `DiscordResult`. `ErrorResponseException` maps to `NotFound`, `Forbidden` or
   `Failed`; a disconnected adapter returns `Failed` without touching the SDK.
 - `close()` calls `shutdownNow()` and is idempotent.

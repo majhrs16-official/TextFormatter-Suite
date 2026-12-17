@@ -56,6 +56,20 @@ class HttpTransportIntegrationTest {
     }
 
     @Test
+    @DisplayName("GET request con headers personalizados")
+    void getWithCustomHeaders() throws Exception {
+        wireMock.stubFor(get(urlEqualTo("/get-headers"))
+            .withHeader("Authorization", equalTo("Bot test"))
+            .willReturn(aResponse().withStatus(200).withBody("ok")));
+
+        String result = transport.get(
+            "http://localhost:" + wireMock.port() + "/get-headers",
+            java.util.Map.of("Authorization", "Bot test"));
+
+        assertThat(result).isEqualTo("ok");
+    }
+
+    @Test
     @DisplayName("envía el User-Agent de la base 1.0.0")
     void sendsCanonicalUserAgent() throws Exception {
         wireMock.stubFor(get(urlEqualTo("/agent"))

@@ -55,6 +55,46 @@ class DiscordOperationTest {
     }
 
     @Test
+    void permissionOverwritesValidateTypeAndUnsignedBits() {
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.SetPermissionOverwrite("42", "7", "user", "0", "0", null));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.SetPermissionOverwrite("42", "7", "role", "-1", "0", null));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.SetPermissionOverwrite("42", "7", "role", "0", "abc", null));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.SetPermissionOverwrite("42", "7", "role",
+                "18446744073709551616", "0", null));
+
+        DiscordOperation.SetPermissionOverwrite defaults =
+            new DiscordOperation.SetPermissionOverwrite("42", "7", "member", null, " ", null);
+        assertEquals("0", defaults.allow());
+        assertEquals("0", defaults.deny());
+        assertNull(defaults.reason());
+        DiscordOperation.SetPermissionOverwrite bits =
+            new DiscordOperation.SetPermissionOverwrite("42", "7", "role",
+                "18446744073709551615", "1024", " reason ");
+        assertEquals("18446744073709551615", bits.allow());
+        assertEquals("1024", bits.deny());
+        assertEquals(" reason ", bits.reason());
+    }
+
+    @Test
+    void newDiscordOperationsValidateTheirArguments() {
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.CreateVoiceChannel("7", " "));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.GetMember("7", "x"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.ListRoles("0"));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.ListAuditEntries("7", 0));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DiscordOperation.ListAuditEntries("7", 101));
+        assertEquals(100, new DiscordOperation.ListAuditEntries("7", 100).limit());
+    }
+
+    @Test
     void resultDefaultsBlankReasonsAndCopiesTheValue() {
         assertEquals("not found", new DiscordResult.NotFound(" ").reason());
         assertEquals("forbidden", new DiscordResult.Forbidden(null).reason());

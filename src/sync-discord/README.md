@@ -54,7 +54,7 @@ Ports (in `core-api`):
 |------|------|
 | `DiscordConnection` | Adapter contract: `connect()` must return without waiting for READY and `execute()` runs native operations. |
 | `DiscordConnectionFactory` | Adapter discovery by `name()`. |
-| `DiscordOperation` | Neutral native operation vocabulary (`CreateChannel`, `DeleteChannel`, `DeleteMessage`, `BanMember`, `AssignRole`). |
+| `DiscordOperation` | Neutral native operation vocabulary (`CreateChannel`, `DeleteChannel`, `SetPermissionOverwrite`, `CreateVoiceChannel`, `DeleteMessage`, `EditMessage`, `BanMember`, `GetMember`, `AssignRole`, `ListRoles`, `ListAuditEntries`). |
 | `DiscordResult` | Explicit adapter outcome (`Ok`, `NotFound`, `Forbidden`, `Conflict`, `RateLimited`, `Failed`). |
 | `DiscordSettings` | Token and channel id. |
 | `DiscordMessage` | Inbound message translated by the adapter. |
@@ -83,7 +83,7 @@ the configured adapter is installed later, the sink attaches automatically.
 
 ## 5. Native actions
 
-`DiscordSink.surface()` publishes the LCM plus five native actions. The sink
+`DiscordSink.surface()` publishes the LCM plus eleven native actions. The sink
 translates neutral arguments to `DiscordOperation` records, rejects
 `Principal.Official` for native actions and maps each `DiscordResult` to an
 explicit `SyncResult`.
@@ -92,13 +92,24 @@ explicit `SyncResult`.
 |---|---|---|
 | `channel.create` | `WRITE` | `guild`, `name`, optional `topic` |
 | `channel.delete` | `DESTRUCTIVE` | `channel`, optional `reason` |
+| `channel.permission.overwrite` | `MODERATION` | `channel`, `target`, `targetType`, optional `allow`, optional `deny`, optional `reason` |
+| `channel.voice.create` | `WRITE` | `guild`, `name` |
 | `message.delete` | `DESTRUCTIVE` | `channel`, `message`, optional `reason` |
+| `message.edit` | `WRITE` | `channel`, `message`, `content` |
 | `member.ban` | `MODERATION` | `guild`, `user`, optional `reason`, optional `deleteMessageSeconds` |
+| `member.info` | `READ` | `guild`, `user` |
 | `role.assign` | `MODERATION` | `guild`, `user`, `role`, optional `reason` |
+| `role.list` | `READ` | `guild` |
+| `audit.list` | `READ` | `guild`, optional `limit` |
 
 Ids are neutral Discord snowflake strings. `reason` is the audit-log reason.
-`message.edit` is not published because the neutral `Transport` has no `PATCH`
-support; the backend never declares an action it cannot execute.
+`targetType` is `role` or `member`; `allow` and `deny` are unsigned decimal
+permission bitfields (omitted means `0`). `channel.delete` handles text and
+voice channels. `member.info` returns `id`, `username`, `nickname` and sorted
+`roles`; `role.list` returns roles sorted by `position` then `id` with
+`permissions` as an unsigned decimal string; `audit.list` accepts `limit`
+1–100 (default 50) and returns entries with `id`, `actionType`, `targetId`,
+`userId` and `reason`.
 
 ## 6. Lifecycle
 

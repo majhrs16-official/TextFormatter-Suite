@@ -125,9 +125,11 @@ grant.
 
 A backend with native operations publishes them next to the LCM and overrides
 `invoke()`. `sync-discord` is the first one: it declares `channel.create`,
-`channel.delete`, `message.delete`, `member.ban` and `role.assign`, and executes
-them through `DiscordConnection.execute(DiscordOperation)`. `DiscordOperation`
-records carry neutral ids, names and reasons; each adapter returns
+`channel.delete`, `channel.permission.overwrite`, `channel.voice.create`,
+`message.delete`, `message.edit`, `member.ban`, `member.info`, `role.assign`,
+`role.list` and `audit.list`, and executes them through
+`DiscordConnection.execute(DiscordOperation)`. `DiscordOperation` records carry
+neutral ids, names, permission bits and reasons; each adapter returns
 `DiscordResult` and the sink maps it to `SyncResult`. An action the adapter
 cannot execute is never declared as a no-op.
 

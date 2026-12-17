@@ -110,6 +110,84 @@ public sealed interface DiscordOperation {
         }
     }
 
+    /**
+     * Replaces one channel permission overwrite for a role or member.
+     *
+     * @param channelId  numeric channel id
+     * @param targetId   numeric role or member id
+     * @param targetType {@code role} or {@code member}
+     * @param allow      allowed permission bitfield as an unsigned decimal string
+     * @param deny       denied permission bitfield as an unsigned decimal string
+     * @param reason     optional audit-log reason
+     */
+    record SetPermissionOverwrite(String channelId, String targetId, String targetType,
+                                  String allow, String deny, String reason)
+            implements DiscordOperation {
+        public SetPermissionOverwrite {
+            channelId = snowflake("channelId", channelId);
+            targetId = snowflake("targetId", targetId);
+            if (!"role".equals(targetType) && !"member".equals(targetType)) {
+                throw new IllegalArgumentException(
+                        "'targetType' must be 'role' or 'member'");
+            }
+            allow = permissionBits("allow", allow);
+            deny = permissionBits("deny", deny);
+            reason = optionalText(reason);
+        }
+    }
+
+    /**
+     * Creates a voice channel in a guild.
+     *
+     * @param guildId numeric guild id
+     * @param name    channel name
+     */
+    record CreateVoiceChannel(String guildId, String name) implements DiscordOperation {
+        public CreateVoiceChannel {
+            guildId = snowflake("guildId", guildId);
+            name = text("name", name);
+        }
+    }
+
+    /**
+     * Reads one member of a guild.
+     *
+     * @param guildId numeric guild id
+     * @param userId  numeric user id
+     */
+    record GetMember(String guildId, String userId) implements DiscordOperation {
+        public GetMember {
+            guildId = snowflake("guildId", guildId);
+            userId = snowflake("userId", userId);
+        }
+    }
+
+    /**
+     * Lists the roles of a guild.
+     *
+     * @param guildId numeric guild id
+     */
+    record ListRoles(String guildId) implements DiscordOperation {
+        public ListRoles {
+            guildId = snowflake("guildId", guildId);
+        }
+    }
+
+    /**
+     * Lists recent audit-log entries of a guild.
+     *
+     * @param guildId numeric guild id
+     * @param limit   maximum entries to return, 1..100
+     */
+    record ListAuditEntries(String guildId, int limit) implements DiscordOperation {
+        public ListAuditEntries {
+            guildId = snowflake("guildId", guildId);
+            if (limit < 1 || limit > 100) {
+                throw new IllegalArgumentException("limit must be between 1 and 100");
+            }
+        }
+    }
+
     private static String snowflake(String name, String value) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("'" + name + "' must not be blank");
@@ -133,5 +211,22 @@ public sealed interface DiscordOperation {
 
     private static String optionalText(String value) {
         return value == null || value.isBlank() ? null : value;
+    }
+
+    private static String permissionBits(String name, String value) {
+        if (value == null || value.isBlank()) {
+            return "0";
+        }
+        if (!value.matches("[0-9]+")) {
+            throw new IllegalArgumentException(
+                    "'" + name + "' must be an unsigned decimal permission bitfield");
+        }
+        try {
+            Long.parseUnsignedLong(value);
+        } catch (NumberFormatException outOfRange) {
+            throw new IllegalArgumentException(
+                    "'" + name + "' exceeds a 64-bit permission bitfield");
+        }
+        return value;
     }
 }

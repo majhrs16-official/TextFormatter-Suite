@@ -41,14 +41,20 @@ public final class DiscordSink implements SyncSink {
 
     private static final String CHANNEL_CREATE = "channel.create";
     private static final String CHANNEL_DELETE = "channel.delete";
+    private static final String CHANNEL_PERMISSION_OVERWRITE = "channel.permission.overwrite";
+    private static final String CHANNEL_VOICE_CREATE = "channel.voice.create";
     private static final String MESSAGE_DELETE = "message.delete";
     private static final String MESSAGE_EDIT = "message.edit";
     private static final String MEMBER_BAN = "member.ban";
+    private static final String MEMBER_INFO = "member.info";
     private static final String ROLE_ASSIGN = "role.assign";
+    private static final String ROLE_LIST = "role.list";
+    private static final String AUDIT_LIST = "audit.list";
 
     private static final Set<String> NATIVE_ACTIONS = Set.of(
-            CHANNEL_CREATE, CHANNEL_DELETE, MESSAGE_DELETE, MESSAGE_EDIT,
-            MEMBER_BAN, ROLE_ASSIGN);
+            CHANNEL_CREATE, CHANNEL_DELETE, CHANNEL_PERMISSION_OVERWRITE,
+            CHANNEL_VOICE_CREATE, MESSAGE_DELETE, MESSAGE_EDIT,
+            MEMBER_BAN, MEMBER_INFO, ROLE_ASSIGN, ROLE_LIST, AUDIT_LIST);
 
     private static final SyncSurface SURFACE = buildSurface();
 
@@ -220,6 +226,55 @@ public final class DiscordSink implements SyncSink {
             null,
             true,
             15_000));
+        actions.add(new SyncActionSpec(
+            CHANNEL_PERMISSION_OVERWRITE,
+            ActionKind.MODERATION,
+            List.of(
+                SyncParamSpec.required("channel", SyncValueType.CHANNEL_REF),
+                SyncParamSpec.required("target", SyncValueType.STRING),
+                SyncParamSpec.required("targetType", SyncValueType.STRING),
+                SyncParamSpec.optional("allow", SyncValueType.STRING),
+                SyncParamSpec.optional("deny", SyncValueType.STRING),
+                SyncParamSpec.optional("reason", SyncValueType.STRING)),
+            null,
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
+            CHANNEL_VOICE_CREATE,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("guild", SyncValueType.STRING),
+                SyncParamSpec.required("name", SyncValueType.STRING)),
+            SyncParamSpec.optional("channel", SyncValueType.OBJECT),
+            false,
+            15_000));
+        actions.add(new SyncActionSpec(
+            MEMBER_INFO,
+            ActionKind.READ,
+            List.of(
+                SyncParamSpec.required("guild", SyncValueType.STRING),
+                SyncParamSpec.required("user", SyncValueType.ACTOR_REF)),
+            SyncParamSpec.optional("member", SyncValueType.OBJECT),
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
+            ROLE_LIST,
+            ActionKind.READ,
+            List.of(SyncParamSpec.required("guild", SyncValueType.STRING)),
+            new SyncParamSpec("roles", SyncValueType.OBJECT, true,
+                SyncParamSpec.required("role", SyncValueType.OBJECT), false),
+            true,
+            15_000));
+        actions.add(new SyncActionSpec(
+            AUDIT_LIST,
+            ActionKind.READ,
+            List.of(
+                SyncParamSpec.required("guild", SyncValueType.STRING),
+                SyncParamSpec.optional("limit", SyncValueType.INTEGER)),
+            new SyncParamSpec("entries", SyncValueType.OBJECT, true,
+                SyncParamSpec.required("entry", SyncValueType.OBJECT), false),
+            true,
+            15_000));
         return new SyncSurface("discord", SyncSurface.CURRENT_CONTRACT_VERSION, actions);
     }
 
@@ -250,6 +305,24 @@ public final class DiscordSink implements SyncSink {
                 text(call, "user"),
                 text(call, "role"),
                 optionalText(call, "reason"));
+            case CHANNEL_PERMISSION_OVERWRITE -> new DiscordOperation.SetPermissionOverwrite(
+                text(call, "channel"),
+                text(call, "target"),
+                text(call, "targetType"),
+                optionalText(call, "allow"),
+                optionalText(call, "deny"),
+                optionalText(call, "reason"));
+            case CHANNEL_VOICE_CREATE -> new DiscordOperation.CreateVoiceChannel(
+                text(call, "guild"),
+                text(call, "name"));
+            case MEMBER_INFO -> new DiscordOperation.GetMember(
+                text(call, "guild"),
+                text(call, "user"));
+            case ROLE_LIST -> new DiscordOperation.ListRoles(
+                text(call, "guild"));
+            case AUDIT_LIST -> new DiscordOperation.ListAuditEntries(
+                text(call, "guild"),
+                integer(call, "limit", 50));
             default -> throw new IllegalArgumentException(
                 "unsupported Discord action: " + call.action());
         };
@@ -276,9 +349,13 @@ public final class DiscordSink implements SyncSink {
     }
 
     private static int integer(SyncCall call, String name) {
+        return integer(call, name, 0);
+    }
+
+    private static int integer(SyncCall call, String name, int fallback) {
         Object value = call.args().get(name);
         if (value == null) {
-            return 0;
+            return fallback;
         }
         if (!(value instanceof Byte
                 || value instanceof Short

@@ -25,6 +25,21 @@ public interface Transport {
     String get(String url) throws IOException;
 
     /**
+     * Performs a GET request with custom headers.
+     *
+     * @param url the full URL including query parameters
+     * @param headers optional custom headers (may be null)
+     * @return response body as string
+     * @throws IOException on network or HTTP error (status >= 400)
+     * @throws UnsupportedOperationException when the implementation has no GET
+     *         with headers support
+     */
+    default String get(String url, java.util.Map<String, String> headers)
+            throws java.io.IOException {
+        throw new UnsupportedOperationException("GET with headers is not supported by this transport");
+    }
+
+    /**
      * Performs a POST request with a JSON body.
      *
      * @param url the full URL

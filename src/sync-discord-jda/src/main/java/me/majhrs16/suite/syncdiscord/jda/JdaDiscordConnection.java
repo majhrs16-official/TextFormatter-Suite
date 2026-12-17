@@ -10,11 +10,18 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.audit.AuditLogEntry;
 import net.dv8tion.jda.api.entities.Guild;
+import net.dv8tion.jda.api.entities.IPermissionHolder;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
+import net.dv8tion.jda.api.entities.PermissionOverride;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.UserSnowflake;
+import net.dv8tion.jda.api.entities.channel.attribute.IPermissionContainer;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
+import net.dv8tion.jda.api.entities.channel.middleman.GuildChannel;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.exceptions.ErrorResponseException;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
@@ -22,10 +29,15 @@ import net.dv8tion.jda.api.requests.ErrorResponse;
 import net.dv8tion.jda.api.requests.GatewayIntent;
 import net.dv8tion.jda.api.requests.restaction.AuditableRestAction;
 import net.dv8tion.jda.api.requests.restaction.ChannelAction;
+import net.dv8tion.jda.api.requests.restaction.PermissionOverrideAction;
 import net.dv8tion.jda.api.utils.ChunkingFilter;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -119,6 +131,21 @@ public final class JdaDiscordConnection implements DiscordConnection {
             if (operation instanceof DiscordOperation.AssignRole assign) {
                 return assignRole(current, assign);
             }
+            if (operation instanceof DiscordOperation.SetPermissionOverwrite overwrite) {
+                return setPermissionOverwrite(current, overwrite);
+            }
+            if (operation instanceof DiscordOperation.CreateVoiceChannel voice) {
+                return createVoiceChannel(current, voice);
+            }
+            if (operation instanceof DiscordOperation.GetMember member) {
+                return getMember(current, member);
+            }
+            if (operation instanceof DiscordOperation.ListRoles roles) {
+                return listRoles(current, roles);
+            }
+            if (operation instanceof DiscordOperation.ListAuditEntries audit) {
+                return listAuditEntries(current, audit);
+            }
             return new DiscordResult.Failed(
                 "unsupported Discord operation: " + operation.getClass().getSimpleName());
         } catch (ErrorResponseException failure) {
@@ -145,7 +172,7 @@ public final class JdaDiscordConnection implements DiscordConnection {
 
     private static DiscordResult deleteChannel(JDA jda,
                                                DiscordOperation.DeleteChannel operation) {
-        TextChannel channel = jda.getTextChannelById(operation.channelId());
+        GuildChannel channel = jda.getGuildChannelById(operation.channelId());
         if (channel == null) {
             return new DiscordResult.NotFound(
                 "channel " + operation.channelId() + " is not available");
@@ -223,6 +250,132 @@ public final class JdaDiscordConnection implements DiscordConnection {
         }
         action.complete();
         return new DiscordResult.Ok(Map.of());
+    }
+
+    private static DiscordResult setPermissionOverwrite(
+            JDA jda, DiscordOperation.SetPermissionOverwrite operation) {
+        GuildChannel channel = jda.getGuildChannelById(operation.channelId());
+        if (channel == null) {
+            return new DiscordResult.NotFound(
+                "channel " + operation.channelId() + " is not available");
+        }
+        IPermissionContainer container = channel.getPermissionContainer();
+        if (container == null) {
+            return new DiscordResult.Failed(
+                "channel " + operation.channelId() + " has no permission container");
+        }
+        Guild guild = channel.getGuild();
+        IPermissionHolder holder;
+        if ("role".equals(operation.targetType())) {
+            Role role = guild.getRoleById(operation.targetId());
+            if (role == null) {
+                return new DiscordResult.NotFound(
+                    "role " + operation.targetId() + " is not available");
+            }
+            holder = role;
+        } else {
+            Member member = guild.retrieveMemberById(operation.targetId()).complete();
+            if (member == null) {
+                return new DiscordResult.NotFound(
+                    "member " + operation.targetId() + " is not available");
+            }
+            holder = member;
+        }
+        PermissionOverrideAction update = container.upsertPermissionOverride(holder)
+            .setAllowed(Long.parseUnsignedLong(operation.allow()))
+            .setDenied(Long.parseUnsignedLong(operation.deny()));
+        AuditableRestAction<PermissionOverride> action = update;
+        if (operation.reason() != null) {
+            action = action.reason(operation.reason());
+        }
+        action.complete();
+        return new DiscordResult.Ok(Map.of());
+    }
+
+    private static DiscordResult createVoiceChannel(
+            JDA jda, DiscordOperation.CreateVoiceChannel operation) {
+        Guild guild = jda.getGuildById(operation.guildId());
+        if (guild == null) {
+            return new DiscordResult.NotFound(
+                "guild " + operation.guildId() + " is not available");
+        }
+        VoiceChannel channel = guild.createVoiceChannel(operation.name()).complete();
+        return new DiscordResult.Ok(Map.of(
+            "id", channel.getId(),
+            "name", channel.getName()));
+    }
+
+    private static DiscordResult getMember(
+            JDA jda, DiscordOperation.GetMember operation) {
+        Guild guild = jda.getGuildById(operation.guildId());
+        if (guild == null) {
+            return new DiscordResult.NotFound(
+                "guild " + operation.guildId() + " is not available");
+        }
+        Member member = guild.retrieveMemberById(operation.userId()).complete();
+        if (member == null) {
+            return new DiscordResult.NotFound(
+                "member " + operation.userId() + " is not available");
+        }
+        List<String> roles = member.getRoles().stream()
+            .map(Role::getId)
+            .sorted(Comparator.naturalOrder())
+            .toList();
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("id", member.getId());
+        value.put("username", member.getUser().getName());
+        value.put("nickname", member.getNickname() == null ? "" : member.getNickname());
+        value.put("roles", roles);
+        return new DiscordResult.Ok(value);
+    }
+
+    private static DiscordResult listRoles(
+            JDA jda, DiscordOperation.ListRoles operation) {
+        Guild guild = jda.getGuildById(operation.guildId());
+        if (guild == null) {
+            return new DiscordResult.NotFound(
+                "guild " + operation.guildId() + " is not available");
+        }
+        List<Map<String, Object>> roles = new ArrayList<>();
+        for (Role role : guild.getRoles()) {
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("id", role.getId());
+            value.put("name", role.getName());
+            value.put("position", role.getPosition());
+            value.put("color", role.getColorRaw());
+            value.put("hoisted", role.isHoisted());
+            value.put("mentionable", role.isMentionable());
+            value.put("managed", role.isManaged());
+            value.put("permissions", Long.toUnsignedString(role.getPermissionsRaw()));
+            roles.add(value);
+        }
+        roles.sort(Comparator
+            .comparingInt((Map<String, Object> role) -> (Integer) role.get("position"))
+            .thenComparing(role -> (String) role.get("id")));
+        return new DiscordResult.Ok(Map.of("roles", List.copyOf(roles)));
+    }
+
+    private static DiscordResult listAuditEntries(
+            JDA jda, DiscordOperation.ListAuditEntries operation) {
+        Guild guild = jda.getGuildById(operation.guildId());
+        if (guild == null) {
+            return new DiscordResult.NotFound(
+                "guild " + operation.guildId() + " is not available");
+        }
+        List<AuditLogEntry> entries = guild.retrieveAuditLogs()
+            .limit(operation.limit())
+            .complete();
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (AuditLogEntry entry : entries) {
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("id", entry.getId());
+            value.put("actionType", entry.getTypeRaw());
+            value.put("targetId", entry.getTargetId() == null ? "" : entry.getTargetId());
+            value.put("userId", entry.getUserId() == null ? "" : entry.getUserId());
+            value.put("reason", entry.getReason() == null ? "" : entry.getReason());
+            values.add(value);
+        }
+        return new DiscordResult.Ok(Map.of("entries", List.copyOf(values)));
     }
 
     private static DiscordResult map(ErrorResponseException failure) {

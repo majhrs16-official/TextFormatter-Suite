@@ -40,6 +40,7 @@ class JdkDiscordConnectionTest {
         String response = "{\"id\":\"m1\",\"channel_id\":\"42\"}";
         IOException failure;
         boolean patchSupported = true;
+        boolean getHeadersSupported = true;
 
         @Override
         public String patch(String url, Map<String, String> headers, String jsonBody)
@@ -97,7 +98,22 @@ class JdkDiscordConnectionTest {
 
         @Override
         public String get(String url) {
-            throw new UnsupportedOperationException("get not used");
+            throw new UnsupportedOperationException("get with headers required");
+        }
+
+        @Override
+        public String get(String url, Map<String, String> headers) throws IOException {
+            methods.add("GET");
+            if (failure != null) {
+                throw failure;
+            }
+            if (!getHeadersSupported) {
+                throw new UnsupportedOperationException("GET headers are not supported");
+            }
+            urls.add(url);
+            this.headers.add(headers);
+            bodies.add("");
+            return response;
         }
 
         @Override
@@ -360,6 +376,149 @@ class JdkDiscordConnectionTest {
 
         transport.failure = new TransportException(500, "Boom");
         assertInstanceOf(DiscordResult.Failed.class, connection.execute(operation));
+    }
+
+    @Test
+    void permissionOverwritePutsTypeBitsAndAuditReason() throws Exception {
+        StubTransport transport = new StubTransport();
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(
+            new DiscordOperation.SetPermissionOverwrite(
+                "42", "7", "role", "1024", "2048", "quiet"));
+
+        assertInstanceOf(DiscordResult.Ok.class, result);
+        assertEquals("PUT", transport.methods.get(0));
+        assertTrue(transport.urls.get(0).endsWith("/channels/42/permissions/7"),
+            transport.urls.get(0));
+        assertEquals("quiet", transport.headers.get(0).get("X-Audit-Log-Reason"));
+        assertTrue(transport.bodies.get(0).contains("\"type\":0"),
+            transport.bodies.get(0));
+        assertTrue(transport.bodies.get(0).contains("\"allow\":\"1024\""),
+            transport.bodies.get(0));
+        assertTrue(transport.bodies.get(0).contains("\"deny\":\"2048\""),
+            transport.bodies.get(0));
+    }
+
+    @Test
+    void permissionOverwriteUsesMemberType() throws Exception {
+        StubTransport transport = new StubTransport();
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        connection.execute(new DiscordOperation.SetPermissionOverwrite(
+            "42", "9", "member", null, "8", null));
+
+        assertTrue(transport.bodies.get(0).contains("\"type\":1"),
+            transport.bodies.get(0));
+        assertTrue(transport.bodies.get(0).contains("\"allow\":\"0\""),
+            transport.bodies.get(0));
+    }
+
+    @Test
+    void createVoiceChannelPostsTypeTwoAndReturnsTheId() throws Exception {
+        StubTransport transport = new StubTransport();
+        transport.response = "{\"id\":\"v1\",\"name\":\"Lobby\"}";
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(
+            new DiscordOperation.CreateVoiceChannel("7", "Lobby"));
+
+        DiscordResult.Ok ok = assertInstanceOf(DiscordResult.Ok.class, result);
+        assertEquals("v1", ok.value().get("id"));
+        assertEquals("Lobby", ok.value().get("name"));
+        assertEquals("POST", transport.methods.get(0));
+        assertTrue(transport.urls.get(0).endsWith("/guilds/7/channels"),
+            transport.urls.get(0));
+        assertTrue(transport.bodies.get(0).contains("\"type\":2"),
+            transport.bodies.get(0));
+        assertTrue(transport.bodies.get(0).contains("\"name\":\"Lobby\""),
+            transport.bodies.get(0));
+    }
+
+    @Test
+    void memberInfoGetsWithBotAuthAndNormalizesTheMember() throws Exception {
+        StubTransport transport = new StubTransport();
+        transport.response = "{\"user\":{\"id\":\"9\",\"username\":\"LUNA\"},"
+            + "\"nick\":\"Moon\",\"roles\":[\"11\",\"3\"]}";
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(
+            new DiscordOperation.GetMember("7", "9"));
+
+        DiscordResult.Ok ok = assertInstanceOf(DiscordResult.Ok.class, result);
+        assertEquals("9", ok.value().get("id"));
+        assertEquals("LUNA", ok.value().get("username"));
+        assertEquals("Moon", ok.value().get("nickname"));
+        assertEquals(List.of("11", "3"), ok.value().get("roles"));
+        assertEquals("GET", transport.methods.get(0));
+        assertTrue(transport.urls.get(0).endsWith("/guilds/7/members/9"),
+            transport.urls.get(0));
+        assertEquals("Bot abc", transport.headers.get(0).get("Authorization"));
+    }
+
+    @Test
+    void roleListGetsRolesSortedByPositionThenId() throws Exception {
+        StubTransport transport = new StubTransport();
+        transport.response = "["
+            + "{\"id\":\"11\",\"name\":\"Mod\",\"position\":5,"
+            + "\"color\":255,\"hoist\":true,\"mentionable\":false,"
+            + "\"managed\":false,\"permissions\":\"8\"},"
+            + "{\"id\":\"12\",\"name\":\"Member\",\"position\":1,"
+            + "\"color\":0,\"hoist\":false,\"mentionable\":true,"
+            + "\"managed\":true,\"permissions\":\"1024\"}]";
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(
+            new DiscordOperation.ListRoles("7"));
+
+        DiscordResult.Ok ok = assertInstanceOf(DiscordResult.Ok.class, result);
+        assertEquals(List.of(
+                Map.of("id", "12", "name", "Member", "position", 1,
+                    "color", 0, "hoisted", false, "mentionable", true,
+                    "managed", true, "permissions", "1024"),
+                Map.of("id", "11", "name", "Mod", "position", 5,
+                    "color", 255, "hoisted", true, "mentionable", false,
+                    "managed", false, "permissions", "8")),
+            ok.value().get("roles"));
+        assertTrue(transport.urls.get(0).endsWith("/guilds/7/roles"),
+            transport.urls.get(0));
+        assertEquals("Bot abc", transport.headers.get(0).get("Authorization"));
+    }
+
+    @Test
+    void auditListQueriesTheLimitAndNormalizesEntries() throws Exception {
+        StubTransport transport = new StubTransport();
+        transport.response = "{\"audit_log_entries\":["
+            + "{\"id\":\"e1\",\"action_type\":20,\"target_id\":\"42\","
+            + "\"user_id\":\"9\",\"reason\":\"clean\"},"
+            + "{\"id\":\"e2\",\"action_type\":72}]}";
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(
+            new DiscordOperation.ListAuditEntries("7", 25));
+
+        DiscordResult.Ok ok = assertInstanceOf(DiscordResult.Ok.class, result);
+        assertEquals(List.of(
+                Map.of("id", "e1", "actionType", 20, "targetId", "42",
+                    "userId", "9", "reason", "clean"),
+                Map.of("id", "e2", "actionType", 72, "targetId", "",
+                    "userId", "", "reason", "")),
+            ok.value().get("entries"));
+        assertTrue(transport.urls.get(0).endsWith("/guilds/7/audit-logs?limit=25"),
+            transport.urls.get(0));
+        assertEquals("Bot abc", transport.headers.get(0).get("Authorization"));
+    }
+
+    @Test
+    void getQueriesFailExplicitlyWithoutHeaderSupport() throws Exception {
+        StubTransport transport = new StubTransport();
+        transport.getHeadersSupported = false;
+        JdkDiscordConnection connection = connection(transport, "wss://gateway.invalid");
+
+        DiscordResult result = connection.execute(new DiscordOperation.ListRoles("7"));
+
+        DiscordResult.Failed failed = assertInstanceOf(DiscordResult.Failed.class, result);
+        assertTrue(failed.reason().contains("transport support"), failed.reason());
     }
 
     @Test

@@ -10,7 +10,7 @@
 
 ## 1. Responsibilities
 
-- **Transport abstraction** — `Transport` interface: `get`, `post`, `put` and `delete`; HTTP failures carry `TransportException` with status code and body
+- **Transport abstraction** — `Transport` interface: `get`, `get` with headers, `post`, `put`, `patch` and `delete`; HTTP failures carry `TransportException` with status code and body
 - **HTTP transport** — `HttpTransport` implementation using `HttpURLConnection` (avoids `java.net.http.HttpClient` module accessibility issues in plugin classloaders)
 - **SSRF Protection** — Validates URLs against private/internal address ranges (RFC 1918, RFC 3927, RFC 6598, loopback, multicast) using `InetAddress.getAllByName()` to prevent DNS rebinding attacks
 - **Message codec** — `MessageCodec` interface for encoding/decoding messages
@@ -53,7 +53,7 @@
 
 | Component | Role |
 |-----------|------|
-| `Transport` | Interface: `get(url)`, `post(url, body)`, `post(url, headers, body)`, `put(url, headers, body)`, `delete(url, headers)` |
+| `Transport` | Interface: `get(url)`, `get(url, headers)`, `post(url, body)`, `post(url, headers, body)`, `put(url, headers, body)`, `patch(url, headers, body)`, `delete(url, headers)` |
 | `HttpTransport` | `HttpURLConnection` implementation with SSRF protection, redirects and a 1 MB response cap |
 | `TransportException` | `IOException` carrying the HTTP status code and response body |
 | `MessageCodec` | Interface: `encode(Message) → bytes`, `decode(bytes) → Message` |
@@ -98,7 +98,7 @@ Return to caller
 
 | Extension Point | How to Extend |
 |-----------------|---------------|
-| Custom `Transport` | Implement `Transport` (e.g., WebSocket, gRPC); `put`/`delete` default to an explicit `UnsupportedOperationException` |
+| Custom `Transport` | Implement `Transport` (e.g., WebSocket, gRPC); `get(url, headers)`/`put`/`patch`/`delete` default to an explicit `UnsupportedOperationException` |
 | Custom `MessageCodec` | Implement `MessageCodec` for different wire formats (Protobuf, etc.) |
 | HTTP client config | Configure timeouts and SSRF behavior through the `HttpTransport` constructor |
 

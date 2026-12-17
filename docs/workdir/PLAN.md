@@ -411,8 +411,6 @@ No queda trabajo abierto en W3.5; V6 puede iniciar cuando se autorice.
 
 Las superficies nativas principales están publicadas. Quedan estos slices:
 
-- **`sync-discord`:** `channel.permission.overwrite`, consultas de miembros/roles, canales de voz y
-  eventos de auditoría.
 - **Conformidad VM/Wasm:** suite cruzada de `SYNC_SURFACE`/`SYNC_INVOKE` con el mismo `TlvCodec` y
   los mismos estados.
 - **Fuel:** la retirada del fuel de `iflow-16` queda para la migración v3; `iflow-32` no cobra fuel.

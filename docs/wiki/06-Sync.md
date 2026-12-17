@@ -275,14 +275,23 @@ reader (ADR-034).
 |---|---|---|---|
 | `discord.channel.create` | `WRITE` | `guild`, `name`, optional `topic` | JDA, JDK |
 | `discord.channel.delete` | `DESTRUCTIVE` | `channel`, optional `reason` | JDA, JDK |
+| `discord.channel.permission.overwrite` | `MODERATION` | `channel`, `target`, `targetType`, optional `allow`, optional `deny`, optional `reason` | JDA, JDK |
+| `discord.channel.voice.create` | `WRITE` | `guild`, `name` | JDA, JDK |
 | `discord.message.delete` | `DESTRUCTIVE` | `channel`, `message`, optional `reason` | JDA, JDK |
+| `discord.message.edit` | `WRITE` | `channel`, `message`, `content` | JDA, JDK |
 | `discord.member.ban` | `MODERATION` | `guild`, `user`, optional `reason`, optional `deleteMessageSeconds` | JDA, JDK |
+| `discord.member.info` | `READ` | `guild`, `user` | JDA, JDK |
 | `discord.role.assign` | `MODERATION` | `guild`, `user`, `role`, optional `reason` | JDA, JDK |
+| `discord.role.list` | `READ` | `guild` | JDA, JDK |
+| `discord.audit.list` | `READ` | `guild`, optional `limit` | JDA, JDK |
 
 Native ids are neutral strings (Discord snowflakes). `reason` is sent as the
-Discord audit-log reason. `message.edit` is not published yet: the neutral
-`Transport` does not support `PATCH`, and a backend never declares an action it
-cannot execute.
+Discord audit-log reason. In `channel.permission.overwrite`, `targetType` is
+`role` or `member`; `allow` and `deny` are unsigned decimal permission
+bitfields (omitted means `0`). `channel.delete` accepts text and voice channels.
+`member.info` returns `id`, `username`, `nickname` and sorted `roles`; `role.list`
+returns roles sorted by `position` then `id`; `audit.list` accepts `limit`
+1–100 (default 50) and returns the audit-log entries.
 
 ### Native Telegram actions
 

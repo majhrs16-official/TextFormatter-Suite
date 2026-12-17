@@ -123,6 +123,11 @@ public final class HttpTransport implements Transport {
     }
 
     @Override
+    public String get(String url, Map<String, String> headers) throws IOException {
+        return executeRequest(url, "GET", headers, null);
+    }
+
+    @Override
     public String post(String url, String jsonBody) throws IOException {
         return executeRequest(url, "POST", Map.of("Content-Type", "application/json"), jsonBody);
     }
