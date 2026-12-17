@@ -64,6 +64,6 @@ The Gradle `jar` task builds a self-contained plugin JAR:
 - channel and listener registration/unregistration;
 - only the configured channel is forwarded;
 - server discovery and `sendPluginMessage`;
-- idempotent close.
+- idempotent close and channel/listener registration after stop (adapter reconnect).
 
 No real Velocity proxy or network is required.

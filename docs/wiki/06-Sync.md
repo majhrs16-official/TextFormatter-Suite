@@ -395,14 +395,22 @@ through a closed socket.
 | `velocity.proxy.info` | `READ` | none |
 | `velocity.mapping.resolve` | `READ` | `channel` (`STRING`, required), optional `type` (`STRING`) |
 | `velocity.queue.purge` | `DESTRUCTIVE` | none |
+| `velocity.queue.inspect` | `READ` | none |
+| `velocity.adapter.reconnect` | `WRITE` | none |
 
-`proxy.info` reports channel, subchannel, transport, available servers, queue
-size and health without exposing the shared secret. `mapping.resolve` applies
-the configured exact, `regex:`, `type:` and `*` rules and returns the target
-servers; `type` defaults to `CUSTOM`. `queue.purge` drops queued retries and
-reports how many entries it removed. A stopped, disabled or shutting-down sink
-returns `HostFailure`, and `send(Message)` on a disabled sink throws
-`IOException` instead of silently dropping the message.
+`proxy.info` reports channel, subchannel, transport, available servers,
+`adapterConnected`, queue size and health without exposing the shared secret.
+`mapping.resolve` applies the configured exact, `regex:`, `type:` and `*` rules
+and returns the target servers; `type` defaults to `CUSTOM`. `queue.purge` drops
+queued retries and reports how many entries it removed. `queue.inspect` reports
+queue size, max size and each entry's `server`, `retryCount`, `created`,
+`nextRetry` and `ready` without exposing payloads or the secret.
+`adapter.reconnect` restarts the existing adapter connection, keeps queued
+retries and returns refreshed proxy info plus `reconnected` and
+`previousQueueSize`; a failed restart returns `HostFailure` and health reports
+`DOWN`/`Adapter disconnected` until a later reconnect succeeds. A stopped,
+disabled or shutting-down sink returns `HostFailure`, and `send(Message)` on a
+disabled sink throws `IOException` instead of silently dropping the message.
 
 ### Native local actions
 

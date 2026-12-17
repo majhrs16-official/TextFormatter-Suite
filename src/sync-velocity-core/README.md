@@ -23,7 +23,7 @@ when a matching `VelocityConnectionFactory` appears or disappears.
 - Queue failed sends and retry with exponential backoff.
 - Verify the shared secret on inbound payloads.
 - Expose metrics and health.
-- Publish `proxy.info`, `mapping.resolve` and `queue.purge` as native actions.
+- Publish `proxy.info`, `mapping.resolve`, `queue.purge`, `queue.inspect` and `adapter.reconnect` as native actions.
 - Never import `com.velocitypowered`.
 
 ## 2. Non-responsibilities
@@ -109,12 +109,16 @@ SyncVelocityActivator.start()
 
 `stop()` unsubscribes and unregisters the sink. `VelocitySink.stop()` drains the
 queue, stops the adapter connection and shuts down its daemon executors.
+`adapter.reconnect` restarts the existing adapter connection in place without
+discarding queued retries; a failed restart leaves the transport disconnected,
+reports `DOWN`/`Adapter disconnected` and returns `HostFailure`, and a later
+reconnect can recover.
 
 ---
 
 ## 6. Native actions
 
-`VelocitySink.surface()` publishes the LCM plus three native actions. `invoke()`
+`VelocitySink.surface()` publishes the LCM plus five native actions. `invoke()`
 requires a `Principal.Program`: `Principal.Official` receives `Denied` and only
 reaches the LCM. A stopped, disabled or shutting-down sink returns
 `HostFailure`; `send(Message)` on a disabled sink throws `IOException` instead
@@ -125,12 +129,21 @@ of silently dropping the message.
 | `proxy.info` | `READ` | none | `Ok` with channel, transport, servers, queue and health |
 | `mapping.resolve` | `READ` | `channel` (`STRING`, required), optional `type` (`STRING`) | `Ok` with the resolved `targets` |
 | `queue.purge` | `DESTRUCTIVE` | none | `Ok` with the number of purged entries |
+| `queue.inspect` | `READ` | none | `Ok` with queue size, max size and payload-free entry snapshots |
+| `adapter.reconnect` | `WRITE` | none | `Ok` with the refreshed `proxy.info` fields, `reconnected` and `previousQueueSize` |
 
-`proxy.info` never exposes the shared secret. `mapping.resolve` applies the same
-rules as `send`: exact channel, `regex:`, `type:` and `*`, then the static
-server list or dynamic discovery; `type` defaults to `CUSTOM` and a missing or
-blank `channel` returns `InvalidArgument` without resolving anything.
-`queue.purge` drops queued retries and reports how many entries it removed.
+`proxy.info` never exposes the shared secret and reports `adapterConnected` from
+the real transport state. `mapping.resolve` applies the same rules as `send`:
+exact channel, `regex:`, `type:` and `*`, then the static server list or dynamic
+discovery; `type` defaults to `CUSTOM` and a missing or blank `channel` returns
+`InvalidArgument` without resolving anything. `queue.purge` drops queued retries
+and reports how many entries it removed. `queue.inspect` lists each queued entry
+with `server`, `retryCount`, `created`, `nextRetry` and `ready`; it never exposes
+the payload or the shared secret. `adapter.reconnect` stops and starts the
+adapter connection with the same inbound listener, keeps queued retries, and
+returns the refreshed proxy info plus `reconnected=true` and
+`previousQueueSize`; if restarting fails, the sink remains running with the
+transport disconnected and the action returns `HostFailure`.
 
 ---
 
@@ -138,12 +151,14 @@ blank `channel` returns `InvalidArgument` without resolving anything.
 
 `VelocitySinkTest` uses `FakeConnection`; no proxy and no network:
 
-- start/stop idempotence;
+- start/stop idempotence and restart after stop;
 - disabled config does not touch the transport and rejects `send`;
 - mapped send;
-- retry queue and `queue.purge`;
+- retry queue, `queue.purge` and payload-free `queue.inspect`;
+- `adapter.reconnect` preserving the queue, sending after reconnect, explicit
+  failure with `DOWN`/`Adapter disconnected` and retry recovery;
 - secret verification;
-- health, metrics and `proxy.info`;
+- health, metrics and `proxy.info` with `adapterConnected`;
 - `mapping.resolve` with wildcard and type rules;
 - surface, `Denied` for `Principal.Official`, `Unsupported` and stopped sinks;
 - config validation.

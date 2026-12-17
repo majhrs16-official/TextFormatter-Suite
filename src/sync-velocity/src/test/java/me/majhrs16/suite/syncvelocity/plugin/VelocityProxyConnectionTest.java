@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -116,6 +117,29 @@ class VelocityProxyConnectionTest {
         assertTrue(connection.send("lobby", new byte[] {1}));
         assertFalse(connection.send("missing", new byte[] {1}));
         verify(lobby).sendPluginMessage(any(), any(byte[].class));
+    }
+
+    @Test
+    void restartsChannelAndListenerAfterStop() {
+        connection.start(payload -> { });
+        connection.stop();
+        connection.start(payload -> { });
+        connection.stop();
+
+        ArgumentCaptor<ChannelIdentifier> channel = ArgumentCaptor.forClass(ChannelIdentifier.class);
+        verify(registrar, times(2)).register(channel.capture());
+        assertEquals(MinecraftChannelIdentifier.from("textformatter:velocity"),
+            channel.getAllValues().get(0));
+        assertEquals(MinecraftChannelIdentifier.from("textformatter:velocity"),
+            channel.getAllValues().get(1));
+        verify(registrar, times(2)).unregister(channel.getAllValues().get(0));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<EventHandler<PluginMessageEvent>> handler =
+            ArgumentCaptor.forClass(EventHandler.class);
+        verify(events, times(2)).register(org.mockito.ArgumentMatchers.eq(plugin),
+            org.mockito.ArgumentMatchers.eq(PluginMessageEvent.class), handler.capture());
+        verify(events).unregisterListener(plugin, handler.getAllValues().get(0));
+        verify(events).unregisterListener(plugin, handler.getAllValues().get(1));
     }
 
     @Test

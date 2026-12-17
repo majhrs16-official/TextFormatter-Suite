@@ -29,9 +29,9 @@ public final class VelocityProxyConnection implements VelocityConnection {
     private final VelocitySettings settings;
     private final PluginLogger logger;
 
-    private ChannelIdentifier channel;
-    private EventHandler<PluginMessageEvent> handler;
-    private boolean started;
+    private volatile ChannelIdentifier channel;
+    private volatile EventHandler<PluginMessageEvent> handler;
+    private volatile boolean started;
 
     public VelocityProxyConnection(ProxyServer proxy, Object plugin,
                                    VelocitySettings settings, PluginLogger logger) {

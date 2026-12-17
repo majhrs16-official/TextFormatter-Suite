@@ -53,8 +53,10 @@ public final class VelocitySink implements SyncSink {
     private static final String PROXY_INFO = "proxy.info";
     private static final String MAPPING_RESOLVE = "mapping.resolve";
     private static final String QUEUE_PURGE = "queue.purge";
+    private static final String QUEUE_INSPECT = "queue.inspect";
+    private static final String ADAPTER_RECONNECT = "adapter.reconnect";
     private static final Set<String> NATIVE_ACTIONS =
-        Set.of(PROXY_INFO, MAPPING_RESOLVE, QUEUE_PURGE);
+        Set.of(PROXY_INFO, MAPPING_RESOLVE, QUEUE_PURGE, QUEUE_INSPECT, ADAPTER_RECONNECT);
     private static final SyncSurface SURFACE = buildSurface();
 
     private final VelocityConnection connection;
@@ -75,7 +77,7 @@ public final class VelocitySink implements SyncSink {
 
     private final AtomicBoolean shuttingDown = new AtomicBoolean(false);
     private final AtomicBoolean started = new AtomicBoolean(false);
-    private boolean transportStarted;
+    private volatile boolean transportStarted;
     private final AtomicReference<SyncListener> listenerRef = new AtomicReference<>();
     private final Map<Pattern, String> compiledMappings = new ConcurrentHashMap<>();
 
@@ -165,6 +167,19 @@ public final class VelocitySink implements SyncSink {
         if (QUEUE_PURGE.equals(call.action())) {
             return new SyncResult.Ok(Map.of("purged", purgeQueue()));
         }
+        if (QUEUE_INSPECT.equals(call.action())) {
+            return new SyncResult.Ok(queueInspect());
+        }
+        if (ADAPTER_RECONNECT.equals(call.action())) {
+            try {
+                return new SyncResult.Ok(reconnectAdapter());
+            } catch (Exception failure) {
+                String cause = failure.getMessage() != null
+                    ? failure.getMessage() : failure.getClass().getSimpleName();
+                return new SyncResult.HostFailure(
+                    "velocity adapter reconnect failed: " + cause);
+            }
+        }
         if (MAPPING_RESOLVE.equals(call.action())) {
             try {
                 return new SyncResult.Ok(mappingResolve(call));
@@ -191,6 +206,7 @@ public final class VelocitySink implements SyncSink {
             logger.warn("VelocitySink already started");
             return;
         }
+        shuttingDown.set(false);
         if (!config.enabled) {
             logger.info("VelocitySink disabled by config");
             return;
@@ -433,6 +449,7 @@ public final class VelocitySink implements SyncSink {
         info.put("transport", config.transport);
         info.put("servers", List.copyOf(connection.servers()));
         info.put("dynamicDiscovery", config.dynamicDiscovery);
+        info.put("adapterConnected", transportStarted);
         info.put("queueSize", sendQueue.size());
         info.put("status", health.status());
         info.put("detail", health.detail());
@@ -458,6 +475,45 @@ public final class VelocitySink implements SyncSink {
         value.put("channel", channel);
         value.put("type", type);
         value.put("targets", resolveTargets(channel, type));
+        return value;
+    }
+
+    /** Reconnects the existing adapter connection without dropping the queue. */
+    private synchronized Map<String, Object> reconnectAdapter() throws Exception {
+        if (!config.enabled || !started.get() || shuttingDown.get()) {
+            throw new IllegalStateException("velocity sink is not running");
+        }
+        int previousQueueSize = sendQueue.size();
+        transportStarted = false;
+        connection.stop();
+        if (!config.enabled || !started.get() || shuttingDown.get()) {
+            throw new IllegalStateException("velocity sink stopped during reconnect");
+        }
+        connection.start(this::handleInbound);
+        transportStarted = true;
+        Map<String, Object> value = proxyInfo();
+        value.put("reconnected", true);
+        value.put("previousQueueSize", previousQueueSize);
+        return value;
+    }
+
+    /** Returns a payload-free snapshot of the retry queue. */
+    private Map<String, Object> queueInspect() {
+        Instant now = Instant.now();
+        List<Map<String, Object>> entries = new ArrayList<>();
+        for (QueuedMessage queued : sendQueue) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("server", queued.server);
+            entry.put("retryCount", queued.retryCount);
+            entry.put("created", queued.created.toString());
+            entry.put("nextRetry", queued.nextRetry.toString());
+            entry.put("ready", !queued.nextRetry.isAfter(now));
+            entries.add(entry);
+        }
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("size", entries.size());
+        value.put("maxSize", config.maxQueueSize);
+        value.put("entries", entries);
         return value;
     }
 
@@ -540,9 +596,19 @@ public final class VelocitySink implements SyncSink {
     }
 
     public HealthStatus getHealth() {
-        boolean healthy = started.get() && config.enabled && !shuttingDown.get();
+        boolean healthy = started.get() && config.enabled && !shuttingDown.get()
+            && transportStarted;
         String status = healthy ? "UP" : "DOWN";
-        String detail = healthy ? "Running" : (shuttingDown.get() ? "Shutting down" : "Disabled");
+        String detail;
+        if (healthy) {
+            detail = "Running";
+        } else if (shuttingDown.get()) {
+            detail = "Shutting down";
+        } else if (!config.enabled || !started.get()) {
+            detail = "Disabled";
+        } else {
+            detail = "Adapter disconnected";
+        }
         if (!sendQueue.isEmpty()) {
             detail += " (queue: " + sendQueue.size() + ")";
         }
@@ -605,6 +671,20 @@ public final class VelocitySink implements SyncSink {
             List.of(),
             SyncParamSpec.optional("result", SyncValueType.OBJECT),
             true,
+            5_000));
+        actions.add(new SyncActionSpec(
+            QUEUE_INSPECT,
+            ActionKind.READ,
+            List.of(),
+            SyncParamSpec.optional("result", SyncValueType.OBJECT),
+            true,
+            5_000));
+        actions.add(new SyncActionSpec(
+            ADAPTER_RECONNECT,
+            ActionKind.WRITE,
+            List.of(),
+            SyncParamSpec.optional("result", SyncValueType.OBJECT),
+            false,
             5_000));
         return new SyncSurface(
             "velocity", SyncSurface.CURRENT_CONTRACT_VERSION, actions);

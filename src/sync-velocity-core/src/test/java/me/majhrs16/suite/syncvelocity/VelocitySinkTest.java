@@ -83,6 +83,23 @@ class VelocitySinkTest {
     }
 
     @Test
+    void restartsSinkAfterStop() throws Exception {
+        sink.start();
+        sink.stop();
+        sink.start();
+        try {
+            assertEquals(2, connection.starts.get());
+            assertTrue(connection.started);
+            assertEquals("UP", sink.getHealth().status());
+
+            sink.send(chatMessage("after restart"));
+            assertEquals(1, connection.payloads("server1").size());
+        } finally {
+            sink.stop();
+        }
+    }
+
+    @Test
     void disabledConfigDoesNotTouchTheTransport() throws Exception {
         VelocityConfig disabled = new VelocityConfig();
         disabled.enabled = false;
@@ -231,6 +248,10 @@ class VelocitySinkTest {
             surface.action("mapping.resolve").orElseThrow().kind());
         assertEquals(ActionKind.DESTRUCTIVE,
             surface.action("queue.purge").orElseThrow().kind());
+        assertEquals(ActionKind.READ,
+            surface.action("queue.inspect").orElseThrow().kind());
+        assertEquals(ActionKind.WRITE,
+            surface.action("adapter.reconnect").orElseThrow().kind());
     }
 
     @Test
@@ -310,6 +331,128 @@ class VelocitySinkTest {
     }
 
     @Test
+    void adapterReconnectRestartsConnectionAndKeepsQueue() throws Exception {
+        VelocityConfig reconnectConfig = new VelocityConfig();
+        reconnectConfig.enabled = true;
+        reconnectConfig.secret = "reconnect-secret";
+        reconnectConfig.servers = List.of("server1", "server2");
+        reconnectConfig.mapping = "* -> server1";
+        reconnectConfig.retryInitialDelay = Duration.ofMinutes(1);
+        reconnectConfig.retryMaxDelay = Duration.ofMinutes(2);
+        reconnectConfig.queueDrainTimeout = Duration.ofMillis(10);
+        VelocitySink reconnecting = new VelocitySink(
+            connection, reconnectConfig, new NoopLogger());
+        connection.failing.add("server1");
+        reconnecting.start();
+        try {
+            reconnecting.send(chatMessage("queued before reconnect"));
+            assertEquals(1, reconnecting.getQueueSize());
+            connection.failing.remove("server1");
+
+            SyncResult result = reconnecting.invoke(nativeCall("adapter.reconnect", Map.of()));
+
+            Map<String, Object> value = okMap(result);
+            assertEquals(true, value.get("reconnected"));
+            assertEquals(1, value.get("previousQueueSize"));
+            assertEquals(1, reconnecting.getQueueSize());
+            assertEquals("UP", reconnecting.getHealth().status());
+            assertEquals(true, value.get("adapterConnected"));
+            assertEquals(2, connection.starts.get());
+            assertEquals(1, connection.stops.get());
+            assertTrue(connection.started);
+            assertFalse(String.valueOf(value).contains("reconnect-secret"));
+
+            reconnecting.send(chatMessage("sent after reconnect"));
+            assertEquals(1, connection.payloads("server1").size());
+            assertEquals(1, reconnecting.getQueueSize());
+        } finally {
+            reconnecting.stop();
+        }
+    }
+
+    @Test
+    void adapterReconnectFailureIsExplicitAndCanBeRetried() throws Exception {
+        sink.start();
+        try {
+            connection.failStart = true;
+            SyncResult failed = sink.invoke(nativeCall("adapter.reconnect", Map.of()));
+
+            assertInstanceOf(SyncResult.HostFailure.class, failed);
+            assertEquals("DOWN", sink.getHealth().status());
+            assertEquals("Adapter disconnected", sink.getHealth().detail());
+            assertFalse(connection.started);
+            assertEquals(false, okMap(sink.invoke(nativeCall("proxy.info", Map.of())))
+                .get("adapterConnected"));
+
+            connection.failStart = false;
+            SyncResult recovered = sink.invoke(nativeCall("adapter.reconnect", Map.of()));
+            assertEquals(true, okMap(recovered).get("reconnected"));
+            assertEquals("UP", sink.getHealth().status());
+            assertTrue(connection.started);
+        } finally {
+            sink.stop();
+        }
+    }
+
+    @Test
+    void queueInspectReportsEntriesWithoutPayloadOrSecret() throws Exception {
+        VelocityConfig queueConfig = new VelocityConfig();
+        queueConfig.enabled = true;
+        queueConfig.secret = "queue-secret";
+        queueConfig.servers = List.of("server1");
+        queueConfig.mapping = "* -> server1";
+        queueConfig.retryInitialDelay = Duration.ofMinutes(1);
+        queueConfig.retryMaxDelay = Duration.ofMinutes(2);
+        queueConfig.maxQueueSize = 5;
+        queueConfig.queueDrainTimeout = Duration.ofMillis(10);
+        connection.failing.add("server1");
+        VelocitySink queueSink = new VelocitySink(connection, queueConfig, new NoopLogger());
+        queueSink.start();
+        try {
+            queueSink.send(chatMessage("private payload text"));
+
+            SyncResult result = queueSink.invoke(nativeCall("queue.inspect", Map.of()));
+
+            Map<String, Object> value = okMap(result);
+            assertEquals(1, value.get("size"));
+            assertEquals(5, value.get("maxSize"));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> entries =
+                (List<Map<String, Object>>) value.get("entries");
+            assertEquals(1, entries.size());
+            Map<String, Object> entry = entries.get(0);
+            assertEquals("server1", entry.get("server"));
+            assertEquals(0, entry.get("retryCount"));
+            assertEquals(false, entry.get("ready"));
+            assertTrue(entry.containsKey("nextRetry"));
+            assertTrue(entry.containsKey("created"));
+            assertFalse(entry.containsKey("data"));
+            String snapshot = String.valueOf(value);
+            assertFalse(snapshot.contains("queue-secret"), snapshot);
+            assertFalse(snapshot.contains("private payload text"), snapshot);
+
+            SyncResult purged = queueSink.invoke(nativeCall("queue.purge", Map.of()));
+            assertEquals(1, okMap(purged).get("purged"));
+            Map<String, Object> empty =
+                okMap(queueSink.invoke(nativeCall("queue.inspect", Map.of())));
+            assertEquals(0, empty.get("size"));
+            assertTrue(((List<?>) empty.get("entries")).isEmpty());
+        } finally {
+            queueSink.stop();
+        }
+    }
+
+    @Test
+    void reconnectAndQueueInspectionRequireAProgramPrincipal() {
+        for (String action : List.of("queue.inspect", "adapter.reconnect")) {
+            SyncResult result = sink.invoke(new SyncCall(
+                "velocity", action, Map.of(),
+                new Principal.Official("sync-bus"), "", "test"));
+            assertInstanceOf(SyncResult.Denied.class, result, action);
+        }
+    }
+
+    @Test
     void officialPrincipalCannotInvokeNativeActions() {
         SyncResult result = sink.invoke(new SyncCall(
             "velocity", "proxy.info", Map.of(),
@@ -344,8 +487,12 @@ class VelocitySinkTest {
     @Test
     void stoppedSinkRejectsNativeActionsAndSend() {
         SyncResult info = sink.invoke(nativeCall("proxy.info", Map.of()));
+        SyncResult inspect = sink.invoke(nativeCall("queue.inspect", Map.of()));
+        SyncResult reconnect = sink.invoke(nativeCall("adapter.reconnect", Map.of()));
 
         assertInstanceOf(SyncResult.HostFailure.class, info);
+        assertInstanceOf(SyncResult.HostFailure.class, inspect);
+        assertInstanceOf(SyncResult.HostFailure.class, reconnect);
         assertThrows(IOException.class, () -> sink.send(chatMessage("detenido")));
     }
 
@@ -358,6 +505,11 @@ class VelocitySinkTest {
 
         assertThrows(IOException.class, () -> disabledSink.send(chatMessage("disabled")));
         disabledSink.stop();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> okMap(SyncResult result) {
+        return (Map<String, Object>) assertInstanceOf(SyncResult.Ok.class, result).value();
     }
 
     private static SyncCall nativeCall(String action, Map<String, Object> args) {
@@ -419,16 +571,21 @@ class VelocitySinkTest {
         private final AtomicInteger stops = new AtomicInteger();
         private VelocityListener listener;
         private boolean started;
+        private boolean failStart;
 
         FakeConnection(List<String> servers) {
             this.servers = new ArrayList<>(servers);
         }
 
         @Override
-        public void start(VelocityListener listener) {
+        public void start(VelocityListener listener) throws IOException {
+            starts.incrementAndGet();
+            if (failStart) {
+                this.started = false;
+                throw new IOException("adapter start failed");
+            }
             this.listener = listener;
             this.started = true;
-            starts.incrementAndGet();
         }
 
         @Override
