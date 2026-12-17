@@ -124,4 +124,52 @@ class RepositoryManagerTest {
 
         assertTrue(result.failed.containsKey("big"), result.failed.toString());
     }
+
+    @Test
+    void parseRepoConfig_rejectsHttpRemoteAndNonLocalFile() throws Exception {
+        Path repoYml = tempDir.resolve("repo.yml");
+        Files.writeString(repoYml, """
+            repositories:
+              - name: "insecure"
+                url: "http://example.com/packages"
+                type: "http"
+            """);
+        assertThrows(RepoConfigParser.ParseException.class, () -> RepoConfigParser.parse(repoYml));
+
+        Files.writeString(repoYml, """
+            repositories:
+              - name: "file-remote"
+                url: "file:///tmp/packages"
+                type: "http"
+            """);
+        assertThrows(RepoConfigParser.ParseException.class, () -> RepoConfigParser.parse(repoYml));
+
+        Files.writeString(repoYml, """
+            repositories:
+              - name: "local-ok"
+                url: "file:///tmp/packages"
+                type: "local"
+            """);
+        assertEquals(1, RepoConfigParser.parse(repoYml).size());
+    }
+
+    @Test
+    void rejectsLocalIndexPackageEscapingRepositoryDirectory() throws Exception {
+        LocalPackageDatabase database = new LocalPackageDatabase(tempDir.resolve("manager"));
+        Path repoDir = tempDir.resolve("repo");
+        Files.createDirectories(repoDir);
+        Path escaped = tempDir.resolve("escape-1.0.0.zip");
+        Files.writeString(repoDir.resolve("packages.list"),
+                "escape\t" + escaped.toUri() + "\t100\t" + "a".repeat(64) + "\n");
+        RepositoryConfig repo = new RepositoryConfig(
+                "local", repoDir.toUri().toString(), RepositoryConfig.RepositoryType.LOCAL,
+                true, 0, Map.of());
+        RepositoryManager manager = new RepositoryManager(database, List.of(repo), createLogger());
+
+        RepositoryManager.UpdateResult result = manager.updateAll();
+
+        assertTrue(result.failed.containsKey("local"), result.failed.toString());
+        assertTrue(result.failed.get("local").contains("Invalid package URL"),
+                result.failed.get("local"));
+    }
 }

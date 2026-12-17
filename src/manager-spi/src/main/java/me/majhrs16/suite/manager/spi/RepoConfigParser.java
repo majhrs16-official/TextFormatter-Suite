@@ -5,8 +5,6 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.LoaderOptions;
 
 import java.io.IOException;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -78,17 +76,18 @@ public final class RepoConfigParser {
             throw new ParseException("Repository " + name + ": missing required 'url' field");
         }
         
-        // Validate URL format
-        if (!isValidUrl(url)) {
-            throw new ParseException("Repository " + name + ": invalid URL format: " + url);
-        }
-
         String typeStr = getString(repo, "type", "github").toLowerCase();
         RepositoryConfig.RepositoryType type;
         try {
             type = RepositoryConfig.RepositoryType.valueOf(typeStr.toUpperCase());
         } catch (IllegalArgumentException e) {
             throw new ParseException("Repository " + name + ": invalid type '" + typeStr + "' (expected: github, local, http)");
+        }
+
+        try {
+            RepositoryUrlPolicy.requireRepositoryUrl(type, url);
+        } catch (IllegalArgumentException e) {
+            throw new ParseException("Repository " + name + ": " + e.getMessage());
         }
 
         boolean enabled = getBoolean(repo, "enabled", true);
@@ -108,21 +107,20 @@ public final class RepoConfigParser {
         return new RepositoryConfig(name, url, type, enabled, priority, options);
     }
 
-    private static boolean isValidUrl(String url) {
-        try {
-            new URL(url);
-            return true;
-        } catch (MalformedURLException e) {
-            return false;
-        }
-    }
-
     private static String normalizeUrl(String url) {
         try {
-            URL u = new URL(url);
-            return u.getProtocol() + "://" + u.getHost() + (u.getPort() != -1 ? ":" + u.getPort() : "") + u.getPath();
-        } catch (MalformedURLException e) {
-            return url;
+            java.net.URI u = RepositoryUrlPolicy.requireRepositoryUrl(
+                    RepositoryConfig.RepositoryType.HTTP, url);
+            return u.normalize().toString();
+        } catch (IllegalArgumentException e) {
+            // Local repositories are normalized by their file path.
+            try {
+                java.net.URI u = RepositoryUrlPolicy.requireRepositoryUrl(
+                        RepositoryConfig.RepositoryType.LOCAL, url);
+                return u.normalize().toString();
+            } catch (IllegalArgumentException ignored) {
+                return url;
+            }
         }
     }
 

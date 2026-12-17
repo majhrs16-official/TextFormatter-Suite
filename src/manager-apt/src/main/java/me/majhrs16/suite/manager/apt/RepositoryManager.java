@@ -3,6 +3,7 @@ package me.majhrs16.suite.manager.apt;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
+import me.majhrs16.suite.manager.spi.RepositoryUrlPolicy;
 import me.majhrs16.suite.manager.spi.Version;
 import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 
@@ -99,11 +100,22 @@ public final class RepositoryManager {
      * Downloads and parses a repository index.
      */
     private List<ManifestParser.RemoteIndexEntry> downloadIndex(RepositoryConfig repo) throws IOException {
-        String indexUrl = buildIndexUrl(repo);
+        URI indexUri;
+        try {
+            RepositoryUrlPolicy.requireRepositoryUrl(repo.type(), repo.url());
+            String indexUrl = buildIndexUrl(repo);
+            indexUri = URI.create(indexUrl);
+            if (repo.type() != RepositoryConfig.RepositoryType.LOCAL) {
+                RepositoryUrlPolicy.requireRepositoryUrl(repo.type(), indexUri.toString());
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Unsafe repository URL for " + repo.name() + ": " + e.getMessage(), e);
+        }
+        String indexUrl = indexUri.toString();
         logger.debug("Downloading index from: " + indexUrl);
 
         String content;
-        if ("file".equals(repo.url().toLowerCase().startsWith("file://") ? "file" : "")) {
+        if (repo.type() == RepositoryConfig.RepositoryType.LOCAL) {
             content = readLocalIndex(repo);
         } else {
             content = fetchRemoteIndex(indexUrl);
@@ -135,6 +147,11 @@ public final class RepositoryManager {
             if (!isValidSha256(entry.sha256())) {
                 throw new IOException("Invalid SHA256 for " + entry.name() + ": " + entry.sha256());
             }
+            try {
+                RepositoryUrlPolicy.requirePackageUrl(repo, indexUri, entry.url());
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Invalid package URL for " + entry.name() + ": " + e.getMessage(), e);
+            }
         }
 
         return entries;
@@ -163,11 +180,12 @@ public final class RepositoryManager {
     }
 
     private String readLocalIndex(RepositoryConfig repo) throws IOException {
-        String pathStr = repo.url();
-        if (pathStr.startsWith("file://")) {
-            pathStr = pathStr.substring(7);
+        Path indexPath;
+        try {
+            indexPath = Path.of(URI.create(repo.url())).resolve("packages.list");
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid local repository URL: " + repo.url(), e);
         }
-        Path indexPath = Path.of(pathStr).resolve("packages.list");
         if (!Files.exists(indexPath)) {
             throw new IOException("Local index not found: " + indexPath);
         }

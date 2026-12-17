@@ -93,7 +93,7 @@ TextFormatter Suite
 | `manager-spi` | Package metadata, manifests, versions and repository config | `core-api` | `manager-core`, `manager-apt`, `suite-runtime`, hosts |
 | `manager-core` | Package installer, local package database, durable journal, versioned layout | `core-api`, `manager-spi`, `kernel` | `manager-apt`, `suite-runtime` |
 | `manager-apt` | Repository manager, dependency resolver, stage-1 cache, batch installer/facade | `core-api`, `manager-spi`, `manager-core` | `suite-runtime` |
-| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionManager) | `core-api` | `example-extension`, `spigot-host`, `fabric-host` |
+| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionModule) | `core-api` | `example-extension`, `spigot-host`, `fabric-host` |
 | `inworld` | Neutral in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); packaged as `PACKAGE` | `core-api` | `spigot-host` (`SpigotInWorldListener`), `suite-runtime` |
 | `performance` | Hotspot detection, profiling, cache/memory optimization | `core-api` | `spigot-host`, `fabric-host` |
 | `sync-http` | HTTP webhook sync sink | `core-api`, `transport` | `spigot-host`, `fabric-host` |
@@ -111,7 +111,7 @@ TextFormatter Suite
 | `sync-fabric` | Fabric event capture package (`PACKAGE`, Platform `fabric`) | `core-api`, `sync-common`, Fabric API/Minecraft | `fabric-host` (instalado por el Manager) |
 | `spigot-host` | Bukkit/Paper bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Paper API | — (leaf) |
 | `fabric-host` | Fabric bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Fabric API/Minecraft | — (leaf) |
-| `example-extension` | Example extension implementation | `extension-api` | — (leaf) |
+| `example-extension` | Example extension implementation (`ExtensionModule` + `ModuleActivator` service) | `extension-api` | `suite-runtime` (test de integración) |
 | `loadtest` | Load testing utilities | — | `fabric-host` |
 | `tester` | Runtime pipeline test service behind the neutral `TestProbe`; packaged as `PACKAGE` | `core-api` | `spigot-host` (`SpigotTestProbe`), `fabric-host` (`FabricTestProbe`), `suite-runtime` |
 
@@ -140,7 +140,7 @@ TextFormatter Suite
 | `manager-spi` | Manager SPI | Package metadata, manifest/version parsing, repository config | `PackageEntry`, `ManifestParser`, `Version`, `PlatformCompatibility` | — | [manager-spi/README.md](manager-spi/README.md) |
 | `manager-core` | Package installer | Local ZIP installation, package database, durable journal, versioned layout | `PackageInstaller`, `LocalPackageDatabase`, `PackageJournal`, `PackageLayout` | — | [manager-core/README.md](manager-core/README.md) |
 | `manager-apt` | Repository/APT layer | Repositories, dependency resolution, download cache, batch commit | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller`, `PackageCache` | — | [manager-apt/README.md](manager-apt/README.md) |
-| `extension-api` | Extension system | Extension lifecycle & context | `Extension`, `ExtensionContext`, `ExtensionManager` | — | [extension-api/README.md](extension-api/README.md) |
+| `extension-api` | Extension system | Extension lifecycle & context | `Extension`, `ExtensionContext`, `ExtensionModule` | — | [extension-api/README.md](extension-api/README.md) |
 | `spigot-host` | Bukkit/Paper plugin | Thin platform adapter | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` | `TextFormatterSuitePlugin.onEnable()` | [spigot-host/README.md](spigot-host/README.md) |
 | `fabric-host` | Fabric mod | Thin platform adapter | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` | `TextFormatterSuiteMod.onInitialize()` | [fabric-host/README.md](fabric-host/README.md) |
 | `sync-bukkit` | Bukkit/Paper event capture | Platform package | `SyncBukkitActivator`, `BukkitChatListener`, `SyncBukkitConfig` | `SyncBukkitActivator` | [sync-bukkit/README.md](sync-bukkit/README.md) |
@@ -378,7 +378,7 @@ Module.initialize() called in order
 | **Platform: Bukkit** | `spigot-host` | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` |
 | **Platform: Fabric** | `fabric-host` | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` |
 | **Module Manager** | `manager-apt` | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller` |
-| **Extensions** | `extension-api` | `Extension`, `ExtensionManager`, `ExtensionContext` |
+| **Extensions** | `extension-api` | `ExtensionModule`, `Extension`, `ExtensionContext` |
 
 ---
 

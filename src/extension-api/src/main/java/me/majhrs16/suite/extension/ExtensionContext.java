@@ -9,6 +9,7 @@ import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.api.runtime.ModuleContext;
 
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -55,6 +56,32 @@ public final class ExtensionContext {
         this.extensionId = Objects.requireNonNull(extensionId, "extensionId");
     }
 
+    private ExtensionContext(ModuleContext module) {
+        Objects.requireNonNull(module, "module");
+        this.dispatch = module.services().find(MessageDispatch.class).orElse(null);
+        this.permissions = module.services().find(PermissionChecker.class)
+                .orElse((actor, permission) -> false);
+        this.actors = module.services().find(ActorDirectory.class).orElse(new UnavailableActors());
+        this.logger = module.logger();
+        this.translation = module.services().find(TranslationService.class).orElse(null);
+        this.languages = module.services().find(UserLanguageStore.class)
+                .orElse(new UnavailableLanguages());
+        this.channels = module.services().find(ChannelRegistry.class)
+                .orElse(ChannelRegistry.empty());
+        Path configDir = module.configDir();
+        this.dataDirectory = configDir.getParent() != null ? configDir.getParent() : configDir;
+        this.extensionId = module.moduleId();
+    }
+
+    static ExtensionContext fromModule(ModuleContext module) {
+        return new ExtensionContext(module);
+    }
+
+    void close() {
+        eventListeners.clear();
+        sharedState.clear();
+    }
+
     // ============================================================
     // Suite Core Access
     // ============================================================
@@ -62,7 +89,12 @@ public final class ExtensionContext {
     public PermissionChecker permissions() { return permissions; }
     public ActorDirectory actors() { return actors; }
     public PluginLogger logger() { return logger; }
-    public TranslationService translation() { return translation; }
+    public TranslationService translation() {
+        if (translation == null) {
+            throw new IllegalStateException("TranslationService is not available in this extension context");
+        }
+        return translation;
+    }
     public UserLanguageStore languages() { return languages; }
     public ChannelRegistry channels() { return channels; }
 
@@ -88,6 +120,9 @@ public final class ExtensionContext {
      * The extension's ID is attached for tracking.
      */
     public void dispatchMessage(Message message) {
+        if (dispatch == null) {
+            throw new IllegalStateException("MessageDispatch is not available in this extension context");
+        }
         dispatch.dispatch(message);
     }
 
@@ -221,8 +256,9 @@ public final class ExtensionContext {
      * Translates text using the suite's translation service.
      */
     public String translate(String text, String sourceLang, String targetLang) {
-        if (translation.isAvailable()) {
-            return translation.translate(text, me.majhrs16.suite.api.message.Language.of(sourceLang).orElse(null),
+        TranslationService service = translation();
+        if (service.isAvailable()) {
+            return service.translate(text, me.majhrs16.suite.api.message.Language.of(sourceLang).orElse(null),
                 me.majhrs16.suite.api.message.Language.of(targetLang).orElse(null));
         }
         return text;
@@ -249,4 +285,25 @@ public final class ExtensionContext {
     // ============================================================
 
     public String extensionId() { return extensionId; }
+
+    private static final class UnavailableActors implements ActorDirectory {
+        private static IllegalStateException unavailable() {
+            return new IllegalStateException("ActorDirectory is not available in this extension context");
+        }
+
+        @Override public java.util.List<Actor> onlinePlayers() { throw unavailable(); }
+        @Override public java.util.Optional<Actor> byUuid(UUID uuid) { throw unavailable(); }
+        @Override public java.util.Optional<Actor> byName(String name) { throw unavailable(); }
+        @Override public Actor console() { throw unavailable(); }
+    }
+
+    private static final class UnavailableLanguages implements UserLanguageStore {
+        @Override public java.util.Optional<String> languageOf(UUID uuid) {
+            throw new IllegalStateException("UserLanguageStore is not available in this extension context");
+        }
+
+        @Override public void save(UUID uuid, String value) {
+            throw new IllegalStateException("UserLanguageStore is not available in this extension context");
+        }
+    }
 }

@@ -1,9 +1,9 @@
 package me.majhrs16.suite.example;
 
-import me.majhrs16.suite.extension.Extension;
 import me.majhrs16.suite.extension.ExtensionContext;
 import me.majhrs16.suite.extension.ExtensionConfig;
 import me.majhrs16.suite.extension.ExtensionMetadata;
+import me.majhrs16.suite.extension.ExtensionModule;
 
 import java.util.List;
 import java.util.Map;
@@ -22,7 +22,7 @@ import me.majhrs16.suite.api.SemVer;
  * - Provides a custom capability
  * </p>
  */
-public final class ExampleExtension implements Extension {
+public final class ExampleExtension extends ExtensionModule {
 
     private ExtensionContext context;
     private boolean enabled = false;

@@ -6,7 +6,7 @@
 
 ## 1. Responsibilities
 
-- **Example extension** — implements `Extension` interface
+- **Example extension** — extends `ExtensionModule` and implements the `Extension` callbacks
 - **Shows best practices** — lifecycle, config, service access
 
 ---
@@ -37,14 +37,16 @@
 
 | Component | Role |
 |-----------|------|
-| `ExampleExtension` | Implements `Extension` with sample logic |
+| `ExampleExtension` | Extends `ExtensionModule`; declared as `ModuleActivator` in `META-INF/services` |
 
 ---
 
 ## 6. Data Flow
 
 ```text
-ExtensionManager.loadExtension(jar)
+ModuleHost.activate(example-extension.jar)
+         ↓
+ServiceLoader loads ExampleExtension as ModuleActivator
          ↓
 ExampleExtension.onEnable(context)
          ↓
@@ -59,7 +61,7 @@ Register listeners, commands, etc.
 
 | Entry Point | Location | Called By |
 |-------------|----------|-----------|
-| `ExampleExtension` | `ExampleExtension.java` | `ExtensionManager` |
+| `ExampleExtension` | `ExampleExtension.java` | `ModuleHost` (`ModuleActivator` SPI) |
 
 ---
 
@@ -67,7 +69,7 @@ Register listeners, commands, etc.
 
 ```
 1. ExampleExtension.java          → Extension implementation
-2. extension.yml                  → Extension metadata
+2. META-INF/services/...ModuleActivator → Runtime entry point
 3. extension-api/Extension.java   → Interface being implemented
 ```
 

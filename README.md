@@ -44,11 +44,11 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Observabilidad** | ✅ Implementada y probada | `/metrics` (Prometheus), `/debug/*` (auth token, 127.0.0.1), Health checks (JVM, threads, sinks); 30 tests |
 | **Presets** | ✅ Catálogo y aplicación probados | Standard/RPG/Staff/Minimal, import/export YAML, aplicación real a `config/suite/` y `config/<module>/`, recarga de módulos activos mediante `/suite presets apply`; sin motor de ejecución |
 | **In-world (signs, chests, books)** | ✅ Compila y con test de contrato | WORLD/RADIUS, botones click/hover, caché + glosario; **compila con Paper API 1.21.4**, 14 tests, no probado en servidor |
-| **Extensiones (SDK)** | ✅ Implementada y probada | `Extension`, `ExtensionContext`, `ExtensionManager`, Capability system, example-extension; 21 tests |
+| **Extensiones (SDK)** | ✅ Implementada y probada | `ExtensionModule`, `Extension`, `ExtensionContext`, `ModuleActivator`, Capability system, ejemplo cargado por `ModuleHost`; tests de contrato e integración |
 | **Web Editor** | ⚠️ Funcional con deuda visual/funcional | Tests unitarios (StateStore, model, validate, version labels) + harnesses integración (canvas, preview, import/export ZIP, i18n EN/ES, undo/redo, docking); `npm run check` verde, pero la UI **no se considera estable** |
 | **Config schema v2.2 (single-source)** | ✅ Sincronizado | `ConfigPath` enum → `paths.json`/`js/paths.js`/`js/model.js` via `ConfigSchemaGenerator`; `verifySchema` en CI (56 paths) |
 | **Dependency Verification** | ✅ Activa con excepciones documentadas | 44 lockfiles (root + 43 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `fabric-host` quedan fuera porque Loom remapea artefactos localmente |
-| **Security Sprint 3** | ✅ Controles implementados | Tokens `char[]`, MiniEscape 2 chars (`<`, `\`), PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
+| **Security Sprint 3** | ✅ Controles implementados | Tokens en `Secret`/`char[]` con cierre explícito, MiniEscape 2 chars (`<`, `\`), PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), HTTPS obligatorio y origen validado en repositorios de paquetes, `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
 | **Tests E2E pipeline completo** | ❌ Pendiente | Chat → iFlow → format → delivery en servidor real; 12 tests E2E unitarios existen pero requieren servidor real para validación completa |
 | **GitHub Releases / publicación** | ❌ Denegado por decisión | No se publicarán releases ni tags mientras el proyecto siga en desarrollo; distribución vía source/build local. Ver [`docs/workdir/PLAN.md`](docs/workdir/PLAN.md) |
 | **gradle.lockfile portable** | ⚠️ Parcial | Lockfiles existen pero reproducibilidad cross-platform no verificada exhaustivamente |
@@ -202,8 +202,8 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `manager-spi` | Metadata de paquetes, manifiestos, versiones, configuración de repositorios y compatibilidad de plataforma | ✅ Probado |
 | `manager-core` | Instalador de paquetes ZIP, base de datos local y transaction log | ✅ Probado (43 tests) |
 | `manager-apt` | Repositorios, resolución de dependencias y fachada APT/dpkg | ⚠️ Núcleo probado (21 tests) |
-| `extension-api` | Extension SPI: `Extension`, `ExtensionContext`, `ExtensionManager`, Capability system | ✅ Probado (18 tests) |
-| `example-extension` | Demo de extensión funcional | ✅ Probado (3 tests) |
+| `extension-api` | Extension SPI: `Extension`, `ExtensionContext`, `ExtensionModule`, Capability system | ✅ Probado |
+| `example-extension` | Demo de extensión como `ModuleActivator` cargada por `ModuleHost` | ✅ Probado |
 | `observability` | `/metrics` (Prometheus), `/debug/*` (auth, 127.0.0.1), Health checks (JVM, threads, sinks) | ✅ Probado (30 tests) |
 | `inworld` | Signs, chests, books (WORLD/RADIUS), click/hover, caché + glosario | ✅ Probado (14 tests) |
 | `performance` | `PerformanceProfiler`, `HotspotDetector`, `CacheOptimizer`, `MemoryOptimizer` | ✅ Probado (7 tests) |

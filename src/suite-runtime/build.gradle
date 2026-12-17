@@ -36,6 +36,7 @@ repositories {
 
 dependencies {
     implementation project(':src:core-api')
+    implementation project(':src:extension-api')
     implementation project(':src:core-render')
     implementation project(':src:host')
     implementation project(':src:kernel')
@@ -170,6 +171,10 @@ test {
     dependsOn inworldPackage
     systemProperty 'inworld.package',
             inworldPackage.flatMap { it.archiveFile }.get().asFile.absolutePath
+    def exampleExtensionJar = project(':src:example-extension').tasks.named('jar')
+    dependsOn exampleExtensionJar
+    systemProperty 'example-extension.jar',
+            exampleExtensionJar.flatMap { it.archiveFile }.get().asFile.absolutePath
     testLogging {
         events 'passed', 'skipped', 'failed'
     }

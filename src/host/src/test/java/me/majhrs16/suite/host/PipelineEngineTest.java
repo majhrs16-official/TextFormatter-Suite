@@ -39,6 +39,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -424,6 +430,68 @@ class PipelineEngineTest {
         };
     }
 
+    @Test
+    void closeWaitsForInFlightDispatchAndDoesNotShutDownWorkersUnderIt() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        PipelineStage gate = new BaseStage("gate") {
+            @Override
+            public Set<PipelineScope> scopes() {
+                return Set.of(PipelineScope.MESSAGE_PRE);
+            }
+
+            @Override
+            public StageResult beforeMessage(PipelineMessage message, PipelineContext context) {
+                entered.countDown();
+                try {
+                    assertTrue(release.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+                return StageResult.continueWith(message);
+            }
+        };
+        PipelineEngine engine = engine(
+                PipelinePlan.of(List.of("gate"), 1L),
+                List.of(new ResolvedStage("gate", "m", gate)),
+                List.of(), OutputPlan.inherit(), true);
+        ExecutorService callers = Executors.newFixedThreadPool(2);
+        try {
+            Future<PipelineOutcome> dispatch = callers.submit(() -> engine.dispatch(messageToAll()));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            CountDownLatch closeStarted = new CountDownLatch(1);
+            AtomicReference<Thread> closeThread = new AtomicReference<>();
+            Future<?> closing = callers.submit(() -> {
+                closeThread.set(Thread.currentThread());
+                closeStarted.countDown();
+                engine.close();
+            });
+            assertTrue(closeStarted.await(5, TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline
+                    && !closing.isDone()
+                    && closeThread.get().getState() != Thread.State.WAITING) {
+                Thread.onSpinWait();
+            }
+            assertFalse(closing.isDone(), "close must wait for the in-flight dispatch");
+            assertEquals(Thread.State.WAITING, closeThread.get().getState());
+
+            release.countDown();
+            PipelineOutcome outcome = dispatch.get(5, TimeUnit.SECONDS);
+            closing.get(5, TimeUnit.SECONDS);
+            assertEquals(PipelineStatus.READY, outcome.status());
+            assertEquals(2, outcome.delivered());
+            assertEquals(2, delivery.recipients.size());
+        } finally {
+            release.countDown();
+            callers.shutdownNow();
+        }
+
+        PipelineOutcome afterClose = engine.dispatch(message());
+        assertEquals("pipeline closed", afterClose.skipReason());
+    }
+
     private PipelineEngine engine(PipelinePlan plan,
                                   List<ResolvedStage> stages) {
         return engine(plan, stages, List.of());
@@ -439,16 +507,24 @@ class PipelineEngineTest {
                                   List<ResolvedStage> stages,
                                   List<SkippedStage> skipped,
                                   OutputPlan outputs) {
+        return engine(plan, stages, skipped, outputs, false);
+    }
+
+    private PipelineEngine engine(PipelinePlan plan,
+                                  List<ResolvedStage> stages,
+                                  List<SkippedStage> skipped,
+                                  OutputPlan outputs,
+                                  boolean parallel) {
         PipelineEnvironment environment = new PipelineEnvironment(
                 actors,
                 PermissionChecker.ALLOW_ALL,
                 Optional.empty(),
                 Optional.empty(),
-                new PipelineSettings(Language.EN, false, false),
+                new PipelineSettings(Language.EN, parallel, false),
                 new EmptyServices(),
                 outputs,
                 new NoopLogger(),
-                false);
+                parallel);
 
         List<String> ids = new ArrayList<>(plan.stageIds());
         List<ResolvedStage> resolved = new ArrayList<>(stages);

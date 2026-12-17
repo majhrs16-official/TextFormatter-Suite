@@ -12,6 +12,10 @@
 - **Repositories** — `RepositoryManager` refreshes every configured repository,
   caches its index and answers `findCandidates(name, versionConstraint, channel)`
   and `getAllAvailablePackages()`; `loadCachedIndexes()` works offline.
+  Remote repositories and package URLs require HTTPS and must share origin
+  with the index; `file://` is accepted only for `LOCAL` repositories and local
+  package paths must stay inside the repository directory. Package signing is
+  out of scope per ADR-029.
 - **Dependency resolution** — `DependencyResolver` builds a `ResolutionPlan` for
   `resolveInstall`, `resolveUpgrade` and `resolveFixBroken`: version constraints,
   conflicts, cycles, incompatibilities and topological order, with steps typed

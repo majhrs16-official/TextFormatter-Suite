@@ -60,6 +60,7 @@
 | `ManifestParser` | Parses/serializes package lists and dependency specs |
 | `RepoConfigParser` | Parses/serializes `repo.yml` |
 | `RepositoryConfig` | Repository name, URL, type, enabled flag, priority and options |
+| `RepositoryUrlPolicy` | Requires HTTPS for remote repositories/artifacts, allows `file://` only for `LOCAL`, and validates package origin/directory containment |
 | `Version` | SemVer 2.0.0: parse, compare, range matching |
 | `PlatformCompatibility` | Matches `Platform` declarations (`common`/`any`, Bukkit family, exact) |
 
@@ -84,6 +85,7 @@ None — SPI and data types only.
 ```
 1. spi/ManifestParser.java         → Package list / status format
 2. spi/RepoConfigParser.java       → repo.yml
+2b. spi/RepositoryUrlPolicy.java    → HTTPS, origin and local containment policy
 3. spi/Version.java                → SemVer and ranges
 4. spi/PlatformCompatibility.java  → Platform-family matching
 5. spi/PackageEntry.java           → Installed/available package record

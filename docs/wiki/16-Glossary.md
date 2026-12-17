@@ -70,8 +70,8 @@ A dynamically loadable addon implementing the `Extension` SPI.
 Context granted to an extension: services, language store, channels, dispatch
 and config access.
 
-**ExtensionManager**
-Manages extension discovery, loading, unloading and reloading.
+**ExtensionModule**
+Base class that connects the `Extension` callbacks to the `ModuleActivator` lifecycle loaded by `ModuleHost`.
 
 ## F
 

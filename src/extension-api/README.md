@@ -8,7 +8,7 @@
 
 - **Extension contract** — `Extension` interface: `onEnable()`, `onDisable()`, `getMetadata()`
 - **Extension context** — `ExtensionContext` provides neutral ports (`MessageDispatch`, `PermissionChecker`, `ActorDirectory`) and suite services
-- **Extension manager** — `ExtensionManager` loads and manages extensions
+- **Extension module base** — `ExtensionModule` connects `Extension` to the suite `ModuleActivator` lifecycle
 - **Extension metadata** — `ExtensionMetadata` (id, version, dependencies, author)
 - **Extension configuration** — `ExtensionConfig` for per-extension settings
 
@@ -16,8 +16,7 @@
 
 ## 2. Non-Responsibilities
 
-- **No implementation** — only interfaces
-- **No extension discovery** — platform adapters handle discovery
+- **No parallel loader** — `ModuleHost` discovers and manages extension JARs through `META-INF/services/me.majhrs16.suite.api.runtime.ModuleActivator`
 - **No platform-specific code** — pure Java
 
 ---
@@ -35,8 +34,7 @@
 | Consumer | Usage |
 |----------|-------|
 | `example-extension` | Example implementation |
-| `spigot-host` | Loads Bukkit extensions |
-| `fabric-host` | Loads Fabric extensions |
+| `suite-runtime` | Loads extension JARs as ordinary `ModuleHost` modules |
 
 ---
 
@@ -46,7 +44,7 @@
 |-----------|------|
 | `Extension` | Interface: `onEnable(ctx)`, `onDisable()`, `getMetadata()` |
 | `ExtensionContext` | Provides: neutral dispatch/permissions/actors, config, logger, channels, translation |
-| `ExtensionManager` | Loads extensions, manages lifecycle |
+| `ExtensionModule` | Base class that maps `Extension` onto `ModuleActivator` and builds `ExtensionContext` from `ModuleContext` |
 | `ExtensionMetadata` | Extension descriptor: id, version, dependencies |
 | `ExtensionConfig` | Per-extension configuration |
 
@@ -57,13 +55,15 @@
 ```text
 Platform adapter discovers extension JARs
          ↓
-ExtensionManager.loadExtension(jar) → reads metadata
+ModuleHost.activate(extension.jar) → ServiceLoader finds ModuleActivator
          ↓
-ExtensionManager.enableExtension(id)
+ExtensionModule.descriptor() → ModuleDescriptor (id, deps, capabilities)
+         ↓
+ExtensionModule.start(ModuleContext) → ExtensionModule builds ExtensionContext
          ↓
 Extension.onEnable(context) → registers listeners, commands, services
          ↓
-Extension active
+Extension active; stop() calls onDisable() and clears context state
 ```
 
 ---
@@ -72,8 +72,8 @@ Extension active
 
 | Entry Point | Location | Called By |
 |-------------|----------|-----------|
-| `ExtensionManager.loadExtension()` | `ExtensionManager.java` | Platform adapter |
-| `Extension.onEnable()` | `Extension.java` | `ExtensionManager` |
+| `ExtensionModule.start()` | `ExtensionModule.java` | `ModuleHost` through `ModuleActivator` |
+| `Extension.onEnable()` | `Extension.java` | `ExtensionModule.start()` |
 
 ---
 
@@ -81,7 +81,7 @@ Extension active
 
 | Extension Point | How to Extend |
 |-----------------|---------------|
-| Custom extension | Implement `Extension`, package as JAR with `extension.yml` |
+| Custom extension | Extend `ExtensionModule`, implement `Extension`, and declare the subclass in `META-INF/services/me.majhrs16.suite.api.runtime.ModuleActivator` |
 | Custom services | Use `ExtensionContext.dispatchMessage`, `permissions`, `actors`, `channels` |
 | Custom config | Define `ExtensionConfig` schema |
 
@@ -92,9 +92,9 @@ Extension active
 ```
 1. Extension.java                 → Extension interface
 2. ExtensionContext.java          → Context provided to extensions
-3. ExtensionManager.java          → Manager interface
+3. ExtensionModule.java           → ModuleActivator bridge and context wiring
 4. ExtensionMetadata.java         → Metadata model
-4. ExtensionConfig.java           → Config model
+5. ExtensionConfig.java           → Config model
 ```
 
 ---

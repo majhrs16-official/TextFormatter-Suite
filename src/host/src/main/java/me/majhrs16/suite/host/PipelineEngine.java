@@ -33,6 +33,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * Executes the ordered pipeline: phases, per-recipient stages, delivery and
@@ -64,6 +66,8 @@ public final class PipelineEngine implements AutoCloseable {
     private final PipelineEnvironment environment;
     private final ExecutorService workers;
     private final long planVersion;
+    private final ReentrantReadWriteLock lifecycle = new ReentrantReadWriteLock();
+    private volatile boolean closed;
     private volatile long warnedPlanVersion = Long.MIN_VALUE;
 
     public PipelineEngine(PipelinePlan plan,
@@ -95,9 +99,29 @@ public final class PipelineEngine implements AutoCloseable {
         return planVersion;
     }
 
-    /** Executes one emission end-to-end. */
+    /**
+     * Executes one emission end-to-end.
+     *
+     * <p>A read lock keeps the engine alive until the emission finishes.
+     * {@link #close()} takes the write lock, so shutdown waits for every
+     * in-flight dispatch and no dispatch can start worker tasks after the
+     * executor was shut down.</p>
+     */
     public PipelineOutcome dispatch(Message message) {
         Objects.requireNonNull(message, "message");
+        lifecycle.readLock().lock();
+        try {
+            if (closed) {
+                PipelineTrace trace = new BoundedPipelineTrace(TRACE_CAPACITY);
+                return PipelineOutcome.none(PipelineStatus.NO_PIPELINE, trace, "pipeline closed");
+            }
+            return dispatchWhileOpen(message);
+        } finally {
+            lifecycle.readLock().unlock();
+        }
+    }
+
+    private PipelineOutcome dispatchWhileOpen(Message message) {
         PipelineTrace trace = new BoundedPipelineTrace(TRACE_CAPACITY);
         PipelineStatus status = stages.isEmpty() ? PipelineStatus.NO_PIPELINE : plan.status();
 
@@ -173,12 +197,16 @@ public final class PipelineEngine implements AutoCloseable {
         }
 
         List<CompletableFuture<RecipientOutcome>> futures = new ArrayList<>(expanded.size());
-        for (Actor recipient : expanded) {
-            futures.add(CompletableFuture.supplyAsync(
-                    () -> deliverTo(emission, recipient, trace, outputs), workers));
-        }
-
         RecipientCounters counters = new RecipientCounters();
+        for (Actor recipient : expanded) {
+            try {
+                futures.add(CompletableFuture.supplyAsync(
+                        () -> deliverTo(emission, recipient, trace, outputs), workers));
+            } catch (RejectedExecutionException rejected) {
+                counters.failed++;
+                environment.logger().warn("recipient pipeline rejected: " + rejected.getMessage());
+            }
+        }
         for (CompletableFuture<RecipientOutcome> future : futures) {
             try {
                 merge(counters, future.get(RECIPIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS));
@@ -446,14 +474,23 @@ public final class PipelineEngine implements AutoCloseable {
 
     @Override
     public void close() {
-        workers.shutdown();
+        lifecycle.writeLock().lock();
         try {
-            if (!workers.awaitTermination(RECIPIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                workers.shutdownNow();
+            if (closed) {
+                return;
             }
-        } catch (InterruptedException interrupted) {
-            workers.shutdownNow();
-            Thread.currentThread().interrupt();
+            closed = true;
+            workers.shutdown();
+            try {
+                if (!workers.awaitTermination(RECIPIENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    workers.shutdownNow();
+                }
+            } catch (InterruptedException interrupted) {
+                workers.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            lifecycle.writeLock().unlock();
         }
     }
 
