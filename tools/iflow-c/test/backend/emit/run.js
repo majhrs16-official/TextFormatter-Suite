@@ -611,6 +611,64 @@ int main(void) {
   assert.strictEqual(result, 5706);
 });
 
+test('emits and executes narrow atomic loads, stores and read-modify-write', () => {
+  const module = compile(`
+int main(void) {
+  _Atomic unsigned char flag;
+  _Atomic short count;
+  flag = 250;
+  flag += 10;
+  int old = flag++;
+  int next = ++flag;
+  count = 1000;
+  count /= 3;
+  count %= 100;
+  count <<= 1;
+  count >>= 1;
+  return old * 10000 + flag * 1000 + next * 100 + count;
+}
+`, 'narrow-atomics');
+  const text = emitModule(module);
+  assert.ok(text.includes('LR.W'));
+  assert.ok(text.includes('SC.W'));
+  assert.ok(text.includes('0xFF'));
+  assert.ok(text.includes('0xFFFF'));
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 46633);
+});
+
+test('emits and executes 64-bit atomic loads, stores and read-modify-write', () => {
+  const module = compile(`
+int main(void) {
+  _Atomic long long flag;
+  flag = 4294967297;
+  long long a = flag++;
+  flag += 4294967296;
+  flag -= 2;
+  flag >>= 1;
+  flag |= 3;
+  flag &= 4294967297;
+  flag ^= 1;
+  long long b = flag--;
+  flag *= 2;
+  flag /= 2;
+  flag %= 1000000000;
+  flag <<= 1;
+  return (int)((a - 4294967297) + (b - 4294967296) + flag);
+}
+`, 'wide-atomics');
+  const text = emitModule(module);
+  for (const mnemonic of [
+    'LR.D', 'SC.D', 'AMOADD.D', 'AMOSWAP.D', 'AMOAND.D', 'AMOOR.D',
+  ]) {
+    assert.ok(text.includes(mnemonic), `missing ${mnemonic}`);
+  }
+  assemble(text);
+  const [result] = runFunction(parseProgram(text), 'main', []);
+  assert.strictEqual(result, 589934590);
+});
+
 test('emits and executes atomic pointer increments on the stack', () => {
   const module = compile(`
 int main(void) {

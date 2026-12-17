@@ -33,7 +33,9 @@ export function collectInteger64Helpers(
   for (const fn of module.functions) {
     for (const block of fn.blocks) {
       for (const instruction of block.instructions) {
-        if (instruction.kind !== 'binary') {
+        if (instruction.kind !== 'binary'
+          && !(instruction.kind === 'atomic-rmw'
+            && valueType(instruction.type).size === 8)) {
           continue;
         }
         const operandType = valueType(instruction.operandType);

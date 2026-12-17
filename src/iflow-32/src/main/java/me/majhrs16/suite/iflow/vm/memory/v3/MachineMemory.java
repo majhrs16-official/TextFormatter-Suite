@@ -47,7 +47,7 @@ public final class MachineMemory
     private final HostMailbox mailbox;
     private final MmioDevice[] devices;
     private final Object atomicLock = new Object();
-    private final Map<Integer, Integer> reservations = new HashMap<>();
+    private final Map<Integer, Reservation> reservations = new HashMap<>();
     private final Map<Integer, CoreMemory> cores = new HashMap<>();
     private final CoreMemory defaultCore;
 
@@ -207,6 +207,21 @@ public final class MachineMemory
     }
 
     @Override
+    public long loadLinkedDouble(int address) {
+        return defaultCore.loadLinkedDouble(address);
+    }
+
+    @Override
+    public boolean storeConditionalDouble(int address, long value) {
+        return defaultCore.storeConditionalDouble(address, value);
+    }
+
+    @Override
+    public long atomicDouble(int address, Operation operation, long operand) {
+        return defaultCore.atomicDouble(address, operation, operand);
+    }
+
+    @Override
     public void clearReservation() {
         defaultCore.clearReservation();
     }
@@ -215,14 +230,14 @@ public final class MachineMemory
         return atomicLock;
     }
 
-    Map<Integer, Integer> reservations() {
+    Map<Integer, Reservation> reservations() {
         return reservations;
     }
 
     void invalidateOtherReservations(int coreId, int physicalAddress) {
         synchronized (atomicLock) {
             reservations.entrySet().removeIf(
-                    entry -> entry.getKey() != coreId && entry.getValue() == physicalAddress);
+                    entry -> entry.getKey() != coreId && entry.getValue().overlaps(physicalAddress));
         }
     }
 

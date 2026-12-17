@@ -31,7 +31,13 @@ const ALU = new Set([
 ]);
 
 const CSR_OPS = new Set(['CSRRW', 'CSRRS', 'CSRRC', 'CSRR', 'CSRW']);
-const ATOMIC_STORE = new Set(['SC.W', 'AMOADD.W', 'AMOSWAP.W', 'AMOAND.W', 'AMOOR.W']);
+const ATOMIC_STORE = new Set([
+  'SC.W', 'AMOADD.W', 'AMOSWAP.W', 'AMOAND.W', 'AMOOR.W',
+  'SC.D', 'AMOADD.D', 'AMOSWAP.D', 'AMOAND.D', 'AMOOR.D',
+]);
+const WIDE_ATOMIC_STORE = new Set([
+  'SC.D', 'AMOADD.D', 'AMOSWAP.D', 'AMOAND.D', 'AMOOR.D',
+]);
 const NO_OPERAND = new Set([
   'RET', 'ECALL', 'ERET', 'HALT', 'BREAK', 'NOP', 'HOST', 'SFENCE.VMA', 'FENCE',
 ]);
@@ -119,9 +125,12 @@ export function classifyInstruction(
       0, false, OperandSize.WORD, zero(), false);
   }
 
-  if (opcode.mnemonic === 'LR.W') {
+  if (opcode.mnemonic === 'LR.W' || opcode.mnemonic === 'LR.D') {
     if (operands.length !== 2 || operands[0].kind !== 'reg' || operands[1].kind !== 'mem') {
-      return invalid(statement, 'LR.W requires Rd, [base + index + disp]', fail);
+      return invalid(statement, `${opcode.mnemonic} requires Rd, [base + index + disp]`, fail);
+    }
+    if (opcode.mnemonic === 'LR.D' && !isEvenPairBase(operands[0].number)) {
+      return invalid(statement, 'LR.D requires an even register pair Rd:Rd+1', fail);
     }
     const mem = operands[1];
     return buildPlan(statement, opcode, InstructionForm.LOAD,
@@ -142,6 +151,16 @@ export function classifyInstruction(
     const mem = operands[2];
     if (mem.index !== null) {
       return invalid(statement, `${opcode.mnemonic} does not accept an index register`, fail);
+    }
+    if (WIDE_ATOMIC_STORE.has(opcode.mnemonic)) {
+      if (opcode.mnemonic !== 'SC.D' && !isEvenPairBase(operands[0].number)) {
+        return invalid(statement,
+          `${opcode.mnemonic} requires an even register pair Rd:Rd+1`, fail);
+      }
+      if (!isEvenPairBase(operands[1].number)) {
+        return invalid(statement,
+          `${opcode.mnemonic} requires an even register pair Rs:Rs+1`, fail);
+      }
     }
     return buildPlan(statement, opcode, InstructionForm.STORE,
       operands[0].number, operands[1].number, mem.base, false,
@@ -355,6 +374,10 @@ function invalid(
 ): undefined {
   fail(message, statement.line, statement.column);
   return undefined;
+}
+
+function isEvenPairBase(register: number): boolean {
+  return register % 2 === 0 && register <= 14;
 }
 
 function zero(): Expr {

@@ -204,6 +204,9 @@ public final class Cpu {
             case LR_W -> executeLrW(instruction);
             case SC_W -> executeScW(instruction);
             case AMOADD_W, AMOSWAP_W, AMOAND_W, AMOOR_W -> executeAmo(instruction);
+            case LR_D -> executeLrD(instruction);
+            case SC_D -> executeScD(instruction);
+            case AMOADD_D, AMOSWAP_D, AMOAND_D, AMOOR_D -> executeAmoD(instruction);
             default -> throw new IllegalStateException("Unhandled v3 opcode: " + instruction.opcode());
         }
     }
@@ -476,6 +479,70 @@ public final class Cpu {
                 memoryAddress(instruction), operation, operand, instruction.pc());
         registers.set(instruction.rd(), previous);
         advance(instruction);
+    }
+
+    private void executeLrD(Instruction instruction) {
+        requireAtomicWord(instruction);
+        long value = loadLinkedDouble(memoryAddress(instruction), instruction.pc());
+        registers.set(instruction.rd(), (int) value);
+        registers.set(instruction.rd() + 1, (int) (value >>> 32));
+        advance(instruction);
+    }
+
+    private void executeScD(Instruction instruction) {
+        requireAtomicWord(instruction);
+        requireUnindexedAtomic(instruction);
+        long value = ((long) registers.get(instruction.rs()) & 0xFFFF_FFFFL)
+                | ((long) registers.get(instruction.rs() + 1) << 32);
+        boolean stored = storeConditionalDouble(
+                memoryAddress(instruction), value, instruction.pc());
+        registers.set(instruction.rd(), stored ? 1 : 0);
+        advance(instruction);
+    }
+
+    private void executeAmoD(Instruction instruction) {
+        requireAtomicWord(instruction);
+        requireUnindexedAtomic(instruction);
+        AtomicMemory.Operation operation = switch (instruction.opcode()) {
+            case AMOADD_D -> AtomicMemory.Operation.ADD;
+            case AMOSWAP_D -> AtomicMemory.Operation.SWAP;
+            case AMOAND_D -> AtomicMemory.Operation.AND;
+            case AMOOR_D -> AtomicMemory.Operation.OR;
+            default -> throw new IllegalStateException(
+                    "Unhandled 64-bit atomic operation: " + instruction.opcode());
+        };
+        long operand = ((long) registers.get(instruction.rs()) & 0xFFFF_FFFFL)
+                | ((long) registers.get(instruction.rs() + 1) << 32);
+        long previous = atomicDouble(
+                memoryAddress(instruction), operation, operand, instruction.pc());
+        registers.set(instruction.rd(), (int) previous);
+        registers.set(instruction.rd() + 1, (int) (previous >>> 32));
+        advance(instruction);
+    }
+
+    private long loadLinkedDouble(int address, int pc) {
+        try {
+            return atomicMemory().loadLinkedDouble(address);
+        } catch (MemoryFault fault) {
+            throw new MachineFault(fault.code(), pc, fault.badAddress(), fault.detail());
+        }
+    }
+
+    private boolean storeConditionalDouble(int address, long value, int pc) {
+        try {
+            return atomicMemory().storeConditionalDouble(address, value);
+        } catch (MemoryFault fault) {
+            throw new MachineFault(fault.code(), pc, fault.badAddress(), fault.detail());
+        }
+    }
+
+    private long atomicDouble(
+            int address, AtomicMemory.Operation operation, long operand, int pc) {
+        try {
+            return atomicMemory().atomicDouble(address, operation, operand);
+        } catch (MemoryFault fault) {
+            throw new MachineFault(fault.code(), pc, fault.badAddress(), fault.detail());
+        }
     }
 
     private int loadLinked(int address, int pc) {

@@ -294,7 +294,10 @@ comparten página con el código R/X. Inicializar el bss con `.byte`, `.half`,
   `SHR`/`SAR`/`MUL`/`DIV`/`DIVU`/`MOD`/`MODU`/`CMP`/`TEST`; control `JMP`/`JCC`/
   `CALL`/`RET`/`ECALL`/`ERET`/`HALT`/`BREAK`/`NOP`; sistema `HOST`/`RDCYCLE`/
   `RDTIME`/`CSRRW`/`CSRRS`/`CSRRC`/`CSRR`/`CSRW`/`SFENCE.VMA`/`FENCE`; atómicas
-  `LR.W`/`SC.W`/`AMOADD.W`/`AMOSWAP.W`/`AMOAND.W`/`AMOOR.W`.
+  `LR.W`/`SC.W`/`AMOADD.W`/`AMOSWAP.W`/`AMOAND.W`/`AMOOR.W` y la extensión de
+  64 bits de ADR-037 `LR.D`/`SC.D`/`AMOADD.D`/`AMOSWAP.D`/`AMOAND.D`/`AMOOR.D`,
+  que exigen pares de registro pares (`Rd:Rd+1` o `Rs:Rs+1`) y `size = 32` en
+  el descriptor.
 - `LI Rd, imm` es un alias de `MOV Rd, imm`; `Jcc` genérico es `JCC <cond>,
   target` y los alias (`JZ`, `JNE`, `JGE`, …) llevan un solo destino.
 - `JAE`/`JB` siguen la semántica del contrato: `C=1` significa «sin borrow» en

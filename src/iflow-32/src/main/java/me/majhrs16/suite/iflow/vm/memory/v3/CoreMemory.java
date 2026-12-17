@@ -148,7 +148,7 @@ public final class CoreMemory
         synchronized (machine.atomicLock()) {
             int physicalAddress = atomicAddress(address, Mmu.Access.READ);
             int value = readAtomicWord(physicalAddress, address);
-            machine.reservations().put(coreId(), physicalAddress);
+            machine.reservations().put(coreId(), new Reservation(physicalAddress, 4));
             return value;
         }
     }
@@ -157,8 +157,8 @@ public final class CoreMemory
     public boolean storeConditional(int address, int value) {
         synchronized (machine.atomicLock()) {
             int physicalAddress = atomicAddress(address, Mmu.Access.WRITE);
-            Integer reserved = machine.reservations().remove(coreId());
-            if (reserved == null || reserved != physicalAddress) {
+            Reservation reserved = machine.reservations().remove(coreId());
+            if (reserved == null || reserved.bytes() != 4 || reserved.base() != physicalAddress) {
                 return false;
             }
             writeAtomicWord(physicalAddress, value, address);
@@ -186,6 +186,51 @@ public final class CoreMemory
     }
 
     @Override
+    public long loadLinkedDouble(int address) {
+        synchronized (machine.atomicLock()) {
+            int[] physicalAddresses = atomicDoubleAddresses(address, Mmu.Access.READ);
+            long value = readAtomicDouble(physicalAddresses, address);
+            machine.reservations().put(coreId(), new Reservation(physicalAddresses[0], 8));
+            return value;
+        }
+    }
+
+    @Override
+    public boolean storeConditionalDouble(int address, long value) {
+        synchronized (machine.atomicLock()) {
+            int[] physicalAddresses = atomicDoubleAddresses(address, Mmu.Access.WRITE);
+            Reservation reserved = machine.reservations().remove(coreId());
+            if (reserved == null || reserved.bytes() != 8
+                    || reserved.base() != physicalAddresses[0]) {
+                return false;
+            }
+            writeAtomicDouble(physicalAddresses, value, address);
+            machine.invalidateOtherReservations(coreId(), physicalAddresses[0]);
+            machine.invalidateOtherReservations(coreId(), physicalAddresses[1]);
+            return true;
+        }
+    }
+
+    @Override
+    public long atomicDouble(int address, Operation operation, long operand) {
+        synchronized (machine.atomicLock()) {
+            int[] physicalAddresses = atomicDoubleAddresses(address, Mmu.Access.READ);
+            atomicDoubleAddresses(address, Mmu.Access.WRITE);
+            long previous = readAtomicDouble(physicalAddresses, address);
+            long result = switch (operation) {
+                case ADD -> previous + operand;
+                case SWAP -> operand;
+                case AND -> previous & operand;
+                case OR -> previous | operand;
+            };
+            writeAtomicDouble(physicalAddresses, result, address);
+            machine.invalidateOtherReservations(coreId(), physicalAddresses[0]);
+            machine.invalidateOtherReservations(coreId(), physicalAddresses[1]);
+            return previous;
+        }
+    }
+
+    @Override
     public void clearReservation() {
         synchronized (machine.atomicLock()) {
             machine.reservations().remove(coreId());
@@ -208,6 +253,24 @@ public final class CoreMemory
         return physicalAddress;
     }
 
+    private int[] atomicDoubleAddresses(int address, Mmu.Access access) {
+        if ((address & 7) != 0) {
+            throw MemoryFault.alignment(address, "unaligned 8-byte atomic access");
+        }
+        if (machine.physical().isMmio(address)) {
+            throw MemoryFault.busError(address, "atomic access to MMIO");
+        }
+        int low = translateBytes(address, MemorySize.WORD, access)[0];
+        int high = translateBytes(address + Integer.BYTES, MemorySize.WORD, access)[0];
+        if (machine.physical().isMmio(low) || machine.physical().isMmio(high)) {
+            throw MemoryFault.busError(address, "atomic access to MMIO");
+        }
+        if (high != low + Integer.BYTES) {
+            throw MemoryFault.busError(address, "8-byte atomic access is not physically contiguous");
+        }
+        return new int[] { low, high };
+    }
+
     private int readAtomicWord(int physicalAddress, int virtualAddress) {
         try {
             return machine.physical().readWord(physicalAddress);
@@ -227,6 +290,17 @@ public final class CoreMemory
             throw MemoryFault.busError(virtualAddress,
                     "atomic write failed: " + fault.detail());
         }
+    }
+
+    private long readAtomicDouble(int[] physicalAddresses, int virtualAddress) {
+        long low = Integer.toUnsignedLong(readAtomicWord(physicalAddresses[0], virtualAddress));
+        long high = Integer.toUnsignedLong(readAtomicWord(physicalAddresses[1], virtualAddress));
+        return (high << 32) | low;
+    }
+
+    private void writeAtomicDouble(int[] physicalAddresses, long value, int virtualAddress) {
+        writeAtomicWord(physicalAddresses[0], (int) value, virtualAddress);
+        writeAtomicWord(physicalAddresses[1], (int) (value >>> 32), virtualAddress);
     }
 
     private static int contiguousWordBase(MemorySize size, int[] physicalAddresses) {

@@ -558,7 +558,10 @@ documentación y los mensajes deben usar `CommandContext.root()`.
 ## ADR-023 — Compilador C para iFlow VM
 
 **Estado:** Aceptada. Diseño congelado. El orden de trabajo vive en
-`PLAN.md`. No se implementa contra el ISA v2 de 16 bits.
+`PLAN.md`. No se implementa contra el ISA v2 de 16 bits. **Enmendada el
+2026-12-17:** los objetos `_Atomic` enteros, enum y puntero cubren 1, 2, 4 y 8
+bytes; los de 1 y 2 bytes ocupan un objeto de 4 bytes alineado a 4, y los de 8
+bytes se alinean a 8 y usan la extensión atómica de 64 bits de ADR-037.
 
 **Contexto.** `tools/iflow-compiler/` solo ensambla `.flowasm` v2 a `.flow` v2. No hay frontend C,
 ni ABI C, ni runtime freestanding para la arquitectura v3. Escribir políticas en ensamblador es una
@@ -611,6 +614,18 @@ offline/CI; el servidor solo carga ROM ya compilada y verificada.
     tiempo de compilación ni ejecuta código del fuente. La ROM resultante es dato no confiable para
     la VM: se valida por hash, segmentos, permisos y límites como cualquier otro artefacto. El
     editor puede invocar el compilador en cliente/CI, nunca en el proceso del host.
+
+****Enmienda 2026-12-17 (atómicos por anchura).** Los objetos `_Atomic` de enteros, enums y
+punteros cubren 1, 2, 4 y 8 bytes. C11 permite que un tipo atómico tenga tamaño y alineación
+distintos del no atómico: `_Atomic char` y `_Atomic short` ocupan 4 bytes alineados a 4 para que
+un acceso de palabra nunca cruce el objeto ni una página, y el backend preserva los bytes vecinos
+con `LR.W`/`SC.W` sobre la palabra contenedora. Los objetos de 4 bytes mantienen tamaño y
+alineación 4. Los de 8 bytes mantienen tamaño y alineación 8 y usan `LR.D`, `SC.D` y `AMO*.D` de
+la enmienda de ADR-037; sus operaciones compuestas fuera de suma, resta, AND, OR e intercambio
+retienen la reserva con un bucle `LR.D`/`SC.D`. Los tipos atómicos flotantes y agregados no
+forman parte del subconjunto y fallan con `IFC0008`. El intercambio y el compare-exchange
+públicos, y la superficie de `stdatomic.h`, siguen en C3; el IR ya cubre la semántica atómica de
+carga, almacén y lectura-modificación-escritura.
 
 **Prerrequisitos.** El ISA/ABI v3 y el assembler v3 deben estar congelados antes de implementar el
 compilador. El orden y las puertas de trabajo se rastrean en `PLAN.md`.
@@ -1354,6 +1369,8 @@ el kernel conserva la captura IRQ, la cola de ingreso y `MIDENT`; el despacho l�
 userspace. **Enmendada el 2026-11-25:** §6.2.3 fija el despachador secuencial y el mapa dinámico de
 V4-3a.1 (`PIDENT` de 32 bits, capacidad derivada de la RAM/tablas/TOC). **Enmendada el
 2026-11-26:** se añade §6.2.4 con los trabajadores de bus y el paralelismo entre eventos.
+**Enmendada el 2026-12-17:** se añade §4.1 con la extensión atómica de 64 bits (`LR.D`,
+`SC.D`, `AMO*.D`).
 **Alcance (ADR-038, 2026-11-15):** este contrato rige el motor `iflow-32`; no prohíbe la línea
 separada `iflow-16`, que se rige por ADR-038 y conserva **un único vCPU por diseño**.
 
@@ -1762,6 +1779,44 @@ la publicación del mailbox y mantiene el `machineLock` para ciclo de vida, no p
 - La seguridad es fail-closed: ROM y segmentos con hash, `W^X`, `U/S`, MMIO solo supervisor,
   capacidades declaradas y concedidas por SHA-256, sin acceso a filesystem/red/procesos del host y
   sin stubs. Un servicio o instrucción no soportados fallan explícitamente.
+
+### 4.1. Extensión atómica de 64 bits (enmienda 2026-12-17)
+
+**Motivo.** ADR-023 exige objetos `_Atomic` de 8 bytes. Las operaciones de
+palabra no garantizan atomicidad ni actualización indivisible de dos palabras,
+así que se ocupan códigos reservados de la familia 2 sin cambiar el formato de
+instrucción ni el campo `size` (que sigue siendo `WORD`, valor 2; el valor 3
+continúa reservado).
+
+| familia | operación | mnemónico | forma | semántica |
+|---|---|---|---|---|
+| 2 | 9 | `LR.D` | LOAD | carga 64 bits little-endian y deja reserva sobre 8 bytes alineados a 8 |
+| 2 | 10 | `SC.D` | STORE | `rd` = éxito (1/0); almacena el par `rs+1:rs` solo si la reserva de 8 bytes sigue válida |
+| 2 | 11 | `AMOADD.D` | STORE | `rd+1:rd` = valor anterior; `[addr] += rs+1:rs`, módulo 2^64 |
+| 2 | 12 | `AMOSWAP.D` | STORE | intercambia el par de memoria por `rs+1:rs` |
+| 2 | 13 | `AMOAND.D` | STORE | AND bit a bit de 64 bits |
+| 2 | 14 | `AMOOR.D` | STORE | OR bit a bit de 64 bits |
+
+La operación 15 de la familia 2 sigue reservada. En `LR.D`, `AMOADD.D`,
+`AMOSWAP.D`, `AMOAND.D` y `AMOOR.D`, `rd` debe ser un registro par `Rd:Rd+1`
+(`rd` par y `rd <= 14`); en `SC.D` y los `AMO*.D`, `rs` debe ser un par
+`Rs:Rs+1` par. El decodificador rechaza registros impares o `R15` en esos
+campos con `ILLEGAL_INSTRUCTION`. La dirección debe estar alineada a 8 bytes y
+mapeada a RAM/ROM física contigua; MMIO produce `BUS_ERROR` y el cruce de
+espacio o no contigüidad también.
+
+La reserva de `LR.D` cubre los dos words físicos y es incompatible con la de
+`LR.W`: `SC.D` solo tiene éxito con una reserva de 8 bytes en la misma base.
+Cualquier escritura física que solape uno de esos bytes invalida la reserva de
+los demás cores, igual que en §4 para 32 bits. Los traps, `ERET`, `HALT`, reset
+y cambios de contexto siguen limpiando la reserva. `AMO*` de 64 bits es
+serializable entre cores y con las operaciones de 32 bits sobre cualquiera de
+sus words.
+
+**Consecuencias.** El ISA sigue siendo little-endian y de 16 GPR de 32 bits; el
+par se forma con el registro par como parte baja y el siguiente como parte alta.
+El compilador C y el ensamblador v3 son los únicos consumidores iniciales. El
+intérprete de pruebas de `iflow-c` modela las mismas operaciones sobre pares.
 
 ### 12. Lo que este ADR no promete
 

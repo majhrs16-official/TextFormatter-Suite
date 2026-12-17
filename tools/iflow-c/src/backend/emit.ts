@@ -494,16 +494,10 @@ class FunctionEmitter {
         this.line(`MOV${sizeSuffix(widthOf(instruction.type))} [R0], R1`);
         break;
       case 'atomic-load':
-        this.requireAtomicWidth(instruction.type);
-        this.loadValue(instruction.address, 'R0');
-        this.line('MOV R1, [R0]');
-        this.storeRegister(instruction.dest.id, 'R1');
+        this.emitAtomicLoad(instruction);
         break;
       case 'atomic-store':
-        this.requireAtomicWidth(instruction.type);
-        this.loadValue(instruction.address, 'R0');
-        this.loadValue(instruction.value, 'R1');
-        this.line('MOV [R0], R1');
+        this.emitAtomicStore(instruction);
         break;
       case 'atomic-rmw':
         this.emitAtomicRmw(instruction);
@@ -604,6 +598,98 @@ class FunctionEmitter {
   }
 
   /**
+   * Emits an atomic load. Narrow atomics reserve a full 4-byte object, so
+   * the load reads the containing word with `LR.W` and keeps only the
+   * object's bytes; 8-byte atomics use the aligned `LR.D` pair load.
+   */
+  private emitAtomicLoad(
+    instruction: Extract<IrInstruction, { kind: 'atomic-load' }>,
+  ): void {
+    const width = this.requireAtomicWidth(instruction.type);
+    this.loadValue(instruction.address, 'R0');
+    if (width === 8) {
+      this.line('LR.D R2, [R0]');
+      this.storeValuePair(instruction.dest.id, 'R2', 'R3');
+      return;
+    }
+    if (width === 4) {
+      this.line('MOV R1, [R0]');
+    } else {
+      this.line('LR.W R1, [R0]');
+      this.line(`AND R1, ${formatImmediate(narrowMask(width))}`);
+    }
+    this.canonicalizeRegister(instruction.type, 'R1');
+    this.storeRegister(instruction.dest.id, 'R1');
+  }
+
+  /**
+   * Emits an atomic store. Narrow atomics use a `LR.W`/`SC.W` loop that
+   * replaces only their bytes and preserves the rest of the containing word;
+   * 8-byte atomics use `AMOSWAP.D` to publish the whole aligned pair.
+   */
+  private emitAtomicStore(
+    instruction: Extract<IrInstruction, { kind: 'atomic-store' }>,
+  ): void {
+    const width = this.requireAtomicWidth(instruction.type);
+    this.loadValue(instruction.address, 'R0');
+    if (width === 8) {
+      this.loadValuePair(instruction.value, 'R2', 'R3');
+      this.line('AMOSWAP.D R4, R2, [R0]');
+      return;
+    }
+    this.loadValue(instruction.value, 'R1');
+    if (width === 4) {
+      this.line('MOV [R0], R1');
+      return;
+    }
+    const mask = narrowMask(width);
+    const keep = BigInt.asUintN(32, ~mask);
+    const loop = this.newLabel();
+    this.line('AND R1, ' + formatImmediate(mask));
+    this.line(`${loop}:`);
+    this.line('LR.W R2, [R0]');
+    this.line(`AND R2, ${formatImmediate(keep)}`);
+    this.line('OR R2, R1');
+    this.line('SC.W R3, R2, [R0]');
+    this.line('CMP R3, 0');
+    this.line(`JZ ${loop}`);
+  }
+
+  /**
+   * Emits a narrow atomic read-modify-write on the containing 32-bit word.
+   * The operation is applied to the masked object bytes and merged back with
+   * `LR.W`/`SC.W`, so neighbours in the same word are preserved.
+   */
+  private emitNarrowAtomicRmw(
+    instruction: Extract<IrInstruction, { kind: 'atomic-rmw' }>,
+    width: number,
+  ): void {
+    this.requireAtomicWidth(instruction.type);
+    this.loadValue(instruction.address, 'R0');
+    this.loadValue(instruction.operand, 'R1');
+    const mask = narrowMask(width);
+    const keep = BigInt.asUintN(32, ~mask);
+    const operandType = valueType(instruction.operandType);
+    const signed = isIntegerType(operandType) ? operandType.signed : false;
+    const mnemonic = binaryMnemonic(instruction.operator, signed);
+    const loop = this.newLabel();
+    this.line('AND R1, ' + formatImmediate(mask));
+    this.line(`${loop}:`);
+    this.line('LR.W R2, [R0]');
+    this.line('MOV R3, R2');
+    this.line(`AND R3, ${formatImmediate(mask)}`);
+    this.line(`${mnemonic} R3, R1`);
+    this.line(`AND R3, ${formatImmediate(mask)}`);
+    this.line(`AND R2, ${formatImmediate(keep)}`);
+    this.line('OR R2, R3');
+    this.line('SC.W R4, R2, [R0]');
+    this.line('CMP R4, 0');
+    this.line(`JZ ${loop}`);
+    this.canonicalizeRegister(instruction.type, 'R3');
+    this.storeRegister(instruction.dest.id, 'R3');
+  }
+
+  /**
    * Emits a 32-bit atomic read-modify-write. AMO* covers add/sub/and/or and
    * exchange; XOR, multiplication, division, modulo and shifts use a
    * LR.W/SC.W retry loop so the memory update stays atomic.
@@ -611,7 +697,15 @@ class FunctionEmitter {
   private emitAtomicRmw(
     instruction: Extract<IrInstruction, { kind: 'atomic-rmw' }>,
   ): void {
-    this.requireAtomicWidth(instruction.type);
+    const width = this.requireAtomicWidth(instruction.type);
+    if (width < 4) {
+      this.emitNarrowAtomicRmw(instruction, width);
+      return;
+    }
+    if (width === 8) {
+      this.emitWideAtomicRmw(instruction);
+      return;
+    }
     this.loadValue(instruction.address, 'R0');
     this.loadValue(instruction.operand, 'R1');
     const dest = instruction.dest.id;
@@ -651,6 +745,172 @@ class FunctionEmitter {
         this.line(`JZ ${loop}`);
         this.storeRegister(dest, 'R2');
       }
+    }
+  }
+
+  /**
+   * Emits an aligned 64-bit atomic read-modify-write. AMO*.D covers add,
+   * subtract, and, or and exchange; XOR, shifts, multiply, divide and
+   * remainder retry a LR.D/SC.D sequence.
+   */
+  private emitWideAtomicRmw(
+    instruction: Extract<IrInstruction, { kind: 'atomic-rmw' }>,
+  ): void {
+    this.loadValue(instruction.address, 'R0');
+    this.loadValuePair(instruction.operand, 'R6', 'R7');
+    const operandType = valueType(instruction.operandType);
+    const signed = isIntegerType(operandType) ? operandType.signed : false;
+    const dest = instruction.dest.id;
+    switch (instruction.operator) {
+      case '+':
+        this.line('AMOADD.D R4, R6, [R0]');
+        this.line('ADD R4, R6');
+        this.line('ADC R5, R7');
+        this.storeValuePair(dest, 'R4', 'R5');
+        return;
+      case '-':
+        this.line('MOV R8, R6');
+        this.line('MOV R9, R7');
+        this.line('XOR R8, 0xFFFFFFFF');
+        this.line('XOR R9, 0xFFFFFFFF');
+        this.line('ADD R8, 1');
+        this.line('ADC R9, 0');
+        this.line('AMOADD.D R4, R8, [R0]');
+        this.line('ADD R4, R8');
+        this.line('ADC R5, R9');
+        this.storeValuePair(dest, 'R4', 'R5');
+        return;
+      case '&':
+        this.line('AMOAND.D R4, R6, [R0]');
+        this.line('AND R4, R6');
+        this.line('AND R5, R7');
+        this.storeValuePair(dest, 'R4', 'R5');
+        return;
+      case '|':
+        this.line('AMOOR.D R4, R6, [R0]');
+        this.line('OR R4, R6');
+        this.line('OR R5, R7');
+        this.storeValuePair(dest, 'R4', 'R5');
+        return;
+      default: {
+        const loop = this.newLabel();
+        this.line(`${loop}:`);
+        this.line('LR.D R2, [R0]');
+        this.emitWideAtomicCompute(instruction.operator, signed);
+        this.line('SC.D R8, R4, [R0]');
+        this.line('CMP R8, 0');
+        this.line(`JZ ${loop}`);
+        this.storeValuePair(dest, 'R4', 'R5');
+      }
+    }
+  }
+
+  /**
+   * Computes an ALU operation for the wide atomic retry loop. Inputs are the
+   * loaded pair R2:R3 and the operand pair R6:R7; the result is left in R4:R5.
+   * R0, R6 and R7 are preserved so the SC.D retry can reuse them.
+   */
+  private emitWideAtomicCompute(
+    operator: IrBinaryOperator,
+    signed: boolean,
+  ): void {
+    switch (operator) {
+      case '^':
+        this.line('MOV R4, R2');
+        this.line('MOV R5, R3');
+        this.line('XOR R4, R6');
+        this.line('XOR R5, R7');
+        return;
+      case '<<': {
+        const done = this.newLabel();
+        const highOnly = this.newLabel();
+        this.line('MOV R4, R2');
+        this.line('MOV R5, R3');
+        this.line('MOV R8, R6');
+        this.line('AND R8, 63');
+        this.line('CMP R8, 0');
+        this.line(`JZ ${done}`);
+        this.line('CMP R8, 32');
+        this.line(`JAE ${highOnly}`);
+        this.line('SHL R4, R8');
+        this.line('MOV R9, 32');
+        this.line('SUB R9, R8');
+        this.line('MOV R10, R2');
+        this.line('SHR R10, R9');
+        this.line('SHL R5, R8');
+        this.line('OR R5, R10');
+        this.line(`JMP ${done}`);
+        this.line(`${highOnly}:`);
+        this.line('SUB R8, 32');
+        this.line('MOV R5, R2');
+        this.line('SHL R5, R8');
+        this.line('MOV R4, 0');
+        this.line(`${done}:`);
+        return;
+      }
+      case '>>': {
+        const done = this.newLabel();
+        const highOnly = this.newLabel();
+        this.line('MOV R4, R2');
+        this.line('MOV R5, R3');
+        this.line('MOV R8, R6');
+        this.line('AND R8, 63');
+        this.line('CMP R8, 0');
+        this.line(`JZ ${done}`);
+        this.line('CMP R8, 32');
+        this.line(`JAE ${highOnly}`);
+        this.line('SHR R4, R8');
+        this.line('MOV R9, 32');
+        this.line('SUB R9, R8');
+        this.line('MOV R10, R3');
+        this.line('SHL R10, R9');
+        this.line('OR R4, R10');
+        this.line(signed ? 'SAR R5, R8' : 'SHR R5, R8');
+        this.line(`JMP ${done}`);
+        this.line(`${highOnly}:`);
+        this.line('SUB R8, 32');
+        this.line('MOV R4, R3');
+        this.line(signed ? 'SAR R4, R8' : 'SHR R4, R8');
+        if (signed) {
+          this.line('SAR R5, 31');
+        } else {
+          this.line('MOV R5, 0');
+        }
+        this.line(`${done}:`);
+        return;
+      }
+      case '*':
+      case '/':
+      case '%': {
+        let helper: string;
+        if (operator === '*') {
+          helper = INTEGER64_HELPERS.multiply;
+        } else if (operator === '/') {
+          helper = signed
+            ? INTEGER64_HELPERS.divide
+            : INTEGER64_HELPERS.unsignedDivide;
+        } else {
+          helper = signed
+            ? INTEGER64_HELPERS.remainder
+            : INTEGER64_HELPERS.unsignedRemainder;
+        }
+        this.line('PUSH R0');
+        this.line('PUSH R6');
+        this.line('PUSH R7');
+        this.line('MOV R0, R2');
+        this.line('MOV R1, R3');
+        this.line('MOV R2, R6');
+        this.line('MOV R3, R7');
+        this.callInteger64Helper(helper);
+        this.line('MOV R4, R0');
+        this.line('MOV R5, R1');
+        this.line('POP R7');
+        this.line('POP R6');
+        this.line('POP R0');
+        return;
+      }
+      default:
+        throw new Error(`unsupported wide atomic operator '${operator}'`);
     }
   }
 
@@ -702,14 +962,16 @@ class FunctionEmitter {
     }
   }
 
-  private requireAtomicWidth(type: CType): void {
+  private requireAtomicWidth(type: CType): number {
     const value = valueType(type);
-    if (value.size !== 4) {
+    if (value.size !== 1 && value.size !== 2
+      && value.size !== 4 && value.size !== 8) {
       throw new Error(
         `atomic access of ${value.size ?? 0}-byte '${formatCType(type)}' `
-        + 'is outside the 32-bit backend',
+        + 'is outside the atomic backend',
       );
     }
+    return value.size;
   }
 
   private emitUnary(
@@ -1693,6 +1955,10 @@ function sizeSuffix(width: number): string {
 
 function isBooleanType(type: CType): boolean {
   return isIntegerType(type) && type.name === '_Bool';
+}
+
+function narrowMask(width: number): bigint {
+  return width === 1 ? 0xFFn : 0xFFFFn;
 }
 
 function formatImmediate(value: bigint): string {

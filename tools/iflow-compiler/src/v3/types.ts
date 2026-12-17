@@ -99,6 +99,16 @@ export const OPCODES: Readonly<Record<string, OpcodeDef>> = Object.freeze({
   AMOSWAP_W: op('AMOSWAP.W', 3, 13, [WR], true),
   AMOAND_W: op('AMOAND.W', 3, 14, [WR], true),
   AMOOR_W: op('AMOOR.W', 3, 15, [WR], true),
+
+  // 64-bit atomic extension (ADR-037 enmienda 2026-12-17). Operation codes
+  // 9..15 of family 2 were reserved; each .D instruction operates on the
+  // even/odd register pair Rd:Rd+1 or Rs:Rs+1 and requires 8-byte alignment.
+  LR_D: op('LR.D', 2, 9, [RD]),
+  SC_D: op('SC.D', 2, 10, [WR], true),
+  AMOADD_D: op('AMOADD.D', 2, 11, [WR], true),
+  AMOSWAP_D: op('AMOSWAP.D', 2, 12, [WR], true),
+  AMOAND_D: op('AMOAND.D', 2, 13, [WR], true),
+  AMOOR_D: op('AMOOR.D', 2, 14, [WR], true),
 });
 
 export function findOpcode(mnemonic: string): OpcodeDef | undefined {

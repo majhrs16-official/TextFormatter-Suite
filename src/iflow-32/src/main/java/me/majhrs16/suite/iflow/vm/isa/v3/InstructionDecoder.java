@@ -119,7 +119,32 @@ public final class InstructionDecoder {
                     throw illegal(pc, opcode.mnemonic() + " requires size 32");
                 }
             }
+            case LR_D -> {
+                if (size != MemorySize.WORD) {
+                    throw illegal(pc, "LR.D requires size 32");
+                }
+                requireEvenPair(pc, opcode, rd, "Rd");
+            }
+            case SC_D -> {
+                if (size != MemorySize.WORD) {
+                    throw illegal(pc, "SC.D requires size 32");
+                }
+                requireEvenPair(pc, opcode, rs, "Rs");
+            }
+            case AMOADD_D, AMOSWAP_D, AMOAND_D, AMOOR_D -> {
+                if (size != MemorySize.WORD) {
+                    throw illegal(pc, opcode.mnemonic() + " requires size 32");
+                }
+                requireEvenPair(pc, opcode, rd, "Rd");
+                requireEvenPair(pc, opcode, rs, "Rs");
+            }
             default -> throw new IllegalStateException("Unhandled v3 opcode: " + opcode);
+        }
+    }
+
+    private static void requireEvenPair(int pc, Opcode opcode, int register, String field) {
+        if ((register & 1) != 0 || register == 15) {
+            throw illegal(pc, opcode.mnemonic() + " requires an even register pair in " + field);
         }
     }
 

@@ -1629,7 +1629,9 @@ class Lowerer {
       if (!this.ensureScalar(operationType, location)) {
         return this.voidValue();
       }
-      if (valueType(operationType).size !== 4) {
+      const operationSize = valueType(operationType).size;
+      if (operationSize !== 4
+        && !(operationSize === 8 && targetType.size === 8)) {
         this.unsupported(
           location,
           `atomic operation on '${formatCType(operationType)}'`,
@@ -2200,7 +2202,7 @@ class Lowerer {
         operand = this.convert(
           right,
           expression.right.type,
-          UNSIGNED_LONG_TYPE,
+          operationType,
           location,
         );
       } else {
@@ -2208,7 +2210,9 @@ class Lowerer {
         if (!this.ensureScalar(operationType, location)) {
           return this.voidValue();
         }
-        if (valueType(operationType).size !== 4) {
+        const operationSize = valueType(operationType).size;
+        if (operationSize !== 4
+          && !(operationSize === 8 && targetType.size === 8)) {
           this.unsupported(
             location,
             `atomic operation on '${formatCType(operationType)}'`,
@@ -3193,12 +3197,11 @@ class Lowerer {
   }
 
   private typeSize(type: CType, location: SourceLocation): number {
-    const value = valueType(type);
-    if (value.size === null) {
+    if (type.size === null) {
       this.error(location, `type '${formatCType(type)}' has no size`);
       return 4;
     }
-    return value.size;
+    return type.size;
   }
 
   private isCharacterArray(type: CArrayType): boolean {
@@ -3233,9 +3236,10 @@ class Lowerer {
   }
 
   /**
-   * The ISA provides 32-bit AMO* and LR.W/SC.W only. Atomic objects of other
-   * widths cannot be implemented without changing their C layout, so they are
-   * rejected instead of promoting the access to an adjacent word.
+   * The ISA implements every atomic width through a 32-bit word. Atomic
+   * objects of 1 and 2 bytes are widened to 4 bytes by the type system, so a
+   * word access never crosses the object. Eight-byte atomics need the wide
+   * LR.D/SC.D extension and are still rejected here.
    */
   private requireSupportedAtomic(
     type: CType,
@@ -3246,7 +3250,8 @@ class Lowerer {
       this.unsupported(location, `atomic object of '${formatCType(type)}'`);
       return false;
     }
-    if (target.size !== 4) {
+    if (target.size !== 1 && target.size !== 2
+      && target.size !== 4 && target.size !== 8) {
       this.unsupported(
         location,
         `atomic access of ${target.size ?? 0}-byte '${formatCType(target)}'`,

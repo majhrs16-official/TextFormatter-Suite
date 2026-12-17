@@ -38,9 +38,30 @@ public interface AtomicMemory {
      */
     int atomic(int address, Operation operation, int operand);
 
-    /**
-     * Drops the current core's reservation. Traps, {@code ERET}, {@code HALT},
+    /** Drops the current core's reservation. Traps, {@code ERET}, {@code HALT},
      * reset and a context switch must call this.
      */
     void clearReservation();
+
+    /**
+     * Loads an aligned 64-bit little-endian pair and leaves a reservation on
+     * the physical 8-byte range.
+     */
+    long loadLinkedDouble(int address);
+
+    /**
+     * Stores an aligned 64-bit little-endian pair only if the current core
+     * still holds the reservation for that 8-byte range.
+     *
+     * @return {@code true} when the store was performed
+     */
+    boolean storeConditionalDouble(int address, long value);
+
+    /**
+     * Reads, combines and writes an aligned 64-bit little-endian pair
+     * atomically.
+     *
+     * @return the value before the operation
+     */
+    long atomicDouble(int address, Operation operation, long operand);
 }

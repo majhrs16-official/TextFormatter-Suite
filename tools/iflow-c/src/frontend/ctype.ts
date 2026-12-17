@@ -297,11 +297,18 @@ export function createAtomicType(
   target: CType,
   qualifiers: readonly TypeQualifier[] = [],
 ): CAtomicType {
+  // The ISA implements every atomic width through a 32-bit word. Narrow
+  // atomics grow to 4 bytes so a word access never crosses the object or an
+  // unmapped page; 8-byte atomics keep their natural width and alignment.
+  const size = target.size === null ? null : Math.max(target.size, 4);
+  const alignment = target.alignment === null || size === null
+    ? target.alignment
+    : Math.max(target.alignment, Math.min(size, 4));
   return {
     kind: 'atomic',
     target,
-    size: target.size,
-    alignment: target.alignment,
+    size,
+    alignment,
     qualifiers: mergeQualifiers([], qualifiers),
   };
 }

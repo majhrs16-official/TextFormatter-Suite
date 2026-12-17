@@ -150,7 +150,7 @@ export interface IrStoreInstruction extends IrInstructionBase {
   readonly volatile: boolean;
 }
 
-/** Sequentially consistent atomic load of a 32-bit scalar. */
+/** Sequentially consistent atomic load of a scalar (1, 2, 4 or 8 bytes). */
 export interface IrAtomicLoadInstruction extends IrInstructionBase {
   readonly kind: 'atomic-load';
   readonly dest: IrRegister;
@@ -158,7 +158,7 @@ export interface IrAtomicLoadInstruction extends IrInstructionBase {
   readonly type: CType;
 }
 
-/** Sequentially consistent atomic store of a 32-bit scalar. */
+/** Sequentially consistent atomic store of a scalar (1, 2, 4 or 8 bytes). */
 export interface IrAtomicStoreInstruction extends IrInstructionBase {
   readonly kind: 'atomic-store';
   readonly address: IrValue;
@@ -167,8 +167,9 @@ export interface IrAtomicStoreInstruction extends IrInstructionBase {
 }
 
 /**
- * Atomic read-modify-write of a 32-bit scalar. `dest` receives the value after
- * the operation; `operandType` controls signedness for division and shifts.
+ * Atomic read-modify-write of a scalar (1, 2, 4 or 8 bytes). `dest` receives
+ * the value after the operation; `operandType` controls signedness for
+ * division and shifts.
  */
 export interface IrAtomicRmwInstruction extends IrInstructionBase {
   readonly kind: 'atomic-rmw';

@@ -140,6 +140,36 @@ test('encodes LR.W load and SC.W store forms', () => {
   assert.deepStrictEqual([...sc], [0xef, 0x24, 0x13, 0x00, 0x00, 0x00, 0x00]);
 });
 
+test('encodes 64-bit atomic LR.D/SC.D and AMO*.D with even pairs', () => {
+  const lr = encode('LR.D', [reg(2), mem(3, null, { kind: 'number', value: 4 })]).bytes;
+  assert.deepStrictEqual([...lr], [0xa6, 0x34, 0x20, 0x04, 0x00, 0x00, 0x00]);
+
+  const sc = encode('SC.D', [reg(1), reg(2), mem(3, null)]).bytes;
+  assert.deepStrictEqual([...sc], [0xab, 0x34, 0x12, 0x00, 0x00, 0x00, 0x00]);
+
+  const amo = {
+    'AMOADD.D': 0xaf,
+    'AMOSWAP.D': 0xb3,
+    'AMOAND.D': 0xb7,
+    'AMOOR.D': 0xbb,
+  };
+  for (const [mnemonic, opcode] of Object.entries(amo)) {
+    const { bytes } = encode(mnemonic, [reg(2), reg(4), mem(3, null)]);
+    assert.deepStrictEqual(
+      [...bytes], [opcode, 0x34, 0x24, 0, 0, 0, 0], mnemonic);
+  }
+
+  assert.throws(
+    () => encode('LR.D', [reg(1), mem(3, null)]),
+    error => /even register pair/.test(error.message));
+  assert.throws(
+    () => encode('AMOADD.D', [reg(2), reg(5), mem(3, null)]),
+    error => /even register pair/.test(error.message));
+  assert.throws(
+    () => encode('SC.D', [reg(1), reg(3), mem(3, null)]),
+    error => /even register pair/.test(error.message));
+});
+
 test('encodes MOV.B and MOV.H memory sizes', () => {
   const load = encode('MOV.B', [reg(1), mem(2, null)]).bytes;
   assert.deepStrictEqual([...load], [0x02, 0x20, 0x10, 0x00, 0x00, 0x00, 0x00]);

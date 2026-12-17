@@ -129,6 +129,55 @@ class CpuAtomicTest {
         assertEquals(TVEC, cpu.pc());
     }
 
+    @Test
+    void loadLinkedDoubleAndStoreConditionalDoubleOperateOnAlignedPairs() {
+        fixture.put32(DATA, 0x89AB_CDEF);
+        fixture.put32(DATA + 4, 0x0123_4567);
+        load(
+                mov(Register.R6, DATA),
+                InstructionFixture.instruction(
+                        Opcode.LR_D.family(), Opcode.LR_D.operation(),
+                        InstructionForm.LOAD.code(), Register.R2, 0,
+                        Register.R6, 0, MemorySize.WORD.code(), 0),
+                mov(Register.R4, 0x5566_7788),
+                mov(Register.R5, 0x1122_3344),
+                InstructionFixture.instruction(
+                        Opcode.SC_D.family(), Opcode.SC_D.operation(),
+                        InstructionForm.STORE.code(), Register.R8,
+                        Register.R4, Register.R6, 0,
+                        MemorySize.WORD.code(), 0));
+
+        step(5);
+
+        assertEquals(0x89AB_CDEF, cpu.registers().get(Register.R2));
+        assertEquals(0x0123_4567, cpu.registers().get(Register.R3));
+        assertEquals(1, cpu.registers().get(Register.R8));
+        assertEquals(0x5566_7788, fixture.get32(DATA));
+        assertEquals(0x1122_3344, fixture.get32(DATA + 4));
+    }
+
+    @Test
+    void amoAddDoubleWrapsThe64BitSumAndReturnsThePreviousPair() {
+        fixture.put32(DATA, 0xFFFF_FFFF);
+        fixture.put32(DATA + 4, 0);
+        load(
+                mov(Register.R4, 1),
+                mov(Register.R5, 0),
+                mov(Register.R6, DATA),
+                InstructionFixture.instruction(
+                        Opcode.AMOADD_D.family(), Opcode.AMOADD_D.operation(),
+                        InstructionForm.STORE.code(), Register.R2,
+                        Register.R4, Register.R6, 0,
+                        MemorySize.WORD.code(), 0));
+
+        step(5);
+
+        assertEquals(0xFFFF_FFFF, cpu.registers().get(Register.R2));
+        assertEquals(0, cpu.registers().get(Register.R3));
+        assertEquals(0, fixture.get32(DATA));
+        assertEquals(1, fixture.get32(DATA + 4));
+    }
+
     private AmoResult runAmo(Opcode opcode, int initial, int operand) {
         cpu.reset(CODE);
         fixture.put32(DATA, initial);

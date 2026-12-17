@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-12-04.
+> Última actualización: 2026-12-17.
 
 ## Estado operativo
 
@@ -61,7 +61,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **V5 — herramientas v3** | Cerrado: assembler v3, validador `iflow-val`, firmware de referencia y corpus `examples/v3` con build reproducible | Ninguno | Ninguno | ADR-037 |
-| **V6 — compilador C** | C0 y C1 cerrados; C2 en curso con IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómico de 32 bits verificado y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación) | Cerrar el resto de C2 y continuar C3–C5 | Ninguno | ADR-023 |
+| **V6 — compilador C** | C0, C1 y C2 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 (aritmética, conversiones, ABI, negación y comparación) | Continuar C3–C5 (libiflow, crt0, `stdatomic.h`) | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Superficies principales implementadas | Slices pendientes por backend y deuda de nombres | Ninguno; prioridad media | ADR-036; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
@@ -204,8 +204,8 @@ inicializadores con elisión de llaves y designadores, control de flujo, asm inl
 `_Static_assert`. Los runners `test/frontend/{lexer,preprocessor,parser,semantic}/run.js` cubren
 los caminos válidos y los errores explícitos. No queda trabajo abierto en C1.
 
-**C2 en curso:** slices escalar, de agregados, de 64 bits, de ensamblador
-inline, atómico de 32 bits y soft-float binary32/binary64. `src/ir/` define el
+**C2 cerrado:** slices escalar, de agregados, de 64 bits, de ensamblador
+inline, atómicos de 1, 2, 4 y 8 bytes y soft-float binary32/binary64. `src/ir/` define el
 IR de tres direcciones independiente del target, el builder de bloques y
 temporales, el lowering desde el AST tipado y el verificador estructural.
 `src/backend/` asigna frame con spill de todos los registros virtuales y emite
@@ -253,24 +253,31 @@ salvar registros porque todos los valores virtuales viven en el frame.
 registro de 8 bytes fallan con `IFC0008` localizado. El runner ejecuta el
 programa con el intérprete ISA v3, no solo lo ensambla.
 
-El slice atómico cubre objetos `_Atomic` de 32 bits: enteros, enums y
-punteros. La carga y el almacén se emiten como accesos alineados de 32 bits;
-`++`/`--` y las asignaciones compuestas `+=`, `-=`, `*=`, `/=`, `%=`, `&=`,
-`|=`, `^=`, `<<=` y `>>=` se convierten en un `atomic-rmw` del IR. El backend
-usa `AMOADD.W`, `AMOAND.W` y `AMOOR.W` para suma, resta, AND y OR, y un bucle
-`LR.W`/`SC.W` para XOR, multiplicación, división, resto y desplazamientos. Los
-objetos `_Atomic` de 1, 2 u 8 bytes fallan con `IFC0008` porque el ISA solo
-garantiza atomicidad de 32 bits y el layout C no se altera para simularla. Un
-compuesto atómico cuyo tipo de operación efectivo no sea de 32 bits también
-falla con `IFC0008`. El intercambio, el compare-exchange y la superficie de
-`stdatomic.h` quedan para C3. Un operando atómico en ensamblador inline también
-falla con `IFC0008`: el compilador no puede garantizar la atomicidad de un
-almacén de salida `r` generado fuera del IR atómico.
+El slice atómico cubre objetos `_Atomic` enteros, enum y puntero de 1, 2, 4 y
+8 bytes. Los estrechos de 1 y 2 bytes ocupan un objeto de 4 bytes alineado a 4
+y preservan sus bytes con `LR.W`/`SC.W` sobre la palabra contenedora; los de 4
+bytes usan accesos alineados de 32 bits. La carga, el almacén, `++`/`--` y las
+asignaciones compuestas `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=` y
+`>>=` se convierten en instrucciones `atomic-load`, `atomic-store` y
+`atomic-rmw` del IR. El backend usa `AMOADD.W`, `AMOAND.W` y `AMOOR.W` para
+suma, resta, AND y OR, y un bucle `LR.W`/`SC.W` para XOR, multiplicación,
+división, resto y desplazamientos. Los de 8 bytes se alinean a 8 y usan la
+extensión atómica de 64 bits de ADR-037 (`LR.D`, `SC.D`, `AMOADD.D`,
+`AMOSWAP.D`, `AMOAND.D`, `AMOOR.D`), con el mismo reparto de operaciones y
+`LR.D`/`SC.D` para el resto; los helpers privados de 64 bits se insertan cuando
+el módulo los usa. Un compuesto atómico cuyo tipo de operación efectivo no sea
+de 4 bytes, o de 8 cuando el objeto es de 8, falla con `IFC0008`. Los `_Atomic`
+flotantes y agregados también fallan con `IFC0008`. El intercambio y el
+compare-exchange públicos y la superficie de `stdatomic.h` quedan para C3. Un
+operando atómico en ensamblador inline falla con `IFC0008`: el compilador no
+puede garantizar la atomicidad de un almacén de salida `r` generado fuera del
+IR atómico.
 
 `test/backend/{ir,emit}/run.js` cubre el IR, las exclusiones explícitas, el
 frame, el ABI, los enteros de 64 bits y sus helpers de multiplicación, división
-y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 32 bits en
-IR y en ejecución, los datos, las cadenas, la inicialización y copia de
+y módulo, el ensamblador inline en IR y en ejecución, los atómicos de 1, 2, 4 y
+8 bytes en IR y en ejecución (incluidos los opcodes `.D` en el intérprete ISA y
+en el runner Java), los datos, las cadenas, la inicialización y copia de
 agregados, el paso y retorno de agregados por valor con puntero oculto, el
 almacenamiento, ABI, negación, comparación, aritmética y conversiones soft-float
 de `float`/`double` ejecutadas con el intérprete ISA v3, la ejecución de los
@@ -291,12 +298,12 @@ helpers de 64 bits: significando normalizado de 64 bits, producto de 128 bits
 con limbos de 16 bits, división restauradora y redondeo a par, incluidos
 subnormales, infinitos y NaN. El backend inserta los helpers en el mismo
 `.program` solo si el módulo usa aritmética o conversiones flotantes de runtime;
-los inicializadores constantes se pliegan en lowering. Siguen fuera los atómicos
-de 1, 2 u 8 bytes y el intercambio/CAS atómico sin superficie C. Los
-inicializadores globales de agregados se aplanan a piezas; una expresión agregada
-no constante, un inicializador agregado de archivo desde una expresión o un
-solapamiento parcial de designadores falla con `IFC0008`. C2 no está cerrado;
-falta completar ese resto antes de pasar a C3–C5.
+los inicializadores constantes se pliegan en lowering. El intercambio/CAS
+público y la superficie `stdatomic.h` pertenecen a C3. Los inicializadores
+globales de agregados se aplanan a piezas; una expresión agregada no constante,
+un inicializador agregado de archivo desde una expresión o un solapamiento
+parcial de designadores falla con `IFC0008`. C2 queda cerrado; el siguiente
+trabajo es C3–C5.
 
 ## W3.5 — paridad `iflow-32` (v3) ↔ `iflow-wasm`
 
@@ -540,9 +547,10 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- V6 desbloqueado; C0 y C1 cerrados contra el ISA v3. C2 está en curso con los slices
-  escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline,
-  atómico de 32 bits y soft-float binary32/binary64 verificados; nunca contra v2.
+- V6 desbloqueado; C0, C1 y C2 cerrados contra el ISA v3 (con la extensión atómica de 64 bits
+  de ADR-037): slices escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de
+  asm inline, atómicos de 1/2/4/8 bytes y soft-float binary32/binary64 verificados; nunca contra
+  v2.
 - PL-5 y PL-6 ya no están bloqueados por V4; mantienen sus decisiones abiertas.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier

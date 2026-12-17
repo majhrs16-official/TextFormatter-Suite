@@ -609,24 +609,60 @@ int main(void) {
   assert.ok(stores.length >= 2, 'missing atomic stores');
 });
 
-test('rejects atomic widths and wider atomic operations explicitly', () => {
-  const narrow = compile(`
+test('lowers narrow and 64-bit atomics with width-preserving operations', () => {
+  const narrow = valid(`
 _Atomic char flag;
-int main(void) { flag = 1; return flag; }
-`);
-  assert.ok(narrow.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('atomic access of 1-byte'),
-  ));
+_Atomic short count;
+int main(void) {
+  flag = 1;
+  flag += 2;
+  count = flag;
+  count *= 3;
+  return flag + count;
+}
+`, 'narrow-atomics');
+  const narrowKinds = instructionKinds(functionNamed(narrow, 'main'));
+  for (const kind of ['atomic-load', 'atomic-store', 'atomic-rmw']) {
+    assert.ok(narrowKinds.has(kind), `missing narrow ${kind}`);
+  }
+  const narrowInstructions = functionNamed(narrow, 'main')
+    .blocks.flatMap(block => block.instructions)
+    .filter(instruction => instruction.kind.startsWith('atomic-'));
+  assert.ok(narrowInstructions.every(
+    instruction => instruction.type.size === 1 || instruction.type.size === 2,
+  ), 'narrow atomic instruction widened its value type');
 
-  const wide = compile(`
+  const wide = valid(`
 _Atomic long long shared;
-int main(void) { shared += 1; return (int)shared; }
-`);
-  assert.ok(wide.diagnostics.some(
-    item => item.code === DIAGNOSTIC_CODES.LOWERING_ERROR
-      && item.message.includes('atomic access of 8-byte'),
-  ));
+int main(void) {
+  shared = 1;
+  long long loaded = shared;
+  shared += 2;
+  shared -= 1;
+  shared *= 3;
+  shared /= 2;
+  shared %= 5;
+  shared &= 6;
+  shared |= 8;
+  shared ^= 1;
+  shared <<= 1;
+  shared >>= 1;
+  long long before = shared++;
+  long long after = --shared;
+  return (int)(loaded + before + after + shared);
+}
+`, 'wide-atomics');
+  const wideKinds = instructionKinds(functionNamed(wide, 'main'));
+  for (const kind of ['atomic-load', 'atomic-store', 'atomic-rmw']) {
+    assert.ok(wideKinds.has(kind), `missing wide ${kind}`);
+  }
+  const wideInstructions = functionNamed(wide, 'main')
+    .blocks.flatMap(block => block.instructions)
+    .filter(instruction => instruction.kind.startsWith('atomic-'));
+  assert.ok(wideInstructions.length > 0);
+  assert.ok(wideInstructions.every(
+    instruction => instruction.type.size === 8,
+  ), '64-bit atomic instruction lost its width');
 
   const promoted = compile(`
 _Atomic int shared;

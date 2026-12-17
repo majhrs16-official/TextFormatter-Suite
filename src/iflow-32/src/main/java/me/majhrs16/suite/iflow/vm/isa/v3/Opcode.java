@@ -58,7 +58,13 @@ public enum Opcode {
     AMOADD_W(3, 12, "AMOADD.W", InstructionForm.STORE),
     AMOSWAP_W(3, 13, "AMOSWAP.W", InstructionForm.STORE),
     AMOAND_W(3, 14, "AMOAND.W", InstructionForm.STORE),
-    AMOOR_W(3, 15, "AMOOR.W", InstructionForm.STORE);
+    AMOOR_W(3, 15, "AMOOR.W", InstructionForm.STORE),
+    LR_D(2, 9, "LR.D", InstructionForm.LOAD),
+    SC_D(2, 10, "SC.D", InstructionForm.STORE),
+    AMOADD_D(2, 11, "AMOADD.D", InstructionForm.STORE),
+    AMOSWAP_D(2, 12, "AMOSWAP.D", InstructionForm.STORE),
+    AMOAND_D(2, 13, "AMOAND.D", InstructionForm.STORE),
+    AMOOR_D(2, 14, "AMOOR.D", InstructionForm.STORE);
 
     private static final Opcode[][] BY_FAMILY = new Opcode[4][16];
 
@@ -106,7 +112,8 @@ public enum Opcode {
      */
     public boolean usesRsAsOperand() {
         return switch (this) {
-            case SC_W, AMOADD_W, AMOSWAP_W, AMOAND_W, AMOOR_W -> true;
+            case SC_W, AMOADD_W, AMOSWAP_W, AMOAND_W, AMOOR_W,
+                 SC_D, AMOADD_D, AMOSWAP_D, AMOAND_D, AMOOR_D -> true;
             default -> false;
         };
     }

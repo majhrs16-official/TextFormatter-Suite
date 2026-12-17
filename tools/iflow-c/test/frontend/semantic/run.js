@@ -235,6 +235,29 @@ test('resolves pointers, arrays, atomics and functions', () => {
   assert.strictEqual(f.type.prototype, true);
 });
 
+test('widens narrow atomics to a 32-bit aligned object', () => {
+  const unit = valid(`
+    _Atomic char narrow;
+    _Atomic short half;
+    _Atomic long long wide;
+    char after;
+  `);
+  const narrow = declarator(unit, 'narrow').type;
+  assert.strictEqual(narrow.size, 4);
+  assert.strictEqual(narrow.alignment, 4);
+  assert.strictEqual(narrow.target.size, 1);
+  const half = declarator(unit, 'half').type;
+  assert.strictEqual(half.size, 4);
+  assert.strictEqual(half.alignment, 4);
+  assert.strictEqual(half.target.size, 2);
+  const wide = declarator(unit, 'wide').type;
+  assert.strictEqual(wide.size, 8);
+  assert.strictEqual(wide.alignment, 8);
+  assert.strictEqual(wide.target.size, 8);
+  const after = declarator(unit, 'after').type;
+  assert.strictEqual(after.kind, 'integer');
+});
+
 test('types expressions, casts and integer constants', () => {
   const unit = valid(`
     int main(void) {

@@ -167,10 +167,15 @@ class InstructionDecoderTest {
                 if (opcode == Opcode.LEA) {
                     size = BYTE;
                 }
-                if (opcode == Opcode.LR_W) {
+                if (opcode == Opcode.LR_W || opcode == Opcode.LR_D) {
                     rs = 0;
                     idx = 0;
                     size = WORD;
+                }
+                if (opcode == Opcode.LR_D || opcode == Opcode.AMOADD_D
+                        || opcode == Opcode.AMOSWAP_D || opcode == Opcode.AMOAND_D
+                        || opcode == Opcode.AMOOR_D) {
+                    rd = 2;
                 }
                 if (opcode.usesRsAsOperand()) {
                     idx = 0;

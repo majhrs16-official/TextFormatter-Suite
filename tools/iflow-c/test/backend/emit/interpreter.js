@@ -129,6 +129,48 @@ function runFunction(program, name, args, options = {}) {
     writeByte(address_ + 3, word >>> 24);
   }
 
+  function readDouble(address_) {
+    if (address_ % 8 !== 0) {
+      throw new IsaTrap('ALIGNMENT');
+    }
+    const low = BigInt(read(address_));
+    const high = BigInt(read(address_ + 4));
+    return low | (high << 32n);
+  }
+
+  function writeDouble(address_, value) {
+    if (address_ % 8 !== 0) {
+      throw new IsaTrap('ALIGNMENT');
+    }
+    const normalized = BigInt.asUintN(64, value);
+    write(address_, Number(normalized & 0xFFFFFFFFn));
+    write(address_ + 4, Number((normalized >> 32n) & 0xFFFFFFFFn));
+  }
+
+  function pairRegisterName(registerName) {
+    const match = /^R(\d+)$/.exec(registerName);
+    if (!match) {
+      throw new Error(`expected a register pair, got '${registerName}'`);
+    }
+    const number = Number(match[1]);
+    if (number % 2 !== 0 || number > 14) {
+      throw new Error(`invalid register pair '${registerName}'`);
+    }
+    return number;
+  }
+
+  function getPair(registerName) {
+    const number = pairRegisterName(registerName);
+    return BigInt(reg(`R${number}`)) | (BigInt(reg(`R${number + 1}`)) << 32n);
+  }
+
+  function setPair(registerName, value) {
+    const number = pairRegisterName(registerName);
+    const normalized = BigInt.asUintN(64, value);
+    set(`R${number}`, Number(normalized & 0xFFFFFFFFn));
+    set(`R${number + 1}`, Number((normalized >> 32n) & 0xFFFFFFFFn));
+  }
+
   function operand(text_) {
     if (/^R\d+$/.test(text_) || text_ === 'SP' || text_ === 'FP'
       || text_ === 'LR') {
@@ -219,9 +261,53 @@ function runFunction(program, name, args, options = {}) {
       set('SP', reg('SP') + 4);
       continue;
     }
-    if ((match = /^(LR\.W|SC\.W|AMOADD\.W|AMOSWAP\.W|AMOAND\.W|AMOOR\.W)\s+(.+)$/.exec(line))) {
+    if ((match = /^(LR\.W|SC\.W|AMOADD\.W|AMOSWAP\.W|AMOAND\.W|AMOOR\.W|LR\.D|SC\.D|AMOADD\.D|AMOSWAP\.D|AMOAND\.D|AMOOR\.D)\s+(.+)$/.exec(line))) {
       const mnemonic = match[1];
       const operands = match[2].split(',').map(part => part.trim());
+      if (mnemonic.endsWith('.D')) {
+        if (mnemonic === 'LR.D') {
+          if (operands.length !== 2) {
+            throw new Error(`malformed ${line}`);
+          }
+          setPair(operands[0], readDouble(address(operands[1])));
+          continue;
+        }
+        if (mnemonic === 'SC.D') {
+          if (operands.length !== 3) {
+            throw new Error(`malformed ${line}`);
+          }
+          writeDouble(address(operands[2]), getPair(operands[1]));
+          set(operands[0], 1);
+          continue;
+        }
+        if (operands.length !== 3) {
+          throw new Error(`malformed ${line}`);
+        }
+        const destination = operands[0];
+        const source = getPair(operands[1]);
+        const memoryAddress = address(operands[2]);
+        const previous = readDouble(memoryAddress);
+        let next;
+        switch (mnemonic) {
+          case 'AMOADD.D':
+            next = previous + source;
+            break;
+          case 'AMOSWAP.D':
+            next = source;
+            break;
+          case 'AMOAND.D':
+            next = previous & source;
+            break;
+          case 'AMOOR.D':
+            next = previous | source;
+            break;
+          default:
+            throw new Error(`unsupported atomic '${mnemonic}'`);
+        }
+        writeDouble(memoryAddress, next);
+        setPair(destination, previous);
+        continue;
+      }
       if (mnemonic === 'LR.W') {
         if (operands.length !== 2) {
           throw new Error(`malformed ${line}`);
