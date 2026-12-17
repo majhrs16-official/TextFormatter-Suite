@@ -41,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * WebSocket-based sync sink providing real-time synchronization endpoints:
@@ -54,10 +55,12 @@ import java.util.concurrent.TimeUnit;
  * <p>Supports subscription filtering, authentication via token, message broadcasting,
  * and protection against oversized payloads and connection flooding.</p>
  *
- * <p>The sink publishes the official least common multiple plus two native
+ * <p>The sink publishes the official least common multiple plus five native
  * actions: {@code path.broadcast} sends a neutral payload to the subscribers of
- * one endpoint, and {@code client.info} reports connection counters without
- * exposing addresses or the auth token.</p>
+ * one endpoint, {@code client.info} reports connection counters and opaque
+ * connection ids without exposing addresses or the auth token,
+ * {@code client.close} closes one connection, and {@code client.subscribe} /
+ * {@code client.unsubscribe} manage one connection's subscriptions.</p>
  */
 public final class WebSocketSyncSink implements SyncSink {
 
@@ -71,7 +74,11 @@ public final class WebSocketSyncSink implements SyncSink {
 
     private static final String PATH_BROADCAST = "path.broadcast";
     private static final String CLIENT_INFO = "client.info";
-    private static final Set<String> NATIVE_ACTIONS = Set.of(PATH_BROADCAST, CLIENT_INFO);
+    private static final String CLIENT_CLOSE = "client.close";
+    private static final String CLIENT_SUBSCRIBE = "client.subscribe";
+    private static final String CLIENT_UNSUBSCRIBE = "client.unsubscribe";
+    private static final Set<String> NATIVE_ACTIONS = Set.of(
+        PATH_BROADCAST, CLIENT_INFO, CLIENT_CLOSE, CLIENT_SUBSCRIBE, CLIENT_UNSUBSCRIBE);
     private static final Set<String> BROADCAST_PATHS = Set.of(CHAT_PATH, EVENTS_PATH, SYNC_PATH);
     private static final List<String> ALL_PATHS =
         List.of(CHAT_PATH, EVENTS_PATH, SYNC_PATH, LOGS_PATH);
@@ -93,6 +100,9 @@ public final class WebSocketSyncSink implements SyncSink {
 
     // Connected clients
     private final Set<WebSocket> allClients = ConcurrentHashMap.newKeySet();
+    private final Map<WebSocket, String> clientIds = new ConcurrentHashMap<>();
+    private final Map<String, WebSocket> clientsById = new ConcurrentHashMap<>();
+    private final AtomicLong nextClientId = new AtomicLong();
 
     public WebSocketSyncSink(int port, String authToken, PluginLogger logger) {
         this(port, authToken, logger, "127.0.0.1");
@@ -155,7 +165,13 @@ public final class WebSocketSyncSink implements SyncSink {
             return clientInfo(call);
         }
         try {
-            return broadcast(call);
+            if (PATH_BROADCAST.equals(call.action())) {
+                return broadcast(call);
+            }
+            if (CLIENT_CLOSE.equals(call.action())) {
+                return closeClient(call);
+            }
+            return setClientSubscription(call, CLIENT_SUBSCRIBE.equals(call.action()));
         } catch (IllegalArgumentException invalid) {
             return new SyncResult.InvalidArgument(invalid.getMessage());
         }
@@ -176,6 +192,9 @@ public final class WebSocketSyncSink implements SyncSink {
             throw new IOException("WebSocket sync sink cannot start: auth token is required but not configured");
         }
 
+        clientIds.clear();
+        clientsById.clear();
+        nextClientId.set(0);
         SyncWebSocketServer created = new SyncWebSocketServer(
             new InetSocketAddress(bindAddress, port));
         created.start();
@@ -219,6 +238,8 @@ public final class WebSocketSyncSink implements SyncSink {
             } catch (Exception ignored) {}
         }
         allClients.clear();
+        clientIds.clear();
+        clientsById.clear();
         subscriptions.clear();
         clientSubscriptions.clear();
 
@@ -337,6 +358,7 @@ public final class WebSocketSyncSink implements SyncSink {
         info.put("running", running);
         info.put("port", boundPort());
         info.put("clients", getClientCount());
+        info.put("connectionIds", clientsById.keySet().stream().sorted().toList());
         Object requested = call.args().get("path");
         if (requested == null) {
             Map<String, Integer> subscribers = new LinkedHashMap<>();
@@ -353,6 +375,128 @@ public final class WebSocketSyncSink implements SyncSink {
         info.put("path", path);
         info.put("subscribers", getSubscriptionCount(path));
         return new SyncResult.Ok(info);
+    }
+
+    /** Requests closure of one concrete connection identified by its opaque id. */
+    private SyncResult closeClient(SyncCall call) {
+        String id = clientIdOf(call);
+        String reason = closeReasonOf(call);
+        WebSocket client = activeClient(id);
+        if (client == null) {
+            return new SyncResult.NotFound("websocket client not found: " + id);
+        }
+        try {
+            client.close(1000, reason);
+        } catch (RuntimeException failure) {
+            return new SyncResult.HostFailure(
+                "websocket close failed: " + failure.getMessage());
+        }
+        detachClient(client);
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("client", id);
+        value.put("closed", true);
+        return new SyncResult.Ok(value);
+    }
+
+    /** Adds or removes one subscription for a concrete connection. */
+    private SyncResult setClientSubscription(SyncCall call, boolean subscribe) {
+        String id = clientIdOf(call);
+        String path = pathOf(call);
+        if (!ALL_PATHS.contains(path)) {
+            throw new IllegalArgumentException("'path' must be one of " + ALL_PATHS);
+        }
+        WebSocket client = activeClient(id);
+        if (client == null) {
+            return new SyncResult.NotFound("websocket client not found: " + id);
+        }
+        boolean changed;
+        if (subscribe) {
+            changed = subscriptions
+                .computeIfAbsent(path, ignored -> ConcurrentHashMap.newKeySet())
+                .add(client);
+            clientSubscriptions
+                .computeIfAbsent(client, ignored -> ConcurrentHashMap.newKeySet())
+                .add(path);
+        } else {
+            Set<WebSocket> subscribers = subscriptions.get(path);
+            changed = subscribers != null && subscribers.remove(client);
+            Set<String> paths = clientSubscriptions.get(client);
+            if (paths != null) {
+                paths.remove(path);
+            }
+        }
+        if (changed) {
+            notifySubscription(client, subscribe ? "subscribed" : "unsubscribed", path);
+        }
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("client", id);
+        value.put("path", path);
+        value.put("subscribed", subscribe);
+        value.put("changed", changed);
+        return new SyncResult.Ok(value);
+    }
+
+    private WebSocket activeClient(String id) {
+        WebSocket client = clientsById.get(id);
+        if (client == null || !client.isOpen()) {
+            if (client != null) {
+                detachClient(client);
+            }
+            return null;
+        }
+        return client;
+    }
+
+    private static String clientIdOf(SyncCall call) {
+        Object value = call.args().get("client");
+        if (!(value instanceof String id) || id.isBlank()) {
+            throw new IllegalArgumentException("'client' must be a non-blank string");
+        }
+        return id;
+    }
+
+    private static String closeReasonOf(SyncCall call) {
+        Object value = call.args().get("reason");
+        if (value == null) {
+            return "Closed by action";
+        }
+        if (!(value instanceof String reason) || reason.isBlank()) {
+            throw new IllegalArgumentException("'reason' must be a non-blank string");
+        }
+        if (reason.getBytes(StandardCharsets.UTF_8).length > 123) {
+            throw new IllegalArgumentException("'reason' exceeds 123 UTF-8 bytes");
+        }
+        return reason;
+    }
+
+    private void notifySubscription(WebSocket client, String type, String path) {
+        JsonObject response = new JsonObject();
+        response.addProperty("type", type);
+        response.addProperty("path", path);
+        try {
+            if (client.isOpen()) {
+                client.send(GSON.toJson(response));
+            }
+        } catch (RuntimeException failure) {
+            logger.warn("Failed to notify WebSocket client: " + failure.getMessage());
+        }
+    }
+
+    private void detachClient(WebSocket conn) {
+        allClients.remove(conn);
+        String id = clientIds.remove(conn);
+        if (id != null) {
+            clientsById.remove(id, conn);
+        }
+        Set<String> subs = clientSubscriptions.remove(conn);
+        if (subs != null) {
+            for (String path : subs) {
+                Set<WebSocket> pathSubscribers = subscriptions.get(path);
+                if (pathSubscribers != null) {
+                    pathSubscribers.remove(conn);
+                }
+            }
+        }
     }
 
     private static String pathOf(SyncCall call) {
@@ -430,6 +574,33 @@ public final class WebSocketSyncSink implements SyncSink {
             SyncParamSpec.optional("info", SyncValueType.OBJECT),
             true,
             5_000));
+        actions.add(new SyncActionSpec(
+            CLIENT_CLOSE,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("client", SyncValueType.STRING),
+                SyncParamSpec.optional("reason", SyncValueType.STRING)),
+            SyncParamSpec.optional("result", SyncValueType.OBJECT),
+            false,
+            5_000));
+        actions.add(new SyncActionSpec(
+            CLIENT_SUBSCRIBE,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("client", SyncValueType.STRING),
+                SyncParamSpec.required("path", SyncValueType.STRING)),
+            SyncParamSpec.optional("result", SyncValueType.OBJECT),
+            true,
+            5_000));
+        actions.add(new SyncActionSpec(
+            CLIENT_UNSUBSCRIBE,
+            ActionKind.WRITE,
+            List.of(
+                SyncParamSpec.required("client", SyncValueType.STRING),
+                SyncParamSpec.required("path", SyncValueType.STRING)),
+            SyncParamSpec.optional("result", SyncValueType.OBJECT),
+            true,
+            5_000));
         return new SyncSurface(
             "websocket", SyncSurface.CURRENT_CONTRACT_VERSION, actions);
     }
@@ -484,25 +655,18 @@ public final class WebSocketSyncSink implements SyncSink {
             }
 
             allClients.add(conn);
+            String id = "client-" + nextClientId.incrementAndGet();
+            clientIds.put(conn, id);
+            clientsById.put(id, conn);
             logger.debug("WebSocket connected: " + conn.getRemoteSocketAddress() + " to " + path);
         }
 
         @Override
         public void onClose(WebSocket conn, int code, String reason, boolean remote) {
-            allClients.remove(conn);
+            detachClient(conn);
             // Clean up rate limiting data
             windowStartTimes.remove(conn);
             messageCount.remove(conn);
-            // Clean up subscriptions
-            Set<String> subs = clientSubscriptions.remove(conn);
-            if (subs != null) {
-                for (String path : subs) {
-                    Set<WebSocket> pathSubscribers = subscriptions.get(path);
-                    if (pathSubscribers != null) {
-                        pathSubscribers.remove(conn);
-                    }
-                }
-            }
             logger.debug("WebSocket closed: " + conn.getRemoteSocketAddress() + " (" + code + ")");
         }
 

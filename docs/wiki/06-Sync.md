@@ -341,15 +341,26 @@ the network.
 |---|---|---|
 | `websocket.path.broadcast` | `WRITE` | `path` (`STRING`, required), `payload` (`OBJECT`, required) |
 | `websocket.client.info` | `READ` | optional `path` (`STRING`) |
+| `websocket.client.close` | `WRITE` | `client` (`STRING`, required), optional `reason` (`STRING`) |
+| `websocket.client.subscribe` | `WRITE` | `client` (`STRING`, required), `path` (`STRING`, required) |
+| `websocket.client.unsubscribe` | `WRITE` | `client` (`STRING`, required), `path` (`STRING`, required) |
 
 `path.broadcast` accepts `/ws/chat`, `/ws/events` and `/ws/sync`; `/ws/logs` is
 reserved for the diagnostics channel. The payload is wrapped in
 `{"type":"broadcast","path":...,"payload":{...}}`, limited to 64 KiB, and sent
 to every open subscriber of that path; the result reports the delivered count.
-`client.info` reports the sink name, running flag, bound port, total clients
-and subscriber counts per endpoint, never client addresses or the auth token.
-Invalid arguments return `InvalidArgument` without sending, a stopped sink
-returns `HostFailure`, and `Principal.Official` receives `Denied`.
+`client.info` reports the sink name, running flag, bound port, total clients,
+the sorted opaque `connectionIds` (`client-N`, reset on each start) and
+subscriber counts per endpoint, never client addresses or the auth token.
+`client.close` closes one concrete connection with code 1000 and the optional
+reason (default `Closed by action`, max 123 UTF-8 bytes), removes it from
+subscriptions and returns `Ok` with `client`/`closed`; unknown or closed ids
+return `NotFound`. `client.subscribe`/`client.unsubscribe` manage one
+connection's subscription and send the matching `subscribed`/`unsubscribed`
+JSON notice when state changes; the result reports `subscribed` and `changed`.
+Invalid arguments return `InvalidArgument` without sending, unknown ids return
+`NotFound`, a stopped sink returns `HostFailure`, and `Principal.Official`
+receives `Denied`.
 
 ### Native TCP and UDP actions
 

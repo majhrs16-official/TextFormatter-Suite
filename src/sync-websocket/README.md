@@ -8,7 +8,7 @@
 
 - **WebSocket server** — binds to configurable address/port (default 127.0.0.1:9092)
 - **Subscription management** — clients subscribe to paths (`/ws/chat`, `/ws/events`, `/ws/sync`, `/ws/logs`)
-- **Native action surface** — `path.broadcast` and `client.info`, executed through the sink and mapped to an explicit `SyncResult`
+- **Native action surface** — `path.broadcast`, `client.info`, `client.close`, `client.subscribe` and `client.unsubscribe`, executed through the sink and mapped to an explicit `SyncResult`
 - **Auth token required** — rejects connections without valid token (config `token`)
 - **Rate limiting** — fixed-window 100 msg/s per connection (recovers under sustained load)
 - **Message framing** — uses `MessageCodec` for JSON encoding
@@ -73,21 +73,27 @@ SyncBus.invoke(SyncCall)
          ↓
 WebSocketSyncSink.invoke(call)
          ↓
-path.broadcast → {"type":"broadcast","path":...,"payload":{...}} to subscribers
-client.info    → in-memory counters (no addresses, no token)
+path.broadcast     → {"type":"broadcast","path":...,"payload":{...}} to subscribers
+client.info        → in-memory counters and opaque connection ids (no addresses, no token)
+client.close       → close one concrete connection (code 1000)
+client.subscribe   → add one subscription and notify the client
+client.unsubscribe → remove one subscription and notify the client
 ```
 
 ### Native actions
 
-`WebSocketSyncSink.surface()` publishes the LCM plus two native actions.
-`invoke()` requires a `Principal.Program` for both: `Principal.Official`
+`WebSocketSyncSink.surface()` publishes the LCM plus five native actions.
+`invoke()` requires a `Principal.Program` for all of them: `Principal.Official`
 receives `Denied` and only reaches the LCM. A stopped sink returns
 `HostFailure` without touching the network.
 
 | Action | Kind | Arguments | Result |
 |---|---|---|---|
 | `path.broadcast` | `WRITE` | `path` (`STRING`, required), `payload` (`OBJECT`, required) | `Ok` with `path` and `delivered` count |
-| `client.info` | `READ` | optional `path` (`STRING`) | `Ok` with connection and subscription counters |
+| `client.info` | `READ` | optional `path` (`STRING`) | `Ok` with connection/subscription counters and opaque `connectionIds` |
+| `client.close` | `WRITE` | `client` (`STRING`, required), optional `reason` (`STRING`) | `Ok` with `client` and `closed`, or `NotFound` |
+| `client.subscribe` | `WRITE` | `client` (`STRING`, required), `path` (`STRING`, required) | `Ok` with `client`, `path`, `subscribed` and `changed`, or `NotFound` |
+| `client.unsubscribe` | `WRITE` | `client` (`STRING`, required), `path` (`STRING`, required) | `Ok` with `client`, `path`, `subscribed` and `changed`, or `NotFound` |
 
 `path.broadcast` accepts `/ws/chat`, `/ws/events` and `/ws/sync`. `/ws/logs`
 is reserved for the diagnostics channel (`sendLog`) and is not reachable
@@ -96,10 +102,18 @@ envelope and limited to 64 KiB. Invalid paths, a missing or non-object
 payload, non-string keys, non-finite numbers and unsupported value types
 return `InvalidArgument` without sending anything.
 
-`client.info` reports the sink name, running flag, bound port, total clients
-and the subscriber count per endpoint (or for one endpoint when `path` is
-given). It never exposes client addresses, subscription paths of individual
-clients or the auth token.
+`client.info` reports the sink name, running flag, bound port, total clients,
+the sorted opaque `connectionIds` and the subscriber count per endpoint (or for
+one endpoint when `path` is given). Ids are `client-N` values assigned per
+start; `client.close` and the remote subscription actions accept only these
+ids. `client.close` closes one open connection with code 1000 and the optional
+reason (default `Closed by action`, maximum 123 UTF-8 bytes), detaches it from
+subscriptions and returns `NotFound` for an unknown or already closed id. The
+remote subscribe/unsubscribe actions update one connection's subscription and
+send the existing `subscribed`/`unsubscribed` JSON notice when the state
+changes; `changed` is `false` for an idempotent repeat. A later broadcast only
+reaches the remaining subscribers. None of these actions exposes client
+addresses, the token or another client's subscription paths.
 
 ### Lifecycle
 
@@ -132,10 +146,12 @@ packages on a free port, verifies the sink is registered, then unloads it and
 checks that the running bus is empty.
 
 `WebSocketSyncSinkTest` covers the published surface, a real client receiving
-`path.broadcast` and routed `send` messages, `client.info` counters without
-secrets, `Denied` for `Principal.Official`, `Unsupported`, invalid arguments
-(no network), a stopped sink, a missing token and the `stop()` → `start()`
-restart regression.
+`path.broadcast` and routed `send` messages, `client.info` counters and opaque
+ids without secrets, closing one selected connection while the other remains
+usable, remote subscribe/unsubscribe with protocol notices and idempotent
+repeats, `NotFound` for unknown clients, invalid management arguments,
+`Denied` for `Principal.Official`, `Unsupported`, a stopped sink, a missing
+token and the `stop()` → `start()` restart regression.
 
 ---
 
