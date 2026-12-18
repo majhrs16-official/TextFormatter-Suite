@@ -2002,9 +2002,12 @@ selección por servidor/mundo.
    nonce/timestamp, comparación constante, origen real desde `ServerConnection`, rechazo de tráfico
    de cliente y anti-replay. La semántica es at-least-once con dedup del backend por
    `(origin, messageId, targetWorld)` y del proxy por `(origin, messageId)` de ruta; el fan-out
-   reserva capacidad para todos los destinos antes del `ACK stage=route`; `RESULT` se confirma con
-   `RESULT_ACK` y se reintenta con `resultId` estable. No se promete exactly-once ni supervivencia
-   de dedup a reinicios en v1.
+   reserva de forma atómica plazas de cola y de resultado para todos los destinos antes del
+   `ACK stage=route`, con commit/rollback y expiración de lease acotados. `resultId` identifica un
+   resultado terminal inmutable por destino; se confirma con `RESULT_ACK` y se reintenta hasta
+   `results.window`. Si expira sin confirmación se elimina y deja de reintentarse: se pierde la
+   observabilidad del desenlace en el emisor, no la semántica at-least-once. No se promete
+   exactly-once ni supervivencia de dedup a reinicios en v1.
    `MessageOrigin` separa `sinkBackend` (sink a excluir, `velocity`), `remoteMessageId` y
    `sourceServer` (servidor original para trazabilidad).
 7. **Mundos:** el catálogo del proxy es descubrimiento; la validación definitiva ocurre en el

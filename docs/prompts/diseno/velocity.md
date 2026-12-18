@@ -198,7 +198,7 @@ los enteros multibyte son little-endian. UUID en bytes RFC 4122 big-endian (16 b
 (mundo no cargado en el backend destino), `NO_ROUTE` (canal sin ruta), `AMBIGUOUS_ROUTE` (destino
 duplicado/ambiguo), `NOT_REGISTERED`, `CONFLICT`, `UNSUPPORTED_VERSION`,
 `UNSUPPORTED_CAPABILITY`, `INVALID_FRAME`, `INVALID_PAYLOAD`, `UNAUTHENTICATED`, `REPLAY`,
-`PAYLOAD_TOO_LARGE`, `OVERLOADED`, `QUEUE_FULL`, `NO_CARRIER`,
+`PAYLOAD_TOO_LARGE`, `OVERLOADED`, `QUEUE_FULL`, `RESERVATION_EXPIRED`, `NO_CARRIER`,
 `WORLD_QUERY_TIMEOUT`, `WORLD_QUERY_FAILED`, `DELIVERY_FAILED`, `CLIENT_DISCONNECTED`,
 `INTERNAL_ERROR`.
 
@@ -265,17 +265,36 @@ Para cada `ROUTE` autenticado:
      continúa; `loaded=false`: `UNKNOWN_WORLD`; timeout: `WORLD_QUERY_TIMEOUT`; fallo de
      transporte: `WORLD_QUERY_FAILED`. Si el catálogo ya lo lista, no se consulta; el destino
      vuelve a validar antes de entregar.
-5. **Reserva atómica y `ACK stage=route`.** Tras el preflight, el proxy intenta reservar de una
-   vez una plaza en la cola de salida para cada destino lógico de la ruta
-   (`tryReserve(n)`). Si no hay capacidad para todos, no se encola ninguno, no se envía `ACK` y se
-   responde `NACK stage=route code=QUEUE_FULL` (o `OVERLOADED` si la cola propia del motor está
-   saturada). Solo tras reservar todas las plazas se envía `ACK stage=route` al origen y se
-   encolan los `DELIVER`. La reserva se mantiene hasta el desenlace terminal de cada destino
-   (ACK, NACK o timeout) y se libera entonces. Fallos posteriores al `ACK` —transporte sin
-   portador, desconexión del destino, cola de envío local que no acepta— quedan reflejados de
-   forma individual en el `RESULT` del destino; no se convierten en un fallo global falso ni en
-   entrega parcial silenciosa. Solo se envía al destino; el origen no recibe un eco salvo que
-   aparezca explícitamente en la ruta.
+5. **Reserva atómica, commit y `ACK stage=route`.** Tras el preflight, el proxy prepara y
+   serializa todos los frames `DELIVER` en memoria; si alguno falla (`PAYLOAD_TOO_LARGE`,
+   `INVALID_PAYLOAD`), responde `NACK stage=route` y no reserva ni encola nada. Después adquiere
+   bajo un único lock de la cola de salida una reserva por cada destino lógico
+   (`(messageId, targetServer, targetWorld)`) y una plaza de resultado pendiente por destino en el
+   almacén de resultados. La capacidad libre se calcula como
+   `capacity - queued - reserved`; la adquisición descuenta todas las plazas de una sola vez
+   (`tryReserve(n)`). Si no hay capacidad para todas, no se adquiere ninguna, no se envía `ACK` y
+   se responde `NACK stage=route code=QUEUE_FULL` (resultados: `OVERLOADED`).
+   - Cada reserva es un lease con estado `RESERVED`, clave de entrega y `reservation-timeout`
+     (default 2 s), creado y consumido por el mismo hilo de control. El commit es una transición
+     local bajo el lock de la cola: valida que todos los leases siguen `RESERVED`, no expiraron y
+     que no se canceló la operación; convierte **todos** los leases en entradas `QUEUED` en una
+     sola sección crítica (`RESERVED -> QUEUED`). No puede fallar por capacidad porque las plazas
+     ya estaban descontadas. Solo después del commit completo se envía `ACK stage=route` al origen
+     y se despierta al emisor; si el envío del `ACK` falla o se pierde, el origen reintenta
+     `ROUTE`, el proxy responde el `ACK` cacheado y no vuelve a encolar entregas.
+   - Si el commit falla antes de completar la transición (lease vencido, cancelado por
+     `stop()`/descarga, o violación de invariante), se revierte todo: los leases vuelven a
+     `RESERVED -> FREE`, se liberan las plazas de resultado, no queda ninguna entrada `QUEUED`, no
+     se envía `ACK` y se responde `NACK stage=route code=RESERVATION_EXPIRED` (o
+     `INTERNAL_ERROR` si es una violación de invariante). Nunca se deja una ruta aceptada con
+     cola parcialmente encolada.
+   - Las plazas `QUEUED` permanecen ocupadas durante reintentos y se liberan solo al desenlace
+     terminal (ACK, NACK o timeout), al cancelar la entrega o al apagar. Las reservas no
+     convertidas se liberan al revertir, al vencer o al apagar. Fallos posteriores al commit
+     —transporte sin portador, desconexión del destino, cola local que no acepta— se reflejan de
+     forma individual en el `RESULT` del destino; no se convierten en fallo global falso ni en
+     entrega parcial silenciosa. Solo se envía al destino; el origen no recibe eco salvo que
+     aparezca explícitamente en la ruta.
 6. Cada destino valida HMAC, sesión, `messageId`, `targetWorld` y decodifica `MessageCodec`.
    - `targetWorld != null`: el backend comprueba `VelocityWorldDirectory.loadedWorlds()` contiene
      exactamente el mundo; si no, `NACK UNKNOWN_WORLD` sin entregar. Si existe, fija la dirección
@@ -332,6 +351,7 @@ results:
 queues:
   inbound-capacity: 4096
   outbound-capacity: 10000
+  reservation-timeout: 2s
 ```
 
 - `routes` es obligatorio y no vacío; no se admite `*`, `default`, `all` ni clave implícita.
@@ -340,9 +360,11 @@ queues:
   UTF-8; se lee a `char[]`/`Secret` y se cierra al apagar. `secret: <texto>` no existe como clave.
 - Validación: `retry.max-attempts >= 1`, `retry.initial-delay > 0`, `max-delay >= initial-delay`,
   `multiplier >= 1`, `retry.window > 0`, `dedup.window >= retry.window + 60s`,
-  `dedup.max-entries >= 1`, `results.window > 0`, `results.max-entries >= 1`, colas `>= 1`.
-  Un valor inválido deja el módulo sin activar y falla explícito; no se aplican defaults
-  silenciosos fuera de los valores mostrados al instalar.
+  `dedup.max-entries >= 1`, `results.window >= retry.window + 60s`, `results.max-entries >= 1`,
+  `reservation-timeout > 0`, colas `>= 1`. Un valor inválido deja el módulo sin activar y falla
+  explícito; no se aplican defaults silenciosos fuera de los valores mostrados al instalar.
+  En el backend no existe `reservation-timeout`; `results.window` también debe ser
+  `>= retry.window + 60s` para su dedup de `RESULT`.
 - `retry.window` es el plazo máximo desde el primer envío de una operación para recibir ACK/NACK;
   al agotarse, se emite `RESULT TIMED_OUT`/`NACK` según el caso y se registra la métrica.
 
@@ -410,6 +432,34 @@ queues:
 - **`RESULT_ACK` perdido:** si el `RESULT` llega al origen y este lo procesa pero el `RESULT_ACK`
   se pierde, el proxy puede reenviar el mismo `RESULT`; el origen no repite efectos (solo registra
   y confirma) porque la clave de dedup de resultados es `resultId`, no `messageId`.
+- **Identidad inmutable de `RESULT`:** `resultId` se genera una sola vez cuando un destino lógico
+  `(messageId, targetServer, targetWorld)` alcanza un desenlace terminal (`DELIVERED`, `DUPLICATE`,
+  `REJECTED` o `TIMED_OUT`) y nunca cambia de `outcome`/`code` ni de `resultId`; cada reenvío usa
+  un `envelopeId`/`nonce` nuevos y el mismo cuerpo lógico. El proxy reserva una plaza en el
+  almacén de resultados junto con cada plaza de cola antes del `ACK route`; por tanto un resultado
+  terminal siempre tiene sitio para registrarse. El almacén está acotado por `results.max-entries`
+  y limpia primero entradas vencidas; si tras limpiar sigue lleno, se rechaza la ruta nueva con
+  `OVERLOADED` sin aceptar ni entregar. Cada resultado expira a los `results.window` desde su
+  creación, sin renovar el plazo con cada reintento.
+- **Expiración sin `RESULT_ACK`:** mientras no haya `RESULT_ACK`, el proxy reintenta `RESULT` con
+  el backoff de `retry` (sin límite de `max-attempts`, limitado solo por `results.window`). Al
+  vencer `results.window` sin confirmación se elimina la entrada, se libera la plaza, se registra
+  `RESULT_EXPIRED_UNACKED` y se deja de reintentar; un `RESULT_ACK` posterior se ignora como
+  `LATE_RESULT_ACK`. Un `ROUTE` duplicado posterior devuelve el `ACK route` cacheado y solo reenvía
+  resultados vivos sin confirmar: **un resultado vencido no se regenera ni se reenvía**. La
+  garantía que se pierde es la de observabilidad/confirmación del desenlace en el emisor: el
+  emisor no puede asumir éxito ni fallo si nunca recibió el `RESULT`; la entrega al destino sigue
+  siendo at-least-once y, agotada también `dedup.window`, un nuevo `ROUTE` con el mismo
+  `messageId` se trata como mensaje nuevo y puede entregarse otra vez. El origen deduplica los
+  `RESULT` recibidos por `resultId` durante su propio `results.window`; un `RESULT` tardío nunca
+  reejecuta la entrega, solo registro/métrica.
+- **Ciclo de reservas de cola:** la plaza de cola y la de resultado viven en el mismo lock. Una
+  reserva `RESERVED` no cuenta como envío hasta el commit; el commit exitoso la transforma en
+  `QUEUED` y la mantiene ocupada hasta el desenlace terminal; el rollback o vencimiento de
+  `reservation-timeout` la devuelve a libre sin `ACK`. Si `stop()`/descarga interrumpe el commit,
+  se hace rollback de todas las reservas de la ruta, se responde `NACK RESERVATION_EXPIRED` si el
+  canal sigue disponible y no queda ninguna entrega parcial. Un lease nunca se reutiliza entre
+  rutas ni se libera dos veces.
 - **Backend entrega y muere antes de guardar `DELIVERED`:** no hay persistencia en v1; tras
   reinicio la dedup se pierde y el reintento puede volver a entregar. Se documenta como límite
   exactly-once: no se promete supresión de duplicados a través de un reinicio del receptor. Para
@@ -417,8 +467,9 @@ queues:
   el resultado, no bastará un archivo de dedup suelto.
 - **Reintentos:** programador de un solo hilo por rol; cada envío pendiente usa backoff exponencial
   con jitter acotado: `initial-delay * multiplier^(n-1)` limitado a `max-delay`, máximo
-  `max-attempts` o hasta `retry.window`. Cada intento es un frame físico nuevo (`envelopeId` y
-  `nonce` nuevos) con el mismo `messageId`. `NACK` no se reintenta; `ACK` de ruta detiene el
+  `max-attempts` o hasta `retry.window`. Los reenvíos de `RESULT` no usan `max-attempts` y siguen
+  hasta `RESULT_ACK` o `results.window` (§ arriba). Cada intento es un frame físico nuevo
+  (`envelopeId` y `nonce` nuevos) con el mismo `messageId`/`resultId`. `NACK` no se reintenta; `ACK` de ruta detiene el
   reintento de `ROUTE`, pero el proxy mantiene reintentos de cada `DELIVER` hasta ACK/NACK o
   `retry.window`. Un ACK tardío tras timeout se acepta solo dentro del dedup; si llega después de
   expirar la ventana se registra como `LATE_ACK` y no revive la operación.
@@ -478,8 +529,9 @@ con features activas a medias.
 2. **Protocolo y seguridad.** `sync-velocity-core`: encoder/decoder estricto, límites, HMAC,
    nonce, timestamp, códigos, envelopes, catálogo, resolución de rutas, dedup y reintentos. Tests:
    goldens byte a byte, round-trip, mutaciones de cabecera/JSON, HMAC inválido, replay, skew,
-   oversized, campos extra, ACK perdido, `RESULT`/`RESULT_ACK` perdidos, reintento/dedup, dos
-   mundos del mismo servidor, reserva atómica de cola, cola llena y shutdown.
+   oversized, campos extra, ACK perdido, `RESULT`/`RESULT_ACK` perdidos, expiración de `RESULT`,
+   reintento/dedup, dos mundos del mismo servidor, reserva atómica de cola, vencimiento/rollback
+   de reserva, cola llena y shutdown.
 3. **Host Velocity.** `velocity-host` con `SuiteRuntime`, `PlatformPorts` de proxy, bootstrap
    `ProxyInitializeEvent`/`ProxyShutdownEvent`, `VelocityProxyTransport` real, configuración del
    host y empaquetado reproducible. Tests con fakes de API Velocity y arranque/parada del host.
@@ -513,7 +565,9 @@ con features activas a medias.
 - ACK perdido no duplica entrega dentro del proceso; la ventana de dedup cubre toda la ventana de
   reintentos; dos destinos del mismo servidor con mundos distintos se entregan ambos porque la
   clave backend incluye `targetWorld`; `RESULT` se confirma con `RESULT_ACK` y se reintenta sin
-  duplicar efectos; reinicio del receptor no promete exactly-once y está documentado.
+  duplicar efectos; reservas de cola atómicas tienen commit/rollback y vencimiento explícitos; la
+  expiración de `RESULT` sin ACK está definida y documenta la garantía perdida; reinicio del
+  receptor no promete exactly-once y está documentado.
 - El secreto es `Secret`, nunca aparece en logs/config clara; el origen es el de la conexión
   Velocity; replay/HMAC/timestamp inválidos se rechazan.
 - Configuración inválida, cola llena, falta de portador o puerto ausente fallan explícitamente; no
