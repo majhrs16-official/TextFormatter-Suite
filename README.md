@@ -261,8 +261,7 @@ export JAVA_HOME=/opt/javac/x64/21
 # Web Editor (validación + tests)
 cd src/web-editor
 npm ci
-npm run check          # format:check + lint + tests unitarios
-npm run test:integration
+npm run check          # format:check + lint + tests unitarios + integración
 ```
 
 > **Estado del editor web:** la suite de tests JS pasa, pero la UI tiene deuda funcional y visual conocida; no se considera estable ni se usa como fuente de verdad de la configuración. El YAML y los tests son la referencia.
@@ -367,8 +366,8 @@ cd src/web-editor && npm run check
 | Javadoc | `./gradlew javadocAll --no-daemon` | En `**/build/docs/javadoc/` |
 | Lockfiles auditoría | `./gradlew checkLocks --no-daemon` | 44 lockfiles, 0 missing; falla si falta alguno |
 | Verificación dependencias | `gradle/verification-metadata.xml` + `--dependency-verification=strict` en CI | Activa; 627 componentes; excepciones documentadas: classpaths de test (AssertJ 3.25.3) y classpaths de `fabric-host` (artefactos remapeados por Loom) |
-| Web editor check | `cd src/web-editor && npm run check` | Format + lint + tests unitarios |
-| Web editor tests integración | `cd src/web-editor && npm run test:integration` | Harnesses func/interact/click/chain/undo/diffing/bind |
+| Web editor check | `cd src/web-editor && npm run check` | Format + lint + tests unitarios + integración |
+| Web editor tests integración | `cd src/web-editor && npm run test:integration` | Harnesses func/interact/click/chain/undo/diffing/bind/roms/suite |
 | **Build reproducible (release)** | `BUILD_TIMESTAMP=1728000000000 ./gradlew build -Pversion=1.0.0` | JAR con `Build-Timestamp` fijo |
 | **Verificar Build-Timestamp** | `unzip -p artifact.jar META-INF/MANIFEST.MF \| grep Build-Timestamp` | Debe coincidir con timestamp fijado |
 

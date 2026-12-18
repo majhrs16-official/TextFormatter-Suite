@@ -88,6 +88,7 @@ Estado verificado:
 | **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
 | **TF-008 — `/debug/*`** | Cerrado: `SuiteRuntime` arranca `DebugEndpoint` opt-in con token obligatorio en `Secret`, cierre en `stop()`, sin rutas stub; README/observability corregidos | Ninguno | Ninguno | AUDITORIA TF-008 |
 | **TF-011 — dispatch síncrono** | Cerrado por medición: benchmark de 50 destinatarios reales y comparativa secuencial/paralela; contrato de bloqueo documentado en `MessageDispatch` y `host/README`; caché y dedup de traducción ya cubiertos | Ninguno | Ninguno | AUDITORIA TF-011 |
+| **TF-012 — integración web/E2E** | Parcial: `npm run check` incluye `test:integration`; fixture `.flow` actualizado a ROM2 y suite de integración verde; E2E real permanece en E2E.1 | E2E real posterior a `1.0.0` | Release `1.0.0` | AUDITORIA TF-012, ADR-034 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
 
 ## V4 — `iflow-32`
@@ -630,6 +631,12 @@ peticiones en vuelo (`TranslationServiceCacheTest`), así que la latencia remota
 con destinatarios del mismo idioma. Se documentó el contrato síncrono en `MessageDispatch` y en
 `src/host/README.md`: los adaptadores que despachan desde un hilo de tick deben descargar la
 llamada; `iflow.engine.parallel` solo reparte destinatarios y no hace `dispatch` asíncrono.
+
+TF-012 queda parcial: la integración web ya corre en `npm run check` (y CI la ejecuta además como
+paso propio). `tests/integration/suite.cjs` construía un `.flow` con el contenedor anterior a
+ROM2 y por eso la hidratación de ROMs fallaba; el fixture se actualizó al layout ROM2 con trailer
+SHA-256 y los 10 harnesses de integración pasan. El E2E real con servidores Paper/Fabric/Velocity
+sigue bloqueado por la release `1.0.0` y vive en E2E.1.
 
 Objetivo de cobertura: líneas/branches ≥ 70 % en producción y ≥ 90 % en SPI/API pública. Los gaps
 conocidos por debajo de 70 % son `sync-fabric`, `sync-discord-jda`, `fabric-host`, `spigot-host`,

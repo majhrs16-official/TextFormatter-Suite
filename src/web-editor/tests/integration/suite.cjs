@@ -86,17 +86,44 @@ const CONFIG_E = ['# suite con base corrupta', 'config-version: 1.0', 'general:'
 const BROKEN_PACKAGES = ['Name: roto', '# el manager ignoraría este comentario', ''].join('\n');
 
 function buildFlow() {
-  const out = Buffer.alloc(22 + 32);
-  out.writeUInt32BE(0x464c4f57, 0);
+  const body = Buffer.from([0x00, 0x00]);
+  const caps = Buffer.from([0x6c, 0x6f, 0x67, 0x00]);
+  const tocOffset = 32;
+  const tocCount = 2;
+  const codeOffset = tocOffset + tocCount * 16;
+  const capsOffset = codeOffset + body.length;
+  const payloadSize = capsOffset + caps.length;
+  const out = Buffer.alloc(payloadSize);
+  out.write('FLOW', 0, 'ascii');
   out[4] = 2;
   out[5] = 2;
   out[6] = 2;
   out[7] = 1;
-  out.writeUInt16BE(0, 8);
-  out.writeUInt16BE(2, 10);
-  const hash = crypto.createHash('sha256').update(out.subarray(0, 22)).digest();
-  hash.copy(out, 22);
-  return new window.Uint8Array(out);
+  out.writeUInt16LE(0, 8);
+  out.writeUInt16LE(tocOffset, 10);
+  out.writeUInt16LE(tocCount, 12);
+  out.writeUInt16LE(0, 14);
+  out.write('ROM2', 16, 'ascii');
+  out.writeUInt32LE(payloadSize, 20);
+  out.writeUInt32LE(0, 24);
+  out.writeUInt32LE(0, 28);
+  out[32] = 4;
+  out[33] = 1 | 4 | 8;
+  out.writeUInt16LE(0, 34);
+  out.writeUInt32LE(codeOffset, 36);
+  out.writeUInt16LE(body.length, 40);
+  out.writeUInt16LE(body.length, 42);
+  out.writeUInt32LE(0, 44);
+  out[48] = 6;
+  out[49] = 0;
+  out.writeUInt16LE(0, 50);
+  out.writeUInt32LE(capsOffset, 52);
+  out.writeUInt16LE(caps.length, 56);
+  out.writeUInt16LE(0, 58);
+  out.writeUInt32LE(0, 60);
+  body.copy(out, codeOffset);
+  caps.copy(out, capsOffset);
+  return new window.Uint8Array(Buffer.concat([out, crypto.createHash('sha256').update(out).digest()]));
 }
 const VALID_FLOW = buildFlow();
 
