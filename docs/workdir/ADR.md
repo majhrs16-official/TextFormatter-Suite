@@ -1998,10 +1998,15 @@ selección por servidor/mundo.
    viven solo en el proxy y deciden servidor/mundo. Sin ruta o destino inválido se responde
    `NO_ROUTE`, `UNKNOWN_SERVER`, `SERVER_OFFLINE`, `UNKNOWN_WORLD`, `AMBIGUOUS_ROUTE`, etc.; no hay
    default ni difusión silenciosa.
-6. **Seguridad:** secreto en `Secret`, HMAC-SHA-256 sobre envelope con nonce/timestamp, comparación
-   constante, origen real desde `ServerConnection`, rechazo de tráfico de cliente y anti-replay.
-   La semántica es at-least-once con deduplicación por `(origin, messageId)` durante la ventana de
-   reintentos; no se promete exactly-once ni supervivencia de dedup a reinicios en v1.
+6. **Seguridad y semántica:** secreto en `Secret`, HMAC-SHA-256 sobre envelope con
+   nonce/timestamp, comparación constante, origen real desde `ServerConnection`, rechazo de tráfico
+   de cliente y anti-replay. La semántica es at-least-once con dedup del backend por
+   `(origin, messageId, targetWorld)` y del proxy por `(origin, messageId)` de ruta; el fan-out
+   reserva capacidad para todos los destinos antes del `ACK stage=route`; `RESULT` se confirma con
+   `RESULT_ACK` y se reintenta con `resultId` estable. No se promete exactly-once ni supervivencia
+   de dedup a reinicios en v1.
+   `MessageOrigin` separa `sinkBackend` (sink a excluir, `velocity`), `remoteMessageId` y
+   `sourceServer` (servidor original para trazabilidad).
 7. **Mundos:** el catálogo del proxy es descubrimiento; la validación definitiva ocurre en el
    backend destino. El puerto `WORLD_QUERY`/`WORLD_REPORT` permite consultar antes de enrutar si el
    catálogo no lista el mundo; la carrera de descarga se resuelve con `UNKNOWN_WORLD` explícito.

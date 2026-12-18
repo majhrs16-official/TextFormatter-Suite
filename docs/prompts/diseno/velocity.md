@@ -92,12 +92,21 @@ public interface VelocityWorldDirectory extends AutoCloseable {
 - El canal plugin-message es `textformatter:velocity-sync` en ambos lados. No se acepta el canal
   anterior como alias.
 
-`Message` gana el metadato neutral opcional `MessageOrigin(String backend, UUID remoteMessageId)`
-en `core-api` (`Message.Builder.origin(...)`; `origin()` vacío = local). El stage `sync` excluye
-siempre el backend indicado por `origin.backend()` de los destinos efectivos, tanto en plan
-heredado como declarado. Si un plan declarado solo apunta al backend de origen, el stage no emite
-egreso y traza `origin-backend-suppressed`; nunca reenvía en bucle. `MessageCodec` no transporta
-`origin`; el backend destino lo reconstruye desde el sobre `DELIVER` autenticado.
+`Message` gana el metadato neutral opcional
+`MessageOrigin(String sinkBackend, UUID remoteMessageId, String sourceServer)` en `core-api`
+(`Message.Builder.origin(...)`; `origin()` vacío = local). Las responsabilidades no se mezclan:
+
+- `sinkBackend` es el nombre del sink de sync que debe excluirse para evitar bucles (`"velocity"`
+  en esta feature), no un servidor de Velocity;
+- `remoteMessageId` es el UUID de extremo a extremo del mensaje federado;
+- `sourceServer` es el nombre del servidor de origen informado por el proxy (`"survival"`), solo
+  para trazabilidad; no se usa para decidir el sink excluido.
+
+El stage `sync` excluye siempre el sink indicado por `origin.sinkBackend()` de los destinos
+efectivos, tanto en plan heredado como declarado. Si un plan declarado solo apunta al sink de
+origen, el stage no emite egreso y traza `origin-backend-suppressed`; nunca reenvía en bucle.
+`MessageCodec` no transporta `origin`; el backend destino lo reconstruye desde el sobre `DELIVER`
+autenticado.
 
 ## 4. Protocolo `velocity-sync/1`
 
@@ -147,7 +156,8 @@ los enteros multibyte son little-endian. UUID en bytes RFC 4122 big-endian (16 b
 | 7 | `DELIVER` | proxy → backend | `{"messageId":"<uuid>","origin":"survival","channel":"chat.global","type":"CHAT","targetWorld":"world_nether"\|null,"message":{...}}` |
 | 8 | `ACK` | bi-direccional | `{"replyTo":"<envelopeId>","stage":"route"\|"delivery","target":"survival"\|null,"world":"..."\|null,"duplicate":false,"counts":{"considered":0,"delivered":0,"queued":0,"failed":0,"discarded":0}}` |
 | 9 | `NACK` | bi-direccional | `{"replyTo":"<envelopeId>"\|null,"stage":"register"\|"catalog"\|"query"\|"route"\|"delivery","code":"<CODE>","target":"..."\|null,"world":"..."\|null,"detail":"..."}` |
-| 10 | `RESULT` | proxy → origen | `{"messageId":"<uuid>","target":"survival","world":"..."\|null,"outcome":"DELIVERED"\|"DUPLICATE"\|"REJECTED"\|"TIMED_OUT","code":"<CODE>"\|null}` |
+| 10 | `RESULT` | proxy → origen | `{"resultId":"<uuid>","messageId":"<uuid>","target":"survival","world":"..."\|null,"outcome":"DELIVERED"\|"DUPLICATE"\|"REJECTED"\|"TIMED_OUT","code":"<CODE>"\|null}` |
+| 11 | `RESULT_ACK` | origen → proxy | `{"replyTo":"<envelopeId>","resultId":"<uuid>","messageId":"<uuid>","target":"survival","world":"..."\|null}` |
 
 - `REGISTER` es el primer frame válido de un backend en una conexión/sesión. El proxy obtiene
   `sourceServer` de la conexión y lo asigna como `server`; el payload no puede fijar identidad.
@@ -173,9 +183,13 @@ los enteros multibyte son little-endian. UUID en bytes RFC 4122 big-endian (16 b
   `ACK` puede traer `duplicate:true`, indicando que no se volvió a entregar y se devuelve el
   resultado ya registrado. `counts` solo es significativo en `ACK delivery`; si el pipeline local
   no reporta contadores, se envían `0` y no se inventan éxitos.
-- `RESULT` es la agregación por destino que el proxy envía al servidor de origen para cada
-  `messageId` aceptado. Si el origen ya no está conectado, se registra la métrica y no se encola
-  indefinidamente.
+- `RESULT` es el desenlace final por destino lógico `(target, world)` que el proxy envía al
+  servidor de origen para cada `messageId` aceptado. `resultId` es estable durante todos los
+  reintentos de ese mismo resultado. El origen responde `RESULT_ACK` con `replyTo` igual al
+  `envelopeId` del `RESULT`; si el `RESULT_ACK` se pierde, el proxy reenvía el mismo `RESULT`
+  (mismo `resultId`, nuevo `envelopeId`/`nonce`) y el origen deduplica por `resultId` y vuelve a
+  responder `RESULT_ACK` sin repetir efectos. Si el origen ya no está conectado, el resultado se
+  conserva hasta `results.window` y se registra la métrica; no se encola indefinidamente.
 
 ### 4.3 Códigos de error
 
@@ -251,27 +265,37 @@ Para cada `ROUTE` autenticado:
      continúa; `loaded=false`: `UNKNOWN_WORLD`; timeout: `WORLD_QUERY_TIMEOUT`; fallo de
      transporte: `WORLD_QUERY_FAILED`. Si el catálogo ya lo lista, no se consulta; el destino
      vuelve a validar antes de entregar.
-5. Si todos los destinos pasan, se envía `ACK stage=route` al origen y se encola un `DELIVER` por
-   destino. Solo se envía al destino; el origen no recibe un eco salvo que aparezca explícitamente
-   en la ruta.
+5. **Reserva atómica y `ACK stage=route`.** Tras el preflight, el proxy intenta reservar de una
+   vez una plaza en la cola de salida para cada destino lógico de la ruta
+   (`tryReserve(n)`). Si no hay capacidad para todos, no se encola ninguno, no se envía `ACK` y se
+   responde `NACK stage=route code=QUEUE_FULL` (o `OVERLOADED` si la cola propia del motor está
+   saturada). Solo tras reservar todas las plazas se envía `ACK stage=route` al origen y se
+   encolan los `DELIVER`. La reserva se mantiene hasta el desenlace terminal de cada destino
+   (ACK, NACK o timeout) y se libera entonces. Fallos posteriores al `ACK` —transporte sin
+   portador, desconexión del destino, cola de envío local que no acepta— quedan reflejados de
+   forma individual en el `RESULT` del destino; no se convierten en un fallo global falso ni en
+   entrega parcial silenciosa. Solo se envía al destino; el origen no recibe un eco salvo que
+   aparezca explícitamente en la ruta.
 6. Cada destino valida HMAC, sesión, `messageId`, `targetWorld` y decodifica `MessageCodec`.
    - `targetWorld != null`: el backend comprueba `VelocityWorldDirectory.loadedWorlds()` contiene
      exactamente el mundo; si no, `NACK UNKNOWN_WORLD` sin entregar. Si existe, fija la dirección
      de entrega a `Direction.world(targetWorld)` (el mundo de la ruta reemplaza la audiencia
      original; no se intersectan permisos ni radios).
    - `targetWorld == null`: conserva la `Direction` original.
-   - Construye `Message` con `origin = MessageOrigin("velocity", messageId)` y plan de salida
-     heredado (`OutputPlan.inherit()`), y llama a `MessageDispatch.dispatchAndReport` en un hilo de
-     entrega del módulo, nunca en el hilo de red/tick. El stage `sync` excluye `velocity` por el
-     origen; otros sinks configurados siguen su política normal y el sink local de plataforma
-     entrega la audiencia resuelta.
+   - Construye `Message` con
+     `origin = MessageOrigin("velocity", messageId, origin)` y plan de salida heredado
+     (`OutputPlan.inherit()`), y llama a `MessageDispatch.dispatchAndReport` en un hilo de entrega
+     del módulo, nunca en el hilo de red/tick. El stage `sync` excluye el sink `velocity` por
+     `origin.sinkBackend()`; otros sinks configurados siguen su política normal y el sink local de
+     plataforma entrega la audiencia resuelta.
    - `ACK delivery` se emite cuando el pipeline termina sin `failed > 0`, sin `discarded > 0` y sin
      estado `ERROR`/`UNAVAILABLE`. `queued` cuenta como aceptado por la cola local (no como visto
      por el jugador). Cero destinatarios es éxito con `counts.considered=0`, no error. Fallo de
      entrega local, mundo descargado en carrera o cola local llena → `NACK DELIVERY_FAILED` o
      `OVERLOADED`; nunca se responde `ACK` falso.
 7. El proxy registra el `ACK`/`NACK` de cada destino y emite `RESULT` al origen; reintenta
-   `DELIVER` solo mientras no reciba ninguno de los dos (§8).
+   `DELIVER` solo mientras no reciba ninguno de los dos y reintenta `RESULT` hasta recibir
+   `RESULT_ACK` o agotar `results.window` (§8).
 
 ## 7. Configuración
 
@@ -302,6 +326,9 @@ retry:
 dedup:
   window: 10m
   max-entries: 100000
+results:
+  window: 10m
+  max-entries: 100000
 queues:
   inbound-capacity: 4096
   outbound-capacity: 10000
@@ -313,8 +340,9 @@ queues:
   UTF-8; se lee a `char[]`/`Secret` y se cierra al apagar. `secret: <texto>` no existe como clave.
 - Validación: `retry.max-attempts >= 1`, `retry.initial-delay > 0`, `max-delay >= initial-delay`,
   `multiplier >= 1`, `retry.window > 0`, `dedup.window >= retry.window + 60s`,
-  `dedup.max-entries >= 1`, colas `>= 1`. Un valor inválido deja el módulo sin activar y falla
-  explícito; no se aplican defaults silenciosos fuera de los valores mostrados al instalar.
+  `dedup.max-entries >= 1`, `results.window > 0`, `results.max-entries >= 1`, colas `>= 1`.
+  Un valor inválido deja el módulo sin activar y falla explícito; no se aplican defaults
+  silenciosos fuera de los valores mostrados al instalar.
 - `retry.window` es el plazo máximo desde el primer envío de una operación para recibir ACK/NACK;
   al agotarse, se emite `RESULT TIMED_OUT`/`NACK` según el caso y se registra la métrica.
 
@@ -337,6 +365,9 @@ retry:
 dedup:
   window: 10m
   max-entries: 100000
+results:
+  window: 10m
+  max-entries: 100000
 queues:
   inbound-capacity: 4096
   outbound-capacity: 10000
@@ -353,22 +384,32 @@ queues:
 
 ## 8. Reintentos, ACK perdido y deduplicación
 
-- **Dedup backend:** clave `(origin, messageId)`. Al recibir un `DELIVER` nuevo se registra estado
+- **Dedup backend:** clave `(origin, messageId, targetWorld)` con `targetWorld` ausente tratado
+  como token distinto de cualquier mundo (dos rutas al mismo servidor con mundos distintos, o
+  `null` y `world`, son entregas distintas). El backend nunca debe deduplicar solo por
+  `(origin, messageId)`. Al recibir un `DELIVER` nuevo se registra estado
   `IN_FLIGHT` antes de entregar. Al terminar con éxito pasa a `DELIVERED` y se guarda el `ACK`
   (incluidos contadores y `duplicate=false`/`true`); al fallar se guarda `FAILED` y el `NACK`.
   Duplicado concurrente espera el resultado de la misma clave y devuelve el mismo resultado; nunca
-  hay dos entregas simultáneas.
+  hay dos entregas simultáneas para la misma clave.
 - **Dedup proxy:** clave `(originServer, messageId)` para `ROUTE`. Guarda la respuesta
   `ACK/NACK stage=route`; un `ROUTE` reintentado por ACK perdido devuelve exactamente esa respuesta
-  y **no** vuelve a resolver ni a encolar `DELIVER`. Los `DELIVER` a cada destino llevan su propio
-  dedup de extremo a extremo en el destino; el proxy puede reintentar cada destino con el mismo
-  `messageId`.
+  y **no** vuelve a resolver ni a encolar `DELIVER`. Los `DELIVER` se identifican por la clave de
+  entrega `(origin, messageId, targetServer, targetWorld)`; el proxy puede reintentar cada destino
+  con el mismo `messageId` sin confundir dos mundos del mismo servidor.
 - **ACK perdido backend→proxy:** si el proxy recibe `ACK delivery` pero el `RESULT` al origen se
-  pierde, el origen puede reintentar `ROUTE` con el mismo `messageId`; el dedup del proxy devuelve
-  el `ACK route` cacheado y el proxy reenvía/consulta el resultado por destino sin duplicar la
-  entrega. Si el backend perdió el ACK de vuelta, el proxy reintenta `DELIVER`; el backend encuentra
-  `DELIVERED` y responde `ACK duplicate=true` sin volver a entregar. Si el ACK se pierde antes de
-  que el proxy lo procese, el mismo reintento produce el mismo resultado.
+  pierde, el proxy reintenta el `RESULT` con el mismo `resultId` hasta recibir `RESULT_ACK` (o
+  agotar `results.window`). Si el origen no recibió el `RESULT`, el `RESULT_ACK` no llega y el
+  proxy lo reenvía; el origen deduplica por `resultId` en `results.window`, registra una sola vez
+  el resultado y responde siempre `RESULT_ACK`. Un `ROUTE` duplicado del origen devuelve el
+  `ACK stage=route` cacheado sin reenviar entregas, y además reenvía inmediatamente todos los
+  `RESULT` de ese `messageId` que sigan sin `RESULT_ACK`. Si el `RESULT_ACK` se pierde, el
+  reintento del proxy obtiene otro `RESULT_ACK`; si el backend perdió el ACK de vuelta, el proxy
+  reintenta `DELIVER`, el backend encuentra `DELIVERED` y responde `ACK duplicate=true` sin volver
+  a entregar.
+- **`RESULT_ACK` perdido:** si el `RESULT` llega al origen y este lo procesa pero el `RESULT_ACK`
+  se pierde, el proxy puede reenviar el mismo `RESULT`; el origen no repite efectos (solo registra
+  y confirma) porque la clave de dedup de resultados es `resultId`, no `messageId`.
 - **Backend entrega y muere antes de guardar `DELIVERED`:** no hay persistencia en v1; tras
   reinicio la dedup se pierde y el reintento puede volver a entregar. Se documenta como límite
   exactly-once: no se promete supresión de duplicados a través de un reinicio del receptor. Para
@@ -418,8 +459,9 @@ queues:
   `sync-bukkit` ni `sync-fabric`.
 - Métricas mínimas por rol: frames recibidos/enviados por tipo, fallos HMAC, replay, dedup
   hit/miss, `UNKNOWN_SERVER`, `SERVER_OFFLINE`, `UNKNOWN_WORLD`, `NO_ROUTE`, `WORLD_QUERY_TIMEOUT`,
-  ACK/NACK por stage, `RESULT` por outcome, reintentos, timeouts, cola llena, `NO_CARRIER`,
-  `PAYLOAD_TOO_LARGE`, `DELIVERY_FAILED`. Se exponen por el servicio de métricas del módulo; logs
+  ACK/NACK por stage, `RESULT` por outcome, `RESULT_ACK`/reintentos de `RESULT`, reintentos,
+  timeouts, cola llena, `NO_CARRIER`, `PAYLOAD_TOO_LARGE`, `DELIVERY_FAILED`. Se exponen por el
+  servicio de métricas del módulo; logs
   estructurados con `origin`, `target`, `messageId`, `code` y sin contenido del mensaje ni secreto.
 - No se añade endpoint HTTP ni comando mágico en esta feature; la verificación usa logs/métricas y
   el `DispatchOutcome`/`SyncResult` existentes.
@@ -436,13 +478,15 @@ con features activas a medias.
 2. **Protocolo y seguridad.** `sync-velocity-core`: encoder/decoder estricto, límites, HMAC,
    nonce, timestamp, códigos, envelopes, catálogo, resolución de rutas, dedup y reintentos. Tests:
    goldens byte a byte, round-trip, mutaciones de cabecera/JSON, HMAC inválido, replay, skew,
-   oversized, campos extra, ACK perdido, reintento/dedup, cola llena y shutdown.
+   oversized, campos extra, ACK perdido, `RESULT`/`RESULT_ACK` perdidos, reintento/dedup, dos
+   mundos del mismo servidor, reserva atómica de cola, cola llena y shutdown.
 3. **Host Velocity.** `velocity-host` con `SuiteRuntime`, `PlatformPorts` de proxy, bootstrap
    `ProxyInitializeEvent`/`ProxyShutdownEvent`, `VelocityProxyTransport` real, configuración del
    host y empaquetado reproducible. Tests con fakes de API Velocity y arranque/parada del host.
 4. **Rol proxy.** `sync-velocity-proxy`: `REGISTER`/catálogo, preflight de rutas, errores exactos,
-   `WORLD_QUERY`, fan-out por destinos, `RESULT`, métricas, recarga/desactivación. Tests de
-   integración con transporte fake y `MessageCodec` real.
+   `WORLD_QUERY`, fan-out por destinos, reserva atómica antes de `ACK route`, `RESULT`/
+   `RESULT_ACK`, métricas, recarga/desactivación. Tests de integración con transporte fake y
+   `MessageCodec` real.
 5. **Rol backend y adaptadores.** `sync-velocity-client`, puertos en `sync-bukkit`/`sync-fabric`,
    sink `velocity`, publicación de mundos, recepción, validación de mundo, entrega con
    `Direction.world`, origen `velocity` sin reemisión, ACK/NACK y carreras de descarga de mundo.
@@ -467,7 +511,9 @@ con features activas a medias.
   producen error explícito sin entrega ni difusión.
 - El destino nunca reemite por `sync.velocity`; el origen no recibe eco automático.
 - ACK perdido no duplica entrega dentro del proceso; la ventana de dedup cubre toda la ventana de
-  reintentos; reinicio del receptor no promete exactly-once y está documentado.
+  reintentos; dos destinos del mismo servidor con mundos distintos se entregan ambos porque la
+  clave backend incluye `targetWorld`; `RESULT` se confirma con `RESULT_ACK` y se reintenta sin
+  duplicar efectos; reinicio del receptor no promete exactly-once y está documentado.
 - El secreto es `Secret`, nunca aparece en logs/config clara; el origen es el de la conexión
   Velocity; replay/HMAC/timestamp inválidos se rechazan.
 - Configuración inválida, cola llena, falta de portador o puerto ausente fallan explícitamente; no
