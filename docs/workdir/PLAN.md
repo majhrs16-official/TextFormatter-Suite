@@ -87,6 +87,7 @@ Estado verificado:
 | **T7 — Performance/soak** | Cerrado: JMH en `loadtest`/`performance`, soak con umbrales p99/throughput/heap y alerta >10 % | Ninguno | Ninguno | Este PLAN |
 | **T6 — Fuzzing/property-based** | Cerrado: jqwik 1.8.5 en `textformatter`, `messages`, bytecode `iflow-16`, loader `iflow-wasm` y campaña nocturna | Ninguno | Ninguno | Este PLAN |
 | **TF-008 — `/debug/*`** | Cerrado: `SuiteRuntime` arranca `DebugEndpoint` opt-in con token obligatorio en `Secret`, cierre en `stop()`, sin rutas stub; README/observability corregidos | Ninguno | Ninguno | AUDITORIA TF-008 |
+| **TF-011 — dispatch síncrono** | Cerrado por medición: benchmark de 50 destinatarios reales y comparativa secuencial/paralela; contrato de bloqueo documentado en `MessageDispatch` y `host/README`; caché y dedup de traducción ya cubiertos | Ninguno | Ninguno | AUDITORIA TF-011 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
 
 ## V4 — `iflow-32`
@@ -617,6 +618,18 @@ TF-009 no implementa firma de paquetes: ADR-003 y ADR-029 excluyen firmas, pinni
 en esta fase. La garantía vigente es HTTPS obligatorio para repositorios y paquetes remotos,
 `file://` solo para repositorios `LOCAL`, mismo origen entre paquete e índice y contención del
 paquete local dentro del directorio del repositorio.
+
+TF-011 se cerró con medición, no con paralelismo por defecto. El benchmark
+`MessageProcessingBenchmark.dispatcherMultipleRecipients` ahora resuelve 50 actores reales vía
+`Direction.all()` (antes el fixture devolvía uno y los 50 destinatarios se descartaban) y
+`dispatcherMultipleRecipientsParallel` repite el despacho con `iflow.engine.parallel=true`. Perfil
+de humo con `:src:loadtest:jmh`: 50 destinatarios secuenciales ≈0,5–1,4 ms/op; el fan-out
+paralelo fue ≈0,7–1,4 ms/op, sin mejora a esa escala;
+un destinatario ≈12–36 µs/op. `TranslationService` ya cachea por backend/texto/idioma y deduplica
+peticiones en vuelo (`TranslationServiceCacheTest`), así que la latencia remota no crece linealmente
+con destinatarios del mismo idioma. Se documentó el contrato síncrono en `MessageDispatch` y en
+`src/host/README.md`: los adaptadores que despachan desde un hilo de tick deben descargar la
+llamada; `iflow.engine.parallel` solo reparte destinatarios y no hace `dispatch` asíncrono.
 
 Objetivo de cobertura: líneas/branches ≥ 70 % en producción y ≥ 90 % en SPI/API pública. Los gaps
 conocidos por debajo de 70 % son `sync-fabric`, `sync-discord-jda`, `fabric-host`, `spigot-host`,

@@ -62,6 +62,11 @@ métrica regresa más del 10 % (`-PperformanceMaxRegression=0.10`). Ajustables:
 `-PperformanceBaseline=<ruta>`. El baseline se actualiza solo de forma explícita con
 `-PsoakUpdateBaseline=true`.
 
+En `MessageProcessingBenchmark`, `dispatcherSingleRecipient` usa un destinatario explícito y
+`dispatcherMultipleRecipients` resuelve 50 actores reales vía `Direction.all()`;
+`dispatcherMultipleRecipientsParallel` repite el mismo despacho con `iflow.engine.parallel=true`
+para comparar el valor por defecto secuencial con el fan-out opcional.
+
 ---
 
 ## 6. Exploration Path

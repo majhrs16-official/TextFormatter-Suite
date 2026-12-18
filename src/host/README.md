@@ -93,6 +93,16 @@ PipelineOutcome (status, considered, delivered, silenced, redirected, failed,
                 queued, discarded, trace)
 ```
 
+### Dispatch threading contract
+
+`PipelineEngine.dispatch(Message)` es síncrono: retorna cuando terminó route,
+format y sync. `iflow.engine.parallel` (false por defecto) solo reparte los
+destinatarios entre los workers del motor; la llamada sigue esperando a todos.
+Un adaptador que despache desde el hilo de tick debe descargar la llamada a su
+scheduler; los adaptadores de chat ya lo hacen. `TranslationService` cachea por
+backend/texto/idioma y deduplica peticiones en vuelo, por lo que varios
+destinatarios con el mismo idioma no repiten la llamada remota.
+
 ### Rate-limited delivery
 
 `RouteDecision.RATE_LIMIT` does not drop the unit on the floor. `DeliveryExecutor`

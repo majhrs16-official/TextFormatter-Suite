@@ -56,10 +56,12 @@ import java.util.function.Function;
 public class MessageProcessingBenchmark {
 
     private HostFixture.Pipeline pipeline;
+    private HostFixture.Pipeline parallelPipeline;
     private ChannelRegistry channels;
     private TemplateRenderer renderer;
     private Actor testSender;
     private Actor testRecipient;
+    private List<Actor> onlinePlayers;
     private VmPolicyEngine router;
     private PermissionChecker permissions;
     private RateLimiter rateLimiter;
@@ -82,6 +84,15 @@ public class MessageProcessingBenchmark {
         testRecipient = new Actor(
             UUID.randomUUID(), "Recipient",
             Actor.ActorKind.PLAYER, Language.ES, null);
+
+        // Online population used by Direction.all(); without this the
+        // multi-recipient benchmarks silently delivered to a single actor.
+        onlinePlayers = new ArrayList<>(50);
+        for (int i = 0; i < 50; i++) {
+            onlinePlayers.add(new Actor(
+                UUID.randomUUID(), "BenchmarkPlayer" + i,
+                Actor.ActorKind.PLAYER, Language.EN, null));
+        }
 
         // Setup permissions (allow all)
         permissions = (actor, perm) -> true;
@@ -176,7 +187,7 @@ public class MessageProcessingBenchmark {
         ActorDirectory mockActorDirectory = new ActorDirectory() {
             @Override
             public List<Actor> onlinePlayers() {
-                return List.of(testRecipient);
+                return List.copyOf(onlinePlayers);
             }
 
             @Override
@@ -200,15 +211,27 @@ public class MessageProcessingBenchmark {
             }
         };
 
-        // Initialize the pipeline with the test actor directory
+        // Initialize the pipeline with the test actor directory. The default
+        // configuration keeps engine.parallel=false (sequential recipients).
         pipeline = HostFixture.bootstrap(tempDir, permissions, mockPlaceholders, mockLogger,
             mockDelivery, mockActorDirectory);
+
+        Path parallelDir = Files.createTempDirectory("benchmark-config-parallel");
+        Files.createDirectories(parallelDir.resolve("config/suite"));
+        Files.writeString(parallelDir.resolve("config/suite/config.yml"),
+            "general:\n  language: en\niflow:\n  engine:\n    parallel: true\n"
+                + "pipeline:\n  - route\n  - format\n  - sync\nconfig-version: 1.0\n");
+        parallelPipeline = HostFixture.bootstrap(parallelDir, permissions, mockPlaceholders,
+            mockLogger, mockDelivery, mockActorDirectory);
     }
 
     @TearDown(Level.Trial)
     public void teardown() {
         if (pipeline != null) {
             pipeline.close();
+        }
+        if (parallelPipeline != null) {
+            parallelPipeline.close();
         }
         if (rateLimiter != null) {
             rateLimiter.close();
@@ -401,7 +424,8 @@ public class MessageProcessingBenchmark {
         Message message = Message.builder()
             .type(MessageType.CHAT)
             .sender(testSender)
-            .direction(Direction.others())
+            .direction(Direction.specific(
+                me.majhrs16.suite.api.message.Channel.CHAT, testRecipient))
             .channel("chat.global")
             .text("Test message")
             .build();
@@ -414,25 +438,29 @@ public class MessageProcessingBenchmark {
     @BenchmarkMode(Mode.AverageTime)
     @OutputTimeUnit(TimeUnit.MICROSECONDS)
     public void dispatcherMultipleRecipients(Blackhole bh) {
-        // Create multiple recipients
-        var recipients = new ArrayList<Actor>();
-        for (int i = 0; i < 50; i++) {
-            recipients.add(new Actor(
-                UUID.randomUUID(), "Player" + i,
-                Actor.ActorKind.PLAYER,
-                Language.EN, null));
-        }
+        // Direction.all() resolves onlinePlayers; the fixture exposes 50 actors.
+        Message message = broadcast();
+        var report = pipeline.dispatch(message);
+        bh.consume(report);
+    }
 
-        Message message = Message.builder()
+    @Benchmark
+    @BenchmarkMode(Mode.AverageTime)
+    @OutputTimeUnit(TimeUnit.MICROSECONDS)
+    public void dispatcherMultipleRecipientsParallel(Blackhole bh) {
+        Message message = broadcast();
+        var report = parallelPipeline.dispatch(message);
+        bh.consume(report);
+    }
+
+    private Message broadcast() {
+        return Message.builder()
             .type(MessageType.CHAT)
             .sender(testSender)
             .direction(Direction.all())
             .channel("chat.global")
             .text("Broadcast message")
             .build();
-
-        var report = pipeline.dispatch(message);
-        bh.consume(report);
     }
 
     // ============================================================
