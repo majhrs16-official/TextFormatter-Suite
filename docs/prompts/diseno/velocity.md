@@ -20,6 +20,9 @@ su propio mundo.
   el backend destino, que valida en el momento de entregar.
 - La semántica de transporte es **at-least-once con deduplicación idempotente en proceso**. No se
   promete exactly-once. La entrega con ACK perdido se define en §8.
+- **Ordering.NONE.** No se declara FIFO por destino, canal ni servidor. No hay orden garantizado
+  entre mensajes distintos; solo se conserva la identidad y la semántica at-least-once. Si en el
+  futuro se implementa y prueba una garantía de orden, se revisa el contrato en una decisión nueva.
 - No hay difusión implícita, ni ruta por defecto, ni `*`, ni `dynamicDiscovery`, ni fallback a todos
   los servidores o jugadores. Todo destino ausente, apagado, sin mundo o ambiguo produce error
   explícito.
@@ -42,6 +45,19 @@ persistencia de dedup entre reinicios y entrega exactly-once.
 adaptador delgado sobre `SuiteRuntime`. El host no depende de `sync-velocity-proxy` en compilación;
 el paquete se instala/activa por el Manager y resuelve el puerto por servicio. Si el puerto no
 existe, la activación falla explícita; no queda un rol inerte.
+
+El proxy **no es un backend de jugadores**. `velocity-host` registra los servicios neutrales que
+`SuiteRuntime` exige, pero no simula entrega local:
+
+- `ChatDelivery` de proxy falla explícitamente para cualquier entrega local
+  (`SyncResult.HostFailure` o excepción controlada); nunca devuelve `Ok`.
+- `ActorDirectory` expone solo la población local del proxy, que no es autoridad de entrega de los
+  backends; no inventa jugadores remotos.
+- `PermissionChecker` es fail-closed para operaciones de entrega local.
+- No se registra un sink local de chat en el proxy.
+
+Si el pipeline intenta una entrega local en el proxy, el resultado es un fallo explícito. No hay
+no-op que convierta esa capacidad inexistente en éxito.
 
 `sync-velocity` es la familia funcional formada por `sync-velocity-core` + `sync-velocity-proxy` +
 `sync-velocity-client`. La configuración de cada rol vive en su directorio de módulo (§10).
@@ -108,6 +124,24 @@ origen, el stage no emite egreso y traza `origin-backend-suppressed`; nunca reen
 `MessageCodec` no transporta `origin`; el backend destino lo reconstruye desde el sobre `DELIVER`
 autenticado.
 
+`MessageCodec` se amplía para ser **lossless respecto de todos los campos que transporta**:
+`Formats.formats()`, formatos de tooltips, `Actor.language()` y el canal de `Direction.SPECIFIC`,
+además de los campos ya cubiertos. `MessageOrigin` y `outputPlan` quedan fuera del codec por diseño:
+el origen se reconstruye desde el sobre autenticado y el plan de salida pertenece al pipeline local.
+La garantía se verifica con round-trip de objetos originales y reconstruidos, incluidos formatos
+vacíos, listas de distinta longitud, tooltips con formato, actores con idioma y destinatarios
+`SPECIFIC` con canal no-`CHAT`.
+
+El camino entrante de `DELIVER` no puede usar `SyncBus.deliver()`: ese método deduplica globalmente
+por `message.id` y una repetición legítima de otro mundo quedaría suprimida. En el pipeline, el
+stage `sync` detecta `message.origin()`, excluye `origin.sinkBackend()` y, tanto en plan heredado
+como declarado, construye una lista **explícita y no vacía** de backends locales y llama a
+`SyncBus.deliverTo(...)`; no usa `deliver()` para mensajes de origen. Si la lista efectiva queda
+vacía, falla con `NACK DELIVERY_FAILED`/`NO_LOCAL_BACKEND` en lugar de devolver `notApplicable` o
+vacío como éxito; un resultado vacío del bus también se convierte en fallo explícito. La entrega
+local no depende de que `outputs` incluya un sink local: se fuerza el backend local de la plataforma
+y se excluye `velocity` por `origin.sinkBackend()`.
+
 ## 4. Protocolo `velocity-sync/1`
 
 ### 4.1 Frame binario
@@ -133,7 +167,7 @@ los enteros multibyte son little-endian. UUID en bytes RFC 4122 big-endian (16 b
   truncar ni fragmentar. El frame debe tener exactamente `84 + payloadLength` bytes.
 - JSON: objeto raíz, sin campos desconocidos, sin claves duplicadas, sin `null` donde el esquema
   exige valor, profundidad máxima 16 y strings con límites de §4.4. El campo `message` usa
-  `MessageCodec` sin modificar su formato de mensaje.
+  `MessageCodec`; su formato de mensaje se amplía según §3, sin cambiar el framing.
 - `timestampMillis` debe estar a ±`clock-skew` (default 2 min) del reloj local.
 - `nonce` se registra por ventana `2 * clock-skew + 60s` con capacidad acotada; repetido →
   `REPLAY` (si el frame pasó autenticación). Fallo de HMAC, magic, versión o tamaño se descarta y
@@ -199,8 +233,8 @@ los enteros multibyte son little-endian. UUID en bytes RFC 4122 big-endian (16 b
 duplicado/ambiguo), `NOT_REGISTERED`, `CONFLICT`, `UNSUPPORTED_VERSION`,
 `UNSUPPORTED_CAPABILITY`, `INVALID_FRAME`, `INVALID_PAYLOAD`, `UNAUTHENTICATED`, `REPLAY`,
 `PAYLOAD_TOO_LARGE`, `OVERLOADED`, `QUEUE_FULL`, `RESERVATION_EXPIRED`, `NO_CARRIER`,
-`WORLD_QUERY_TIMEOUT`, `WORLD_QUERY_FAILED`, `DELIVERY_FAILED`, `CLIENT_DISCONNECTED`,
-`INTERNAL_ERROR`.
+`WORLD_QUERY_TIMEOUT`, `WORLD_QUERY_FAILED`, `DELIVERY_FAILED`, `NO_LOCAL_BACKEND`,
+`CLIENT_DISCONNECTED`, `INTERNAL_ERROR`.
 
 ### 4.4 Límites de validación
 
@@ -304,13 +338,20 @@ Para cada `ROUTE` autenticado:
    - Construye `Message` con
      `origin = MessageOrigin("velocity", messageId, origin)` y plan de salida heredado
      (`OutputPlan.inherit()`), y llama a `MessageDispatch.dispatchAndReport` en un hilo de entrega
-     del módulo, nunca en el hilo de red/tick. El stage `sync` excluye el sink `velocity` por
-     `origin.sinkBackend()`; otros sinks configurados siguen su política normal y el sink local de
-     plataforma entrega la audiencia resuelta.
-   - `ACK delivery` se emite cuando el pipeline termina sin `failed > 0`, sin `discarded > 0` y sin
-     estado `ERROR`/`UNAVAILABLE`. `queued` cuenta como aceptado por la cola local (no como visto
-     por el jugador). Cero destinatarios es éxito con `counts.considered=0`, no error. Fallo de
-     entrega local, mundo descargado en carrera o cola local llena → `NACK DELIVERY_FAILED` o
+     del módulo, nunca en el hilo de red/tick. El stage `sync` aplica el camino de origen de §3:
+     excluye el sink `velocity` por `origin.sinkBackend()`, usa `deliverTo` con destinos locales
+     explícitos (nunca `deliver()`) y fuerza el backend local de la plataforma aunque `outputs` no
+     lo nombre; otros sinks configurados siguen su política normal y el sink local entrega la
+     audiencia resuelta.
+   - `ACK delivery` se emite solo si se cumplen **todas** estas condiciones:
+     1. el pipeline local termina en `READY`;
+     2. `failed == 0` y `discarded == 0` en el resultado local;
+     3. existe un outcome local exitoso (`SyncResult.Ok`) del sink local de la plataforma.
+     `queued` cuenta como aceptación por la cola local, no como visto por el jugador. Cero
+     destinatarios es éxito con `counts.considered=0`, no error. Los demás sinks no invalidan una
+     entrega local correcta: son responsabilidades independientes.
+     Ausencia del backend local, `NO_PIPELINE`, `INVALID`, outcome local ausente o fallido, mundo
+     descargado en carrera o cola local llena → `NACK DELIVERY_FAILED`/`NO_LOCAL_BACKEND`/
      `OVERLOADED`; nunca se responde `ACK` falso.
 7. El proxy registra el `ACK`/`NACK` de cada destino y emite `RESULT` al origen; reintenta
    `DELIVER` solo mientras no reciba ninguno de los dos y reintenta `RESULT` hasta recibir
@@ -524,17 +565,22 @@ con features activas a medias.
 
 1. **Contratos y limpieza.** `core-api`: puertos `VelocityProxyTransport`,
    `VelocityBackendTransport`, `VelocityWorldDirectory`, `MessageOrigin` y exclusión por origen en
-   stage `sync`; eliminar tipos viejos `VelocityConnection*`/`VelocitySettings` y el sink actual.
-   Tests de contrato y `checkArchitecture` (neutrales sin SDK; `velocity-host` sin features).
+   stage `sync`; `MessageCodec` lossless para formatos, tooltips, idioma de actor y canal de
+   `Direction.SPECIFIC`; eliminar tipos viejos `VelocityConnection*`/`VelocitySettings` y el sink
+   actual. Tests de contrato y `checkArchitecture` (neutrales sin SDK; `velocity-host` sin features).
+   Regresiones obligatorias: round-trip de `MessageCodec` con objetos original/reconstruido,
+   supresión por `origin.sinkBackend` en plan heredado y declarado, `deliverTo` con lista vacía como
+   fallo y sin dedup global, y servicios de proxy que fallan localmente.
 2. **Protocolo y seguridad.** `sync-velocity-core`: encoder/decoder estricto, límites, HMAC,
    nonce, timestamp, códigos, envelopes, catálogo, resolución de rutas, dedup y reintentos. Tests:
    goldens byte a byte, round-trip, mutaciones de cabecera/JSON, HMAC inválido, replay, skew,
    oversized, campos extra, ACK perdido, `RESULT`/`RESULT_ACK` perdidos, expiración de `RESULT`,
-   reintento/dedup, dos mundos del mismo servidor, reserva atómica de cola, vencimiento/rollback
-   de reserva, cola llena y shutdown.
+   reintento/dedup, dos mundos del mismo servidor, `null` y mundo como claves distintas, reserva
+   atómica de cola, vencimiento/rollback de reserva, cola llena y shutdown.
 3. **Host Velocity.** `velocity-host` con `SuiteRuntime`, `PlatformPorts` de proxy, bootstrap
    `ProxyInitializeEvent`/`ProxyShutdownEvent`, `VelocityProxyTransport` real, configuración del
-   host y empaquetado reproducible. Tests con fakes de API Velocity y arranque/parada del host.
+   host y empaquetado reproducible. Tests con fakes de API Velocity y arranque/parada del host,
+   incluido que cualquier entrega local en el proxy falla explícitamente y nunca produce `ACK`.
 4. **Rol proxy.** `sync-velocity-proxy`: `REGISTER`/catálogo, preflight de rutas, errores exactos,
    `WORLD_QUERY`, fan-out por destinos, reserva atómica antes de `ACK route`, `RESULT`/
    `RESULT_ACK`, métricas, recarga/desactivación. Tests de integración con transporte fake y
@@ -542,7 +588,9 @@ con features activas a medias.
 5. **Rol backend y adaptadores.** `sync-velocity-client`, puertos en `sync-bukkit`/`sync-fabric`,
    sink `velocity`, publicación de mundos, recepción, validación de mundo, entrega con
    `Direction.world`, origen `velocity` sin reemisión, ACK/NACK y carreras de descarga de mundo.
-   Tests de loop-prevention y de ACK perdido con dos backends reales de prueba.
+   Tests de loop-prevention, ACK perdido con dos backends reales de prueba y predicado de ACK:
+   `READY`, `failed==0`, `discarded==0`, outcome local exitoso; `NO_PIPELINE`/`INVALID`/ausencia
+   de backend local y fallo local producen NACK.
 6. **Distribución y documentación.** Nuevas publicaciones, `package.list` de los tres artefactos,
    defaults, `settings.gradle`, cobertura, READMEs, `docs/wiki/06-Sync.md`, FAQ y guía de
    migración corregidos (sin afirmar soporte antes de estar implementado). Retirar la wiki/config
@@ -558,6 +606,16 @@ con features activas a medias.
 - No queda código del plugin/sink viejo ni default `* -> chat.hub` ni `dynamicDiscovery`.
 - `velocity-host` es el único módulo que importa `com.velocitypowered`; `sync-velocity-core` es
   neutral y compartido; los roles proxy/backend no contienen SDK de plataforma.
+- `velocity-host` no simula entrega local: `ChatDelivery`/`PermissionChecker` fallan de forma
+  explícita y ninguna entrega local del proxy produce `ACK`.
+- `MessageCodec` conserva `Formats.formats()`, formatos de tooltips, `Actor.language()` y el canal
+  de `Direction.SPECIFIC`; el round-trip compara objetos originales y reconstruidos.
+- El camino entrante usa `deliverTo` con una lista explícita no vacía, no `deliver()` con dedup
+  global por `message.id`; una lista vacía se rechaza y nunca se interpreta como éxito.
+- El `ACK delivery` exige `READY`, `failed==0`, `discarded==0` y un outcome local exitoso; `queued`
+  cuenta como aceptación y cero destinatarios es éxito. Los demás sinks no invalidan la entrega
+  local. `NO_PIPELINE`, `INVALID`, ausencia del backend local o fallo local producen NACK.
+- No se declara FIFO por destino, canal ni servidor: `Ordering.NONE` es el contrato vigente.
 - Un chat de A a `chat.global` llega solo a los destinos configurados; `world` restringe en el
   backend destino; `UNKNOWN_SERVER`, `SERVER_OFFLINE`, `UNKNOWN_WORLD`, `NO_ROUTE` y ruta ambigua
   producen error explícito sin entrega ni difusión.

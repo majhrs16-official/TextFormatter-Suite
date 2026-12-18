@@ -1983,7 +1983,9 @@ selección por servidor/mundo.
 
 1. **`velocity-host`** es el único artefacto que importa `com.velocitypowered`. Arranca
    `SuiteRuntime` en el proxy, expone `PlatformPorts` y los puertos neutrales
-   `VelocityProxyTransport`; no enruta chats, no conoce canales, no formatea ni decide mundos.
+   `VelocityProxyTransport`; no enruta chats, no conoce canales, no formatea ni decide mundos, no
+   registra sink local. Tampoco simula entrega local: `ChatDelivery` y el `PermissionChecker` de
+   entrega fallan explícitamente; una entrega local en el proxy nunca produce `Ok`.
 2. **`sync-velocity-core`** es una dependencia neutral compartida sin SDK de plataforma: protocolo
    versionado `velocity-sync/1`, frame binario autenticado, envelope, catálogo, rutas,
    deduplicación, reintentos, errores y métricas.
@@ -2015,6 +2017,22 @@ selección por servidor/mundo.
    catálogo no lista el mundo; la carrera de descarga se resuelve con `UNKNOWN_WORLD` explícito.
 8. **Migración:** se eliminan el plugin/sink viejo, `VelocityConnection*`, `VelocitySettings`, el
    default `* -> chat.hub`, `dynamicDiscovery` y la documentación que afirma soporte inexistente.
+9. **Codec lossless:** `MessageCodec` se amplía para preservar `Formats.formats()`, formatos de
+   tooltips, `Actor.language()` y el canal de `Direction.SPECIFIC`, además de los campos ya
+   transportados. `MessageOrigin` y `outputPlan` siguen fuera del codec por diseño. La garantía se
+   valida con round-trip de objetos originales y reconstruidos.
+10. **Camino entrante:** `DELIVER` no usa `SyncBus.deliver()` porque su dedup global por
+    `message.id` suprimiría entregas legítimas de otros mundos. El stage `sync`, al detectar
+    `message.origin()`, excluye `origin.sinkBackend()` y usa `deliverTo(...)` con una lista
+    explícita y no vacía de backends locales; `deliverTo` no deduplica globalmente. Una lista vacía
+    se rechaza; un resultado vacío del bus no es éxito. La entrega local se fuerza aunque `outputs`
+    no nombre un sink local.
+11. **ACK de entrega local:** `ACK delivery` exige pipeline `READY`, `failed == 0`, `discarded == 0`
+    y un outcome local exitoso. `queued` cuenta como aceptación; cero destinatarios es éxito con
+    `considered=0`. Los demás sinks no invalidan la entrega local. `NO_PIPELINE`, `INVALID`,
+    ausencia del backend local o fallo local producen `NACK`.
+12. **Ordering.NONE:** no se promete FIFO por destino, canal ni servidor. Solo se garantiza
+    at-least-once con dedup en proceso; una garantía de orden futura exige contrato y prueba nuevos.
 
 **Consecuencias.** El host Velocity queda alineado con `spigot-host`/`fabric-host`; el feature es
 probable y neutral; el proxy no conoce el contenido de mundos y el backend conserva autoridad de
@@ -2022,6 +2040,20 @@ entrega. Aumenta el número de artefactos y exige puertos nuevos en `core-api` y
 `sync-bukkit`/`sync-fabric`; la implementación debe dejar tests de protocolo, dedup/ACK perdido,
 loop-prevention y gate verde. El E2E real con Velocity/Paper/Fabric sigue sujeto a `1.0.0`
 (ADR-034).
+
+**Criterios de aceptación del contrato.** No se considera implementada la federación hasta que
+existan pruebas verdes para:
+
+1. round-trip de `MessageCodec` con formatos, tooltips, idioma de actor y canal `SPECIFIC`
+   preservados;
+2. supresión de `velocity` por `origin.sinkBackend()` en planes heredado y declarado, sin bucle;
+3. `deliverTo` con lista vacía como fallo explícito y sin dedup global por `message.id`;
+4. `ACK delivery` con `READY`/`failed==0`/`discarded==0`/outcome local, y `NACK` en
+   `NO_PIPELINE`/`INVALID`/sin backend local/fallo local;
+5. servicios de proxy que fallan localmente y nunca simulan éxito;
+6. dedup multi-mundo: `(origin, messageId, targetWorld)` distingue dos mundos del mismo servidor y
+   `null` de un mundo;
+7. `Ordering.NONE` documentado y sin promesa FIFO en código, tests ni documentación.
 
 
 ---

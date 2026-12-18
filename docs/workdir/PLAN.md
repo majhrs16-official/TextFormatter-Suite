@@ -65,8 +65,9 @@ Estado verificado:
   implementados y cubiertos por `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`;
   la precedencia mensaje → suite → default está verificada. Las superficies nativas de
   `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`, `sync-socket`,
-  `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas. PL-2 cerrado:
-  superficies nativas y conformidad VM/Wasm cubiertas.
+  `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas; la federación Velocity de
+  ADR-039 las reemplaza y aún no está implementada. PL-2 cerrado: superficies nativas y conformidad
+  VM/Wasm cubiertas.
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe;
   Velocity compila y pasa tests de paquete. No hay E2E real. Cualquier combinación no listada es
   **desconocida**.
@@ -79,7 +80,7 @@ Estado verificado:
 | **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Cerrado: superficies nativas y conformidad VM/Wasm cubiertas | Ninguno; `iflow-16` conserva fuel por diseño e `iflow-32` no cobra fuel | Ninguno | ADR-036, ADR-038; docs/prompts/diseno/pipeline-sync-v1.md §16 |
-| **Velocity — federación** | Diseño técnico aprobado; sin implementar. Sustituye plugin/sink actual por `velocity-host` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client` | Próximo paso tras consolidar las bases pendientes: ejecutar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039; `docs/prompts/diseno/velocity.md` |
+| **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `velocity-host` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Próximo paso: implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039; `docs/prompts/diseno/velocity.md` |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -91,6 +92,25 @@ Estado verificado:
 | **TF-011 — dispatch síncrono** | Cerrado por medición: benchmark de 50 destinatarios reales y comparativa secuencial/paralela; contrato de bloqueo documentado en `MessageDispatch` y `host/README`; caché y dedup de traducción ya cubiertos | Ninguno | Ninguno | AUDITORIA TF-011 |
 | **TF-012 — integración web/E2E** | Parcial: `npm run check` incluye `test:integration`; fixture `.flow` actualizado a ROM2 y suite de integración verde; E2E real permanece en E2E.1 | E2E real posterior a `1.0.0` | Release `1.0.0` | AUDITORIA TF-012, ADR-034 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
+
+### Velocity — aceptación del contrato
+
+La corrección documental está cerrada; la implementación sigue pendiente. Antes de declarar el
+contrato implementado deben existir pruebas verdes para:
+
+1. round-trip de `MessageCodec` con `Formats`, tooltips, idioma de actor y canal de
+   `Direction.SPECIFIC`;
+2. supresión del sink `velocity` por `origin.sinkBackend()` en plan heredado y declarado;
+3. `deliverTo` con lista explícita no vacía, sin dedup global por `message.id`, y lista vacía como
+   fallo;
+4. `ACK delivery` con `READY`, `failed==0`, `discarded==0` y outcome local exitoso; NACK en
+   `NO_PIPELINE`/`INVALID`/ausencia de backend local/fallo local;
+5. servicios de proxy que fallan localmente y nunca simulan éxito;
+6. dedup multi-mundo por `(origin, messageId, targetWorld)`, incluidos `null` frente a mundo;
+7. `Ordering.NONE` sin promesa FIFO.
+
+Los nombres concretos de los tests se fijan al implementar cada fase; no se declaran verdes antes
+de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
 
 ## V4 — `iflow-32`
 

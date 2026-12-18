@@ -4,9 +4,10 @@
 > rutas, propiedad, precedencia y ciclo de vida. Si el código diverge, el código es el bug; no se
 > añade un lector alternativo para acomodarlo.
 >
-> **Principio.** Cada módulo (`src/<modulo>/`) es dueño de su directorio `config/<modulo>/`. El
-> host/plataforma solo gestiona `config/suite/` y delega el resto. El Manager es dueño de
-> `manager/`.
+> **Principio de agnosticismo.** Este documento define el layout, no el catálogo de módulos. Cada
+> módulo es dueño de su directorio `config/<module>/`; el host/plataforma solo gestiona
+> `config/suite/` y el Manager es dueño de `manager/`. Ningún módulo concreto, ruta de feature ni
+> esquema de feature se enumera aquí: su especificación y su README son la autoridad.
 >
 > **Régimen pre-1.0 (ADR-034).** No hay rutas legacy, aliases, dobles lectores ni migraciones en
 > runtime. Una ruta no canónica se ignora o se rechaza explícitamente. Todo `.yml` declara
@@ -17,20 +18,18 @@
 
 ## 1. Terminología: módulo vs submódulo
 
-| Término | Definición | Ejemplos |
+| Término | Definición | Directorio |
 |---|---|---|
-| **Módulo** | Aplicación con responsabilidad cohesiva, ciclo de vida propio y registro vía SPI (`ModuleDescriptor`). | `chattranslator`, `sync-bus`, `textformatter`, `iflow`, `host`, `observability` |
-| **Submódulo** | Especialización que extiende un módulo central y publica su propia capability. El padre lo descubre y queda inerte si este no está activo, pero no se exige como requisito de activación. | `gtranslate`/`ltranslate` (de `chattranslator`), `sync-discord`/`sync-telegram` (de `sync-bus`) |
+| **Módulo** | Aplicación con responsabilidad cohesiva, ciclo de vida propio y registro vía SPI (`ModuleDescriptor`). | `config/<module>/` |
+| **Submódulo** | Especialización que extiende un módulo central y publica su propia capability. El padre lo descubre y queda inerte si este no está activo, pero no se exige como requisito de activación. | `config/<module>/` |
 
 Reglas:
 
 1. Un módulo declara `provide(Capability.of("<nombre>", ...))`.
 2. Un submódulo declara `provide(...)` de su propia capability y **no** exige al padre: publica su
-   puerto neutral (`SyncSink`, `TranslatorProvider`, …) y el padre lo descubre
-   (`docs/prompts/diseno/pipeline-sync-v1.md` §15). Solo declara `require(...)` cuando la
-   dependencia es estructural e imposible de resolver por descubrimiento (por ejemplo,
-   `manager-apt`/`manager-core` sobre la API de `manager-spi`).
-3. Cada módulo y submódulo es dueño de `config/<id>/config.yml` (o de sus subarchivos).
+   puerto neutral y el padre lo descubre. Solo declara `require(...)` cuando la dependencia es
+   estructural e imposible de resolver por descubrimiento.
+3. Cada módulo y submódulo es dueño de `config/<module>/config.yml` o de sus subarchivos.
 4. El módulo padre solo coordina; no parsea la configuración de sus submódulos.
 
 ---
@@ -38,40 +37,15 @@ Reglas:
 ## 2. Layout canónico
 
 ```text
-<data>/                                  ← data folder del plugin/mod (plugins/TextFormatterSuite)
+<data>/                                  ← data folder del plugin/mod
 ├── config/
 │   ├── suite/                           ← configuración global del host
 │   │   ├── config.yml
 │   │   ├── commands.yml
 │   │   └── messages.yml
-│   ├── iflow/                           ← hub iFlow (selección de motor)
-│   │   ├── config.yml
-│   │   ├── grants.yml
-│   │   └── audit.log
-│   ├── iflow-firewall/                  ← motor SpEL legacy
-│   │   └── rules.yml
-│   ├── textformatter/
-│   │   ├── config.yml
-│   │   └── channels/
-│   │       ├── chat.global.yml
-│   │       ├── join.yml
-│   │       └── ...
-│   ├── chattranslator/
-│   │   ├── config.yml
-│   │   └── translators/
-│   │       ├── google.yml
-│   │       └── libre.yml
-│   ├── sync-bus/config.yml
-│   ├── sync-discord/config.yml
-│   ├── sync-websocket/config.yml
-│   ├── sync-telegram/config.yml
-│   ├── sync-http/config.yml
-│   ├── sync-socket/
-│   │   ├── tcp.yml
-│   │   └── udp.yml
-│   ├── sync-velocity-core/config.yml
-│   ├── inworld/config.yml
-│   └── observability/config.yml
+│   └── <module>/                        ← configuración propiedad del módulo
+│       ├── config.yml
+│       └── <subarchivo>.yml
 │
 ├── manager/                             ← estado del Manager (ADR-027)
 │   ├── repo.yml
@@ -89,12 +63,13 @@ Reglas:
 │       ├── lists/
 │       └── tmp/<operationId>/
 │
-├── storage.yml                          ← UserLanguageStore (uuid → idioma)
-└── suite.log                            ← log de la suite (también /tmp/TextFormatter-Suite.log como fallback)
+├── storage.yml                          ← estado del host (UUID → idioma)
+└── suite.log                            ← log de la suite
 ```
 
 No existe `config/manager/`, `manager/config/`, `modules/` ni un `config.yml` plano en la raíz del
-data folder. Esas rutas no son alternativas válidas.
+data folder. Tampoco existe una ruta central por feature ni una tabla de rutas de módulos: cada
+módulo usa su propio directorio.
 
 ---
 
@@ -102,7 +77,7 @@ data folder. Esas rutas no son alternativas válidas.
 
 ### 3.1 `config/suite/config.yml`
 
-Dueño: `host` (`ConfigLoader` → `HostConfig`).
+Dueño: el host (`ConfigLoader` → `HostConfig`).
 
 ```yaml
 quick-look: true
@@ -125,8 +100,8 @@ module-allowlist: []
 config-version: 1.0
 ```
 
-`iflow.engine.kind` no existe. La selección de motor pertenece al hub (`config/iflow/config.yml`,
-§4.1). `iflow.engine.parallel` es una opción del pipeline, no un selector de motor.
+`iflow.engine.kind` no existe. La selección de motor pertenece al módulo que la posee, no al host.
+`iflow.engine.parallel` es una opción del pipeline, no un selector de motor.
 
 ### 3.2 `config/suite/commands.yml`
 
@@ -143,171 +118,31 @@ Solo `root` y `aliases`. `base-name`, `actions` y `commands` están retirados y 
 
 ### 3.3 `config/suite/messages.yml`
 
-Dueño: el adaptador de plataforma (`spigot-host`/`fabric-host`, `MessagesConfig`). Contiene los
-strings de UI de los comandos y prefijos; no pertenece al core ni a módulos compartidos.
+Dueño: el adaptador de plataforma (`MessagesConfig`). Contiene los strings de UI de los comandos y
+prefijos; no pertenece al core ni a módulos compartidos.
 
 ---
 
-## 4. Configuración por módulo
+## 4. Configuración de módulos
 
-### 4.1 `config/iflow/config.yml` — hub iFlow
+### 4.1 Regla general
 
-Dueño: `iflow` (`IflowConfig`). Selecciona el backend activo entre los motores instalados; los
-motores pueden coexistir (ADR-032).
+- Cada módulo carga su propia configuración desde `config/<module>/` al activarse.
+- `config/<module>/config.yml` es el archivo principal. Los subarchivos usan
+  `config/<module>/<nombre>.yml` y los declara el módulo dueño.
+- El host no parsea la configuración de módulos y no mantiene un catálogo central de rutas.
+- El esquema, las claves, los defaults y la validación viven en la especificación y el README del
+  módulo. Este documento no duplica esquemas de feature.
+- Un archivo ausente o inválido se resuelve según el contrato del módulo: fallo explícito o valor
+  por defecto declarado. No hay fallback a una ruta distinta ni lectura de un esquema viejo.
 
-```yaml
-engine: iflow-firewall            # iflow-firewall | iflow-vm | iflow-wasm
-fallback-on-unavailable: true
-config-version: 1.0
-```
+### 4.2 Propiedad y aislamiento
 
-Solo se aceptan los nombres canónicos. El valor por defecto es `iflow-firewall`. Si el backend
-configurado no está disponible y el fallback está activo, el hub usa el primer backend disponible
-según la prioridad fijada en ADR-032.
-
-#### 4.1.1 `config/iflow/grants.yml` — concesiones de programas
-
-Dueño: `suite-runtime` (`YamlProgramGrantStore`). Autoriza acciones de programas iFlow de terceros
-(`docs/prompts/diseno/pipeline-sync-v1.md` §16.6). El índice es el SHA-256 en minúsculas de la
-imagen del programa, nunca su nombre.
-
-```yaml
-defaults:
-  calls-per-minute: 60
-  max-payload-bytes: 65536
-grants:
-  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef":
-    capabilities:
-      - sync.discord.channel.create
-      - module.textformatter.*
-    allow-destructive: false
-    calls-per-minute: 30
-    max-payload-bytes: 4096
-config-version: 1.0
-```
-
-`defaults` solo aporta `calls-per-minute` y `max-payload-bytes`; cada concesión puede sobrescribirlos.
-`capabilities` admite nombres exactos o un comodín final (`sync.discord.*`); el comodín no vale como
-segmento intermedio. `allow-destructive: true` es obligatorio para `DESTRUCTIVE` y `MODERATION`.
-
-Un archivo ausente es un store vacío válido: todo programa queda denegado. Un archivo ilegible,
-inválido, con claves desconocidas, hashes duplicados o patrones inválidos deshabilita el store
-completo hasta que el operador lo corrija: nunca se aplica una concesión parcial.
-
-### 4.2 `config/iflow-firewall/rules.yml` — motor SpEL legacy
-
-Dueño: `iflow-firewall` (`RuleConfigLoader`, `FirewallConfig`). Solo participa cuando el hub activa
-este backend.
-
-El archivo admite dos esquemas:
-
-```yaml
-# Esquema ejecutable del motor SpEL
-- id: drop-private
-  target: DROP
-  channel: private
-  condition: "#content.length() > 0"
-  action: "#surface.cancel()"
-```
-
-```yaml
-# Grafo del editor: se valida, no se ejecuta
-guard:
-  max-steps: 512
-filter:
-  dedup-fanout: true
-  priority: batch-first
-priority: batch-first
-nodes: []
-edges: []
-```
-
-### 4.3 `config/textformatter/channels/*.yml` — canales
-
-Dueño: `textformatter` (`ChannelConfig`). Un archivo por canal.
-
-```yaml
-name: chat.global
-permission: cht.chat.global
-send-permission: cht.chat.global.send
-receive-permission: cht.chat.global.receive
-type: CHAT                        # CHAT | EVENT
-show-sender: true
-rate-limit-per-second: 5
-lang-source: auto
-lang-target: auto
-messages: []
-tooltips: []
-sounds: []
-config-version: 1.0
-```
-
-### 4.4 `config/chattranslator/` — fachada y backends
-
-Dueño: `chattranslator`.
-
-```yaml
-# config/chattranslator/config.yml
-default-backend: google
-context-override-enabled: true
-cache-max-size: 10000
-detection-cache-max-size: 5000
-translation-timeout-ms: 30000
-config-version: 1.0
-```
-
-```yaml
-# config/chattranslator/translators/google.yml
-provider: google
-active: true
-timeout: 10
-config-version: 1.0
-```
-
-Los backends se descubren por `ServiceLoader<TranslatorProvider>`. Añadir un backend no requiere
-tocar el host.
-
-### 4.5 Sinks de sincronización
-
-Cada submódulo es dueño de su archivo. Ejemplos mínimos:
-
-```yaml
-# config/sync-bus/config.yml
-default-timeout-ms: 5000
-max-retries: 3
-backoff-base-ms: 1000
-max-concurrent-deliveries: 100
-config-version: 1.0
-```
-
-```yaml
-# config/sync-discord/config.yml
-enabled: true
-token: ""
-channels: []
-config-version: 1.0
-```
-
-```yaml
-# config/sync-socket/tcp.yml
-enabled: false
-host: 127.0.0.1
-port: 9093
-config-version: 1.0
-```
-
-`sync-velocity-core` usa `config/sync-velocity-core/config.yml`. El schema exacto de cada sink vive
-en su módulo y en su README; este documento fija la ruta y la propiedad.
-
-### 4.6 `config/inworld/config.yml` y `config/observability/config.yml`
-
-Dueños: `inworld` y `observability`. Cada módulo parsea su propio archivo; no hay un lector central
-de configuración de módulos.
-
-### 4.7 `coretranslator`
-
-No tiene archivo YAML. Es una expansión PlaceholderAPI (`%cot_*`) que se configura desde
-PlaceholderAPI/otros plugins; su estado es en memoria y no persiste configuración propia.
+- Un módulo no escribe en `config/suite/` ni en el directorio de otro módulo.
+- Un módulo no parsea la configuración de sus submódulos.
+- Un submódulo tiene su propio directorio `config/<module>/`; el padre solo lo descubre.
+- La configuración no se usa como almacén de estado. El estado persistente que no sea configuración
+  se declara en la especificación del módulo y no se mezcla con `config/`.
 
 ---
 
@@ -316,11 +151,11 @@ PlaceholderAPI/otros plugins; su estado es en memoria y no persiste configuraci�
 | Ruta | Dueño | Contenido |
 |---|---|---|
 | `<data>/storage.yml` | `suite-runtime` (`YamlUserLanguageStore`) | Idioma por UUID. Lectura por `lastModified`; escritura atómica (temp + move). |
-| `<data>/config/iflow/audit.log` | `suite-runtime` (`AppendOnlyActionAudit`) | Auditoría append-only de acciones sync: una línea por intento, con hash de argumentos y sin valores. `force` a disco en cada entrada; sin rotación ni reescritura. |
-| `<data>/suite.log` | `logger` | Log de la suite. Fallback: `/tmp/TextFormatter-Suite.log`. |
+| `<data>/suite.log` | `logger` | Log de la suite. |
 | `<data>/manager/library/` | Manager | Estado, artefactos, caché, journal, backup y trash de paquetes. |
 
-No se usa `data/languages.yml`, `data/cache/` ni `data/journal/` como rutas canónicas.
+Los datos persistentes de un módulo que no sean configuración se declaran en su especificación. No
+se usan rutas centrales de datos por feature ni se escriben datos de módulos dentro de `config/`.
 
 ---
 
@@ -346,20 +181,22 @@ la instalación (ADR-027).
 
 ### 7.1 Arranque
 
-1. El adaptador de plataforma resuelve `<data>` e instala los defaults que falten.
+1. El adaptador de plataforma resuelve `<data>` e instala solo los defaults del host que falten.
 2. El host carga `config/suite/config.yml`, `commands.yml` y `messages.yml`.
 3. El runtime descubre módulos y resuelve el grafo de dependencias.
-4. Cada módulo carga su `config/<modulo>/` cuando se activa.
-5. El hub iFlow lee `config/iflow/config.yml` y selecciona el backend.
+4. Cada módulo resuelve y carga `config/<module>/` cuando se activa.
+5. Un módulo que publique un hub o selector de backend lo resuelve desde su propia configuración;
+   el host no conoce esa selección.
 
 ### 7.2 Recarga
 
-El comando `reload` bajo la raíz configurable (`<root> reload`) cierra el runtime, vuelve a resolver el grafo y reconstruye el estado desde disco.
-Los archivos son la fuente de verdad; no hay estado de configuración paralelo en memoria.
+El comando `reload` bajo la raíz configurable (`<root> reload`) cierra el runtime, vuelve a resolver
+el grafo y reconstruye el estado desde disco. Los archivos son la fuente de verdad; no hay estado de
+configuración paralelo en memoria.
 
 ### 7.3 Presets
 
-El paquete `presets` aplica un layout canónico y recarga los módulos activos. No escribe en rutas
+El módulo de presets aplica el layout canónico y recarga los módulos activos. No escribe en rutas
 legacy ni en `config/manager/`.
 
 ---
@@ -368,11 +205,10 @@ legacy ni en `config/manager/`.
 
 | Elemento | Convención | Ejemplo |
 |---|---|---|
-| Directorio de módulo/submódulo | `kebab-case` | `textformatter`, `sync-bus`, `sync-discord` |
-| Config principal | `config.yml` | `config/chattranslator/config.yml` |
-| Colección de canales | `<canal>.yml` | `config/textformatter/channels/chat.global.yml` |
-| Backends | `<provider>.yml` | `config/chattranslator/translators/google.yml` |
-| JAR de módulo | `<modulo>-<version>.jar` | `chattranslator-1.0.0.jar` |
+| Directorio de módulo/submódulo | `kebab-case`, igual al id del módulo | `<module>` |
+| Config principal | `config.yml` | `config/<module>/config.yml` |
+| Subarchivo de módulo | `<nombre>.yml` | `config/<module>/<nombre>.yml` |
+| JAR de módulo | `<module>-<version>.jar` | `<module>-1.0.0.jar` |
 | `config-version` | `1.0` | al final del YAML |
 
 ---
@@ -395,18 +231,11 @@ legacy ni en `config/manager/`.
 
 ---
 
-## 10. Referencias de código
+## 10. Frontera de implementación
 
-| Componente | Archivo |
-|---|---|
-| `HostPaths` (rutas canónicas) | `src/host/src/main/java/me/majhrs16/suite/host/config/HostPaths.java` |
-| `ConfigLoader` (host) | `src/host/src/main/java/me/majhrs16/suite/host/config/ConfigLoader.java` |
-| `CommandRootConfig` | `src/suite-runtime/src/main/java/me/majhrs16/suite/runtime/CommandRootConfig.java` |
-| `ChannelConfig` | `src/textformatter/src/main/java/me/majhrs16/suite/textformatter/ChannelConfig.java` |
-| `BackendConfig` / `ChatTranslatorConfig` | `src/chattranslator/src/main/java/me/majhrs16/suite/chattranslator/` |
-| `IflowConfig` (hub) | `src/iflow/src/main/java/me/majhrs16/suite/iflow/hub/IflowConfig.java` |
-| `RuleConfigLoader` / `FirewallConfig` | `src/iflow-firewall/src/main/java/me/majhrs16/suite/iflow/` |
-| `SyncConfigPaths` | `src/sync-common/src/main/java/me/majhrs16/suite/synccommon/SyncConfigPaths.java` |
-| `YamlUserLanguageStore` | `src/suite-runtime/src/main/java/me/majhrs16/suite/runtime/YamlUserLanguageStore.java` |
-| `PackageLayout` (Manager) | `src/manager-core/src/main/java/me/majhrs16/suite/manager/core/PackageLayout.java` |
-| `DefaultConfigInstaller` | `src/suite-runtime/src/main/java/me/majhrs16/suite/runtime/DefaultConfigInstaller.java` |
+- `HostPaths` resuelve solo las rutas del host (`config/suite/`).
+- `ModuleContext.configDir()` entrega al módulo su directorio `config/<module>/`; el módulo resuelve
+  sus subarchivos.
+- `DefaultConfigInstaller` instala defaults del host. Cada módulo instala y valida los suyos.
+- No existe un lector central de configuración de módulos ni una lista de rutas de features en el
+  host.
