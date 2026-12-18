@@ -148,6 +148,31 @@ TextFormatter Suite
 
 ---
 
+## Threading Model
+
+- **Event threads and offload:** Spigot chat arrives on the async chat thread; join/quit/death and
+  Fabric events are offloaded by `sync-bukkit`/`sync-fabric` to the module `Scheduler` backed by
+  `RuntimeScheduler`. In-world listeners still call the pipeline from their platform event callback.
+- **`RuntimeScheduler`:** one daemon `suite-runtime-scheduler` thread shared by module-scoped
+  `Scheduler` views. Deactivating a module cancels its tasks; closing the runtime stops the pool.
+- **`PipelineEngine`:** `MessageDispatch.dispatch` is synchronous. With `engine.parallel=false`
+  (default) or one recipient, all phases run on the caller thread. With `parallel=true` and more
+  than one recipient, `delivery` fans out to `pipeline-engine-worker` (core 4, max 32, queue 1000,
+  `CallerRunsPolicy`); `dispatch` still waits for every recipient (10 s per future). `close()` takes
+  the write lock and waits for in-flight dispatches.
+- **`TranslationExecutor`:** dedicated daemon pool (core 4, max 16, queue 1000, `AbortPolicy`) plus a
+  single timeout scheduler; default timeout 30 s. `TranslationService` caches results and
+  deduplicates in-flight calls.
+- **`DeliveryExecutor`:** single daemon `msg-delivery-sleep-scheduler` for `sleepMillis` and
+  `RATE_LIMIT` backoff. `ChatDelivery` implementations marshal to the server thread when needed
+  (`Bukkit.isPrimaryThread` or `server.execute`). Queue capacity is bounded; overflow is explicit.
+- **`DefaultSyncBus`:** global executor (core 2, max 8, bounded queue, `CallerRunsPolicy`), single
+  daemon scheduler for retries/timeouts/dedup cleanup, and a cached invocation pool bounded by
+  action timeouts. Per-sink queues have fixed capacity.
+- **Adapters/editor:** debug, metrics, WebSocket/TCP/UDP and hot-reload threads are separate daemon
+  helpers, not part of the pipeline path. The web editor runs in Node/browser and has no JVM thread
+  model.
+
 ## 4. Where Should I Start?
 
 ### Understand Startup & Bootstrap

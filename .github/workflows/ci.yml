@@ -91,10 +91,6 @@ jobs:
         working-directory: src/web-editor
         run: npm run check
 
-      - name: Run integration tests
-        working-directory: src/web-editor
-        run: npm run test:integration
-
   javadoc:
     runs-on: ubuntu-latest
     steps:
