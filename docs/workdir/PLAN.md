@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-12-17.
+> Última actualización: 2026-12-18.
 
 ## Estado operativo
 
@@ -79,6 +79,7 @@ Estado verificado:
 | **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Cerrado: superficies nativas y conformidad VM/Wasm cubiertas | Ninguno; `iflow-16` conserva fuel por diseño e `iflow-32` no cobra fuel | Ninguno | ADR-036, ADR-038; docs/prompts/diseno/pipeline-sync-v1.md §16 |
+| **Velocity — federación** | Diseño técnico aprobado; sin implementar. Sustituye plugin/sink actual por `velocity-host` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client` | Próximo paso tras consolidar las bases pendientes: ejecutar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039; `docs/prompts/diseno/velocity.md` |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |

@@ -373,7 +373,7 @@ actualizar; cero JARs o ids duplicados son un error explícito.
 | Categoría | Módulos | Destino |
 |---|---|---|
 | Núcleo técnico | `core-api`, `kernel`, `manager-spi`, `manager-core`, `manager-apt`, `suite-runtime` | Compilado en el host; sin features |
-| Adaptadores | `spigot-host`, `fabric-host` | Solo `core-api` + `suite-runtime` + SDK de plataforma; bootstrap sin listeners de eventos |
+| Adaptadores | `spigot-host`, `fabric-host`, `velocity-host` | Solo `core-api` + `suite-runtime` + SDK de plataforma; bootstrap sin listeners de chat ni lógica de feature |
 | Sincronizadores de plataforma | `sync-bukkit`, `sync-fabric` | Paquetes de plataforma descargables; capturan eventos, traducen a `Message`, despachan y publican el sink local `bukkit`/`fabric` |
 | Paquetes de dependencia | `logger`, `transport`, SnakeYAML, JDA, Adventure y demás librerías compartidas | Paquetes `DEPENDENCY`; el manager los descarga, verifica, relocaliza y carga por módulo |
 | Paquetes base | `textformatter`, `messages`, `chattranslator`, `iflow`, `iflow-16`, `iflow-32`, `iflow-firewall`, `iflow-wasm` | Paquetes instalados por defecto; los motores iFlow no se excluyen |
@@ -390,7 +390,7 @@ listeners de eventos.
 ### Reglas de dependencia
 
 ```text
-spigot-host / fabric-host
+spigot-host / fabric-host / velocity-host
   → core-api
   → suite-runtime
   → SDK de plataforma
@@ -435,7 +435,9 @@ Velocity, Paper, Bukkit ni Fabric. Ningún adapter de plataforma importa paquete
 1. **Núcleo neutral.** La lógica de `sync-discord`, `sync-velocity-core`, `inworld`, `tester`,
    `presets` y `extension-api` vive en clases sin tipos de plataforma.
 2. **Adaptadores tecnológicos.** JDA, Velocity API, Paper/Bukkit y Fabric viven solo en adaptadores:
-   `adapters/jda`, `adapters/velocity`, `sync-bukkit`, `sync-fabric` y el bootstrap de los hosts.
+   `adapters/jda`, `velocity-host`, `sync-bukkit`, `sync-fabric` y el bootstrap de los hosts.
+   El paquete de feature `sync-velocity-proxy` y el núcleo neutral `sync-velocity-core` no
+   importan APIs de plataforma (ADR-039).
 3. **Eventos agnósticos.** El sincronizador traduce el evento de Minecraft a `Message`/evento
    neutral y lo entrega al runtime; nunca registra listeners de Paper/Bukkit.
 4. **Ciclo de vida no bloqueante.** `start()` no espera red ni servidores externos. Las conexiones
@@ -668,11 +670,12 @@ desde `ServiceRegistry` es responsabilidad de `suite-runtime`.
 
 **Decisión.**
 
-1. `spigot-host` y `fabric-host` solo crean `PlatformPorts`, registran los puertos propiedad del
-   adapter y arrancan `SuiteRuntime`. El comando raíz se registra con
+1. `spigot-host`, `fabric-host` y `velocity-host` solo crean `PlatformPorts`, registran los puertos
+   propiedad del adapter y arrancan `SuiteRuntime`. El comando raíz se registra con
    `runtime.registerCommands()`.
 2. Los adapters no importan `host`, `kernel`, `manager` ni paquetes de feature.
-   `checkArchitecture` lo verifica.
+   `checkArchitecture` lo verifica. `velocity-host` implementa los puertos neutrales de proxy
+   (`VelocityProxyTransport`) y no contiene protocolo, rutas ni lógica de federación (ADR-039).
 3. `ChatDelivery` vive en `core-render` porque su contrato usa Adventure. `InWorldPlatform` e
    `InWorldService` viven en `core-api`; el paquete `inworld` implementa y publica el servicio, y el
    adapter solo ve el puerto.
@@ -1961,5 +1964,56 @@ líneas.
 
 **Lo que este ADR no promete.** No declara paridad inmediata de features, no migra `.flow` v2 a
 v3, no conserva alias de compatibilidad y no elimina `iflow-16` cuando `iflow-32` madure.
+
+---
+
+## ADR-039 — Federación de chat Velocity: `velocity-host` y `sync-velocity` neutral con roles proxy/backend
+
+**Estado:** Aceptada (2026-12-18). Especificación técnica vinculante:
+`docs/prompts/diseno/velocity.md`. Reemplaza la implementación actual de `sync-velocity` en
+régimen pre-1.0; enmienda ADR-019 y ADR-025 en la inclusión de `velocity-host` como adaptador
+delgado.
+
+**Contexto.** El plugin actual mezcla host y sink dentro del proxy, no arranca `SuiteRuntime`, no
+tiene extremo backend real, descarta inbound y usa un mapeo `canal -> servidor` con default
+`* -> chat.hub` y fallback `dynamicDiscovery`. No implementa federación emisor→proxy→destino ni
+selección por servidor/mundo.
+
+**Decisión.**
+
+1. **`velocity-host`** es el único artefacto que importa `com.velocitypowered`. Arranca
+   `SuiteRuntime` en el proxy, expone `PlatformPorts` y los puertos neutrales
+   `VelocityProxyTransport`; no enruta chats, no conoce canales, no formatea ni decide mundos.
+2. **`sync-velocity-core`** es una dependencia neutral compartida sin SDK de plataforma: protocolo
+   versionado `velocity-sync/1`, frame binario autenticado, envelope, catálogo, rutas,
+   deduplicación, reintentos, errores y métricas.
+3. **`sync-velocity-proxy`** es un paquete de plataforma `velocity` que corre en `velocity-host`;
+   autentica frames de servidores usando el origen real de la conexión Velocity, mantiene el
+   catálogo de vivos/mundos, resuelve rutas y reenvía solo a destinos válidos.
+4. **`sync-velocity-client`** es un paquete neutral que corre en backends; publica el sink
+   `velocity`, anuncia mundos cargados, envía al proxy, valida de nuevo el mundo al recibir,
+   entrega localmente con `Direction.world` si la ruta fijó mundo y marca el mensaje con origen
+   `velocity` para que el stage `sync` no lo vuelva a emitir.
+5. **Configuración separada:** `outputs: [sync.velocity]` decide la salida del pipeline; las rutas
+   viven solo en el proxy y deciden servidor/mundo. Sin ruta o destino inválido se responde
+   `NO_ROUTE`, `UNKNOWN_SERVER`, `SERVER_OFFLINE`, `UNKNOWN_WORLD`, `AMBIGUOUS_ROUTE`, etc.; no hay
+   default ni difusión silenciosa.
+6. **Seguridad:** secreto en `Secret`, HMAC-SHA-256 sobre envelope con nonce/timestamp, comparación
+   constante, origen real desde `ServerConnection`, rechazo de tráfico de cliente y anti-replay.
+   La semántica es at-least-once con deduplicación por `(origin, messageId)` durante la ventana de
+   reintentos; no se promete exactly-once ni supervivencia de dedup a reinicios en v1.
+7. **Mundos:** el catálogo del proxy es descubrimiento; la validación definitiva ocurre en el
+   backend destino. El puerto `WORLD_QUERY`/`WORLD_REPORT` permite consultar antes de enrutar si el
+   catálogo no lista el mundo; la carrera de descarga se resuelve con `UNKNOWN_WORLD` explícito.
+8. **Migración:** se eliminan el plugin/sink viejo, `VelocityConnection*`, `VelocitySettings`, el
+   default `* -> chat.hub`, `dynamicDiscovery` y la documentación que afirma soporte inexistente.
+
+**Consecuencias.** El host Velocity queda alineado con `spigot-host`/`fabric-host`; el feature es
+probable y neutral; el proxy no conoce el contenido de mundos y el backend conserva autoridad de
+entrega. Aumenta el número de artefactos y exige puertos nuevos en `core-api` y adaptadores
+`sync-bukkit`/`sync-fabric`; la implementación debe dejar tests de protocolo, dedup/ACK perdido,
+loop-prevention y gate verde. El E2E real con Velocity/Paper/Fabric sigue sujeto a `1.0.0`
+(ADR-034).
+
 
 ---
