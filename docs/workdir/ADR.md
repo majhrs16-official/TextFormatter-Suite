@@ -161,7 +161,8 @@ del repositorio; las allowlists y firmas son defensa en profundidad opcional, no
 
 ## ADR-004 — Modelo de ejecución de la VM de iFlow
 
-**Estado:** Aceptada (2026-10-14).
+**Estado:** Aceptada (2026-10-14). Enmendada (2026-12-19): la organización por bloques hardware y la
+separación de la suite se rigen por ADR-040; se conserva la advertencia sobre ciclos/CPI.
 
 **Decisión.** El modelo «CPU / banco de registros / bus / firmware» de la especificación es un
 modelo mental, no un mapa de clases. La VM se implementa como intérprete con contexto de ejecución
@@ -214,7 +215,8 @@ exige documentación explícita; si en el futuro se quisiera exigir al menos un 
 
 ## ADR-019 — Reestructuración modular: runtime, ciclo de vida y adaptadores delgados
 
-**Estado:** Aceptada.
+**Estado:** Aceptada. Enmendada (2026-12-19): bootstrap embebido, actualización y nombres en
+ADR-042/ADR-043.
 
 **Decisión del usuario (2026-10-27).** No es un arreglo de dependencias: es una reestructuración de
 la arquitectura. El objetivo es hot unload/upgrade real. La solución no es empezar por el loader
@@ -496,7 +498,7 @@ validación que lo impida.
 
 ## ADR-021 — API de configuración y comandos jerárquicos registrables
 
-**Estado:** Aceptada (2026-10-29).
+**Estado:** Aceptada (2026-10-29). Enmendada (2026-12-19): persistencia modular en ADR-044.
 
 **Decisión.**
 
@@ -666,7 +668,8 @@ desde `ServiceRegistry` es responsabilidad de `suite-runtime`.
 
 ## ADR-025 — Adapters delgados sobre `SuiteRuntime`
 
-**Estado:** Aceptada (2026-10-30).
+**Estado:** Aceptada (2026-10-30). Enmendada (2026-12-19): nombres `host-*` y bootstrap en
+ADR-042/ADR-043.
 
 **Decisión.**
 
@@ -698,7 +701,8 @@ depende de `core-api`, `core-render`, SnakeYAML y Gson.
 
 ## ADR-026 — Hot upgrade, fugas y límites de dependencias
 
-**Estado:** Aceptada. Parcialmente sustituida por ADR-027: se mantienen las reglas de detección de
+**Estado:** Aceptada. Enmendada (2026-12-19): manager/apt/dpkg siguen el ciclo normal con seed
+embebido y actualización en ADR-042. Parcialmente sustituida por ADR-027: se mantienen las reglas de detección de
 fugas, dependencias compartidas, paquetes multi-JAR y retirada de APIs legacy; la secuencia de
 activación, el contrato manager-runtime y la política de rollback pasan a ADR-027.
 
@@ -729,7 +733,8 @@ compartidas no se actualizan en caliente mientras estén en uso; el reinicio es 
 
 ## ADR-027 — Instalación por etapas y semántica de fallo
 
-**Estado:** Aceptada. Sustituye la secuencia de activación/rollback de ADR-026 y
+**Estado:** Aceptada. Enmendada (2026-12-19): etapas aplicables a manager/apt/dpkg y actualización
+del host en ADR-042. Sustituye la secuencia de activación/rollback de ADR-026 y
 retira `keepBoth` como mecanismo de recuperación automática.
 
 **Contexto.** El flujo anterior mezclaba red, commit de archivos y arranque. Un fallo de arranque
@@ -971,7 +976,8 @@ cargarse y no llega a producción.
 
 ## ADR-029 — Distribución reproducible y frontera de dependencias de terceros
 
-**Estado:** Aceptada. Complementa ADR-026 y ADR-027; no cambia las tres etapas de
+**Estado:** Aceptada. Complementa ADR-026 y ADR-027; enmendada (2026-12-19) en empaquetado del host
+por ADR-042. No cambia las tres etapas de
 instalación ni la semántica de `ACTIVATION_FAILED`.
 
 **Decisión.**
@@ -1273,7 +1279,7 @@ la purga P0.4; se mantiene como feature legacy.
 
 ## ADR-036 — Pipeline secuencial configurable, features opcionales, acciones sync y salidas sincronizadas por mensaje
 
-**Estado:** Aceptada (2026-11-06). Enmienda ADR-019, ADR-024, ADR-025, ADR-032, ADR-008 y ADR-003
+**Estado:** Aceptada (2026-11-06). Enmendada (2026-12-19): ingreso sync genérico en ADR-045. Enmienda ADR-019, ADR-024, ADR-025, ADR-032, ADR-008 y ADR-003
 en los puntos que se indican; adopta ADR-031 en la semántica de routing (§16 regula la exposición de
 `SET_CHANNEL` como acción agnóstica sin alterar D01–D05). §17 añade la selección de backend por
 mensaje y enmienda ADR-032/ADR-035 solo en esa selección: el default y el fallback del hub y de la
@@ -1969,7 +1975,8 @@ v3, no conserva alias de compatibilidad y no elimina `iflow-16` cuando `iflow-32
 
 ## ADR-039 — Federación de chat Velocity: `velocity-host` y `sync-velocity` neutral con roles proxy/backend
 
-**Estado:** Aceptada (2026-12-18). Especificación técnica vinculante:
+**Estado:** Aceptada (2026-12-18). Enmendada (2026-12-19): nombre `host-velocity` y convención de
+nombres en ADR-043; el contrato funcional sigue vigente. Especificación técnica vinculante:
 `docs/prompts/diseno/velocity.md`. Reemplaza la implementación actual de `sync-velocity` en
 régimen pre-1.0; enmienda ADR-019 y ADR-025 en la inclusión de `velocity-host` como adaptador
 delgado.
@@ -2055,5 +2062,126 @@ existan pruebas verdes para:
    `null` de un mundo;
 7. `Ordering.NONE` documentado y sin promesa FIFO en código, tests ni documentación.
 
+---
+
+## ADR-040 — Estructura de VM por bloques hardware y separación de la suite
+
+**Estado:** Aceptada (2026-12-19). Sustituye la prohibición de organización por bloques de ADR-004;
+conserva de ADR-004 la advertencia de no simular ciclos/CPI sin ADR propio.
+
+**Decisión.** La VM iFlow se estructura por bloques de hardware reales: ejecución/CPU y registros,
+decodificación, operaciones/ALU, contexto, memoria/MMU/TLB, MMIO, bus/dispositivos, timer/IRQ,
+watchdog y firmware/ROM/loader. Cada bloque tiene estado, interfaz estrecha y tests propios cuando la
+responsabilidad lo exige; no se crean bloques decorativos. `iflow-16` e `iflow-32` conservan sus
+bloques específicos y solo comparten contratos neutrales probados (ADR-038). La integración con
+TextFormatter vive en una capa separada: la VM no importa tipos de la suite y la suite no importa
+clases internas de la VM. No se promete contabilidad de ciclos/CPI sin capacidad propia.
+
+**Consecuencias.** Se puede aislar y probar CPU, memoria, bus y firmware sin el runtime de la suite;
+la reorganización de clases requiere actualizar código, tests y documentación en el mismo cambio.
+Detalle: `docs/prompts/diseno/iflow-vm-blocks.md`.
+
+---
+
+## ADR-041 — BIOS separado de ROM y XIP en iFlow
+
+**Estado:** Aceptada como diseño (2026-12-19), sin implementar. No modifica el contrato vigente
+ADR-037/ADR-038 hasta la fase que fije el formato nuevo.
+
+**Decisión.** Evaluar y diseñar la separación física/lógica de BIOS y ROM de programas para evitar
+direccionamiento indirecto no autorizado y habilitar XIP. Un ADR/contrato de implementación congelará:
+modelo de amenaza, regiones y permisos de MMU, puntos de entrada, reglas XIP (fetch desde ROM,
+alineación, caché/coherencia, solo lectura y limpieza al cambiar de política/unidad), layout/versión
+nuevos que rechacen el anterior sin lector doble y divergencia explícita entre líneas 16/32. La
+separación no se acepta como garantía de seguridad hasta probarla.
+
+**Consecuencias.** No se toca ADR-037 por inercia ni se migra una ROM vieja en runtime. Detalle y
+criterios: `docs/prompts/diseno/iflow-vm-blocks.md`.
+
+---
+
+## ADR-042 — Bootstrap embebido, empaquetado del host y actualización
+
+**Estado:** Aceptada (2026-12-19). Enmienda ADR-019, ADR-025, ADR-026, ADR-027 y ADR-029.
+
+**Decisión.** El JAR final del host contiene el bootstrap mínimo y el seed embebido de
+manager/apt/dpkg; no contiene features descargables. Resolución general: si `library/status` tiene un
+manager instalado, esa versión tiene prioridad y el seed no se ejecuta; si no existe, arranca el seed.
+Si la versión instalada falla, se reporta el fallo y no se cae en silencio al seed. Las versiones
+nuevas de manager/apt/dpkg usan las mismas etapas 1–3 y el ciclo de módulos; la activación debe
+coordinarla el runtime/host, que detiene y descarga la versión anterior. Si no puede hacerlo, queda
+`RESTART_REQUIRED`. El host adapter (JAR externo a `library/`) puede reemplazarse en disco de forma
+atómica, pero sus clases no se cambian en caliente: requiere reinicio. El empaquetado del host exige
+relocalización, fusión de `META-INF/services`, build reproducible, hashes y guard de que no contiene
+features.
+
+**Consecuencias.** No existe una rama especial “actualizar manager”: emerge de la prioridad
+instalado > seed y del ciclo normal. La actualización del bootstrap/host es el único caso que exige
+reinicio de proceso. La comprobación de que el manager está instalado no puede omitir validación de
+hash/estado.
+
+---
+
+## ADR-043 — Nombres de host/sync y taxonomía de `/src`
+
+**Estado:** Aceptada (2026-12-19). Enmienda ADR-039 y las referencias de nombres de ADR-019/025;
+actualiza la taxonomía de C12.
+
+**Decisión.** Nombres canónicos: `host-bukkit`, `host-fabric`, `host-velocity`; `sync-bukkit`,
+`sync-fabric`; `sync-velocity-core`, `sync-velocity-proxy`, `sync-velocity-client`. Renombrar
+`velocity-host` a `host-velocity` es cambio breaking pre-1.0, sin alias. La taxonomía de `src/`:
+`core/` (api, render, kernel, runtime, pipeline, logger, transport), `manager/` (spi, core, apt),
+`host/` (bukkit, fabric, velocity), `sync/` (bus, common, bukkit, fabric, velocity/{core,proxy,client},
+discord/{core,jda,jdk}, telegram, http, websocket, socket), `packages/` (textformatter, messages,
+translation/{chattranslator,gtranslate,ltranslate,coretranslator}, iflow/{hub,16,32,wasm,firewall},
+presets, observability, extension-api, tester), `tools/web-editor` y `harness/` (loadtest,
+performance, example-extension, fixtures). `sync-velocity` viejo se elimina (ADR-039), `inworld`
+migra a sync-bukkit/sync-fabric sin carpeta permanente. Mover directorios no cambia `moduleId`,
+capability ni coordenada de artefacto; los cambios mecánicos se hacen con gate verde separados de
+cambios semánticos.
+
+---
+
+## ADR-044 — `storage-core` y `storage`: persistencia de configuración YAML/JSON
+
+**Estado:** Aceptada (2026-12-19), sin implementar. Enmienda la interpretación de ADR-021 y los
+contratos genéricos de `storage.md`/`config-schema-v2.2.md`.
+
+**Decisión.** `storage-core` es el contrato neutral (modelo canónico, secciones, esquemas,
+validación, recarga y puertos de persistencia, sin formato ni plataforma). `storage` es el módulo que
+implementa persistencia y selecciona backend YAML o JSON. Cada módulo conserva su esquema y defaults.
+Rutas canónicas `config/suite/` y `config/<module>/`; un backend activo por instalación;
+`config/storage/config.yml` es bootstrap mínimo y no depende de sí mismo. Sin doble lectura ni
+migración en runtime: cambiar de backend exige export/import explícito o ruta nueva. Lo no
+representable en JSON se rechaza, no se degrada. La configuración persistida no se borra al
+desregistrar secciones. Detalle: `docs/prompts/diseno/storage-module.md`.
+
+---
+
+## ADR-045 — Ingreso sync genérico, origen y anti-eco
+
+**Estado:** Aceptada (2026-12-19), sin implementar. Enmienda ADR-036 y generaliza ADR-039.
+
+**Decisión.** `SyncBus` ya es bidireccional (`SyncSink.setListener`/`SyncListener`/`setInboundListener`)
+y no se crea otra dirección. Todo ingreso construye `MessageOrigin(sinkBackend, remoteMessageId,
+sourceServer)` y entra al pipeline normal por dispatch explícito. En stage sync se excluye el sink de
+origen y se entrega a destinos efectivos mediante lista explícita y no vacía; lista vacía es fallo.
+Escribir en chat local de Minecraft es entrega local, no reemisión; `outputs` decide solo egress.
+Dedup/ACK se definen por capacidad y origen; sin mundo aplica el alcance explícito del backend. El
+nombre `SyncSink` puede evaluarse para `SyncEndpoint` en el cambio de nombres, sin alias. Detalle:
+`docs/prompts/diseno/sync-ingress.md`.
+
+---
+
+## ADR-046 — Consolidación previa a features nuevas
+
+**Estado:** Aceptada (2026-12-19), como orden de trabajo.
+
+**Decisión.** Ninguna feature nueva comienza antes de completar la consolidación de la base actual
+según `docs/prompts/diseno/consolidacion.md`, la skill `consolidar` y el orden de PLAN. La auditoría
+agéntica se registra reemplazando `docs/workdir/AUDITORIA.md` y no se mezcla con AUD-1/AUD-2. Los
+cambios mecánicos y semánticos se separan. Las ideas futuras se documentan como planes, no como
+implementación implícita. La definición de consolidado y la rúbrica de completitud viven en la
+especificación; el porcentaje nunca sustituye E2E real ni prueba de producción.
 
 ---

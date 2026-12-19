@@ -35,18 +35,18 @@ persistencia de dedup entre reinicios y entrega exactly-once.
 
 | Artefacto | Tipo | Responsabilidad | Prohibiciones |
 |---|---|---|---|
-| `velocity-host` (`src/velocity-host`) | Host adaptador, plugin Velocity `textformatter-suite-velocity` | Único artefacto que importa `com.velocitypowered`; arranca `SuiteRuntime`; implementa `PlatformPorts`, `VelocityProxyTransport` y servicios de proxy; traduce `ProxyInitializeEvent`/`ProxyShutdownEvent` | No enruta, no conoce canales, no formatea, no decide mundos, no contiene protocolo ni rutas |
+| `host-velocity` (`src/host/velocity`) | Host adaptador, plugin Velocity `textformatter-suite-velocity` | Único artefacto que importa `com.velocitypowered`; arranca `SuiteRuntime`; implementa `PlatformPorts`, `VelocityProxyTransport` y servicios de proxy; traduce `ProxyInitializeEvent`/`ProxyShutdownEvent` | No enruta, no conoce canales, no formatea, no decide mundos, no contiene protocolo ni rutas |
 | `sync-velocity-core` (`src/sync-velocity-core`) | Dependencia neutral (`DEPENDENCY`, `Platform: common`) | Protocolo `velocity-sync/1`, frame, HMAC, envelope, catálogo, resolución de rutas, dedup, reintentos, errores, métricas y motores de rol sin SDK | No importa Velocity, Paper/Bukkit, Fabric, host ni features |
-| `sync-velocity-proxy` (`src/sync-velocity-proxy`) | Paquete `PACKAGE`, `Platform: velocity` | Rol proxy: activa el motor de federación en `velocity-host`; provee capacidad `velocity-proxy`; requiere `VelocityProxyTransport` | No importa SDK de Velocity; no entrega chat local |
+| `sync-velocity-proxy` (`src/sync-velocity-proxy`) | Paquete `PACKAGE`, `Platform: velocity` | Rol proxy: activa el motor de federación en `host-velocity`; provee capacidad `velocity-proxy`; requiere `VelocityProxyTransport` | No importa SDK de Velocity; no entrega chat local |
 | `sync-velocity-client` (`src/sync-velocity-client`) | Paquete `PACKAGE`, `Platform: common` | Rol backend: publica sink `velocity` (`sync-sink`), captura egresos del bus, registra/consulta mundos, recibe y entrega local | No importa bibliotecas de plataforma; no contiene rutas globales ni catálogo de otros servidores |
 | `sync-bukkit`, `sync-fabric` | Adaptadores de plataforma existentes | Implementan los puertos backend `VelocityBackendTransport` y `VelocityWorldDirectory` con la API nativa; registran listeners de mundos y plugin-message | No importan `sync-velocity-*`; solo `core-api` y `sync-common` |
 
-`velocity-host` es el equivalente de `spigot-host`/`fabric-host` en Velocity (ADR-019, ADR-025): un
+`host-velocity` es el equivalente de `host-bukkit`/`host-fabric` en Velocity (ADR-019, ADR-025): un
 adaptador delgado sobre `SuiteRuntime`. El host no depende de `sync-velocity-proxy` en compilación;
 el paquete se instala/activa por el Manager y resuelve el puerto por servicio. Si el puerto no
 existe, la activación falla explícita; no queda un rol inerte.
 
-El proxy **no es un backend de jugadores**. `velocity-host` registra los servicios neutrales que
+El proxy **no es un backend de jugadores**. `host-velocity` registra los servicios neutrales que
 `SuiteRuntime` exige, pero no simula entrega local:
 
 - `ChatDelivery` de proxy falla explícitamente para cualquier entrega local
@@ -250,7 +250,7 @@ duplicado/ambiguo), `NOT_REGISTERED`, `CONFLICT`, `UNSUPPORTED_VERSION`,
 
 ## 5. Ciclo de vida y catálogo
 
-1. `velocity-host` arranca `SuiteRuntime` en `ProxyInitializeEvent`, registra `PlatformPorts`,
+1. `host-velocity` arranca `SuiteRuntime` en `ProxyInitializeEvent`, registra `PlatformPorts`,
    `VelocityProxyTransport` y servicios de host, y arranca el runtime. El host no conoce la feature.
 2. Al activarse `sync-velocity-proxy`, resuelve `VelocityProxyTransport`; si falta, falla
    explícitamente. Inicia el motor, suscribe `Listener` y valida configuración.
@@ -547,7 +547,7 @@ queues:
 - Hilos de red/tick de Velocity, Bukkit y Fabric solo copian bytes y encolan; el motor proxy usa un
   ejecutor de control de un hilo más el planificador de reintentos; el motor backend usa un hilo
   emisor y `delivery-workers` para `MessageDispatch`. Nada de `synchronized` sobre el hilo de tick.
-- El host y los adaptadores no interpretan frames; no hay lógica de feature en `velocity-host`,
+- El host y los adaptadores no interpretan frames; no hay lógica de feature en `host-velocity`,
   `sync-bukkit` ni `sync-fabric`.
 - Métricas mínimas por rol: frames recibidos/enviados por tipo, fallos HMAC, replay, dedup
   hit/miss, `UNKNOWN_SERVER`, `SERVER_OFFLINE`, `UNKNOWN_WORLD`, `NO_ROUTE`, `WORLD_QUERY_TIMEOUT`,
@@ -567,7 +567,7 @@ con features activas a medias.
    `VelocityBackendTransport`, `VelocityWorldDirectory`, `MessageOrigin` y exclusión por origen en
    stage `sync`; `MessageCodec` lossless para formatos, tooltips, idioma de actor y canal de
    `Direction.SPECIFIC`; eliminar tipos viejos `VelocityConnection*`/`VelocitySettings` y el sink
-   actual. Tests de contrato y `checkArchitecture` (neutrales sin SDK; `velocity-host` sin features).
+   actual. Tests de contrato y `checkArchitecture` (neutrales sin SDK; `host-velocity` sin features).
    Regresiones obligatorias: round-trip de `MessageCodec` con objetos original/reconstruido,
    supresión por `origin.sinkBackend` en plan heredado y declarado, `deliverTo` con lista vacía como
    fallo y sin dedup global, y servicios de proxy que fallan localmente.
@@ -577,7 +577,7 @@ con features activas a medias.
    oversized, campos extra, ACK perdido, `RESULT`/`RESULT_ACK` perdidos, expiración de `RESULT`,
    reintento/dedup, dos mundos del mismo servidor, `null` y mundo como claves distintas, reserva
    atómica de cola, vencimiento/rollback de reserva, cola llena y shutdown.
-3. **Host Velocity.** `velocity-host` con `SuiteRuntime`, `PlatformPorts` de proxy, bootstrap
+3. **Host Velocity.** `host-velocity` con `SuiteRuntime`, `PlatformPorts` de proxy, bootstrap
    `ProxyInitializeEvent`/`ProxyShutdownEvent`, `VelocityProxyTransport` real, configuración del
    host y empaquetado reproducible. Tests con fakes de API Velocity y arranque/parada del host,
    incluido que cualquier entrega local en el proxy falla explícitamente y nunca produce `ACK`.
@@ -604,9 +604,9 @@ con features activas a medias.
 ## 12. Criterios de aceptación
 
 - No queda código del plugin/sink viejo ni default `* -> chat.hub` ni `dynamicDiscovery`.
-- `velocity-host` es el único módulo que importa `com.velocitypowered`; `sync-velocity-core` es
+- `host-velocity` es el único módulo que importa `com.velocitypowered`; `sync-velocity-core` es
   neutral y compartido; los roles proxy/backend no contienen SDK de plataforma.
-- `velocity-host` no simula entrega local: `ChatDelivery`/`PermissionChecker` fallan de forma
+- `host-velocity` no simula entrega local: `ChatDelivery`/`PermissionChecker` fallan de forma
   explícita y ninguna entrega local del proxy produce `ACK`.
 - `MessageCodec` conserva `Formats.formats()`, formatos de tooltips, `Actor.language()` y el canal
   de `Direction.SPECIFIC`; el round-trip compara objetos originales y reconstruidos.

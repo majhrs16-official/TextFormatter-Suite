@@ -139,7 +139,7 @@ La presencia de un paquete en `library/status` implica que está instalado. El e
 
 ## C12. Organización por capa técnica
 
-El directorio `src/` se organiza por capa técnica: `api`, `kernel`, `runtime`, `platform` y `packages`. `platform` contiene cada plataforma de Minecraft soportada; `kernel` contiene cada feature agnóstico, base, primario o importante para la arquitectura del sistema; `packages` contiene cada módulo independiente entre sí.
+El directorio `src/` se organiza por categoría: `core`, `manager`, `host`, `sync`, `packages`, `tools` y `harness`. `core` contiene contratos, kernel, runtime y servicios técnicos compartidos; `manager` contiene la gestión de paquetes y bootstrap; `host` contiene cada adaptador de plataforma (`bukkit`, `fabric`, `velocity`); `sync` agrupa conectores y federación; `packages` contiene cada feature independiente entre sí; `tools` y `harness` quedan fuera de producción. La taxonomía exacta y los nombres de módulos se fijan en ADR-043.
 
 ## C13. Hipótesis con evidencia, no supuestos cómodos
 
@@ -162,9 +162,32 @@ No se agrega documentación adicional dentro de `docs/workdir/` ni `docs/prompts
 
 ## C15. Relectura obligatoria tras limpiar el contexto
 
-Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo completo. Como mínimo se leen `docs/prompts/contexto/philosophy.md`, `docs/workdir/ADR.md` y `docs/workdir/PLAN.md`. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. Solo después se continúa con el trabajo. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos. **Eso incluye mencionar explícitamente este principio dentro del contexto de compactación**, con esta frase: «Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo completo. (véase docs/prompts/contexto/philosophy.md - C15)». Un resumen, un checkpoint o un reinicio de sesión que conserven el contexto no exigen esta relectura.
+Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo aplicable. Como mínimo se leen completos `docs/prompts/contexto/philosophy.md` y `docs/workdir/PLAN.md`; de `docs/workdir/ADR.md` se leen el índice/encabezados y todas las ADR, enmiendas y contratos delegados aplicables a la tarea. Si la tarea modifica una decisión estructural, se leen completas las ADR afectadas antes de editar. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. Solo después se continúa con el trabajo. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos. **Eso incluye mencionar explícitamente este principio dentro del contexto de compactación**, con esta frase: «Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo completo. (véase docs/prompts/contexto/philosophy.md - C15)». Un resumen, un checkpoint o un reinicio de sesión que conserven el contexto no exigen esta relectura.
 
 `docs/workdir/AUDITORIA.md` no forma parte de esa relectura obligatoria: es el diagnóstico de la auditoría vigente y se consulta cuando el trabajo afecta a uno de sus hallazgos. Se edita solo mientras una auditoría **manual** está en curso; en una auditoría **agéntica**, o con el diagnóstico terminado, no se modifica: se reemplaza.
+
+## C16. Consolidar antes de expandir
+
+Ninguna feature nueva se inicia mientras la suite tenga módulos con contratos desalineados, stubs,
+no-ops, fallbacks silenciosos, deuda P0/P1 abierta o gate rojo. Primero se consolida la base; después
+se expande el alcance. Un módulo está consolidado cuando contrato, código, tests, documentación y
+configuración coinciden, el gate aplicable está verde y su estado E2E se declara con honestidad
+(`probado` o `desconocido`). La pluralidad de implementaciones de C6 no autoriza features a medio
+integrar.
+
+## C17. Consecuencia natural sobre caso especial
+
+Se prefieren soluciones que reutilicen la lógica y los contratos existentes, de modo que el
+comportamiento deseado emerja como consecuencia natural del modelo general, en lugar de añadir un
+caso borde explícito. Un caso borde explícito solo se justifica cuando el modelo general no puede
+representarlo; debe documentarse y probarse. Lo emergente no vuelve a ser implícito: el resultado
+sigue siendo contrato verificable y falla de forma explícita cuando no se cumple.
+
+## C18. Completitud con evidencia
+
+Una estimación de completitud o preparación para producción exige rúbrica explícita y evidencia
+verificable (prueba, comando, archivo/línea). Sin evidencia el estado es `desconocido`, nunca verde.
+Un porcentaje de rúbrica no sustituye el E2E real ni demuestra escala o estabilidad no probadas.
 
 ---
 

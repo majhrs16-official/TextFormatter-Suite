@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-12-18.
+> Última actualización: 2026-12-19.
 
 ## Estado operativo
 
@@ -80,7 +80,13 @@ Estado verificado:
 | **V6 — compilador C** | C0–C5 cerrados: IR/backend escalar, de agregados (incluido paso y retorno por valor), de 64 bits, de asm inline, atómicos de 1/2/4/8 bytes, soft-float binary32/binary64, `crt0`, `libiflow` bajo demanda (`mem*`/`str*`, helpers de 64 bits y soft-float, arena explícita), `stdatomic.h`, optimización `-O1` determinista y CLI `iflow-cc` con múltiples unidades | Ninguno | Ninguno | ADR-023, ADR-037 |
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Cerrado: superficies nativas y conformidad VM/Wasm cubiertas | Ninguno; `iflow-16` conserva fuel por diseño e `iflow-32` no cobra fuel | Ninguno | ADR-036, ADR-038; docs/prompts/diseno/pipeline-sync-v1.md §16 |
-| **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `velocity-host` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Próximo paso: implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039; `docs/prompts/diseno/velocity.md` |
+| **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `host-velocity` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Próximo paso: implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` |
+| **CON-1 — consolidación** | Documentado: ADR-046, `consolidacion.md` y skill `consolidar`; auditoría sin ejecutar | Ejecutar `@consolidar` y ordenar fases | Gate y autorización de implementación | ADR-046; `docs/prompts/diseno/consolidacion.md` |
+| **VM-1 — bloques hardware** | Documentado ADR-040; sin implementar | Separar bloques de VM y capa suite con tests | CON-1 | ADR-040; `docs/prompts/diseno/iflow-vm-blocks.md` |
+| **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | VM-1 y CON-1 | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
+| **EST-1 — bootstrap, nombres y taxonomía** | Documentado ADR-042/ADR-043; sin implementar | Empaquetado del host, rename y movimiento mecánico | CON-1 | ADR-042/ADR-043 |
+| **STG-1 — storage-core/storage** | Documentado ADR-044; sin implementar | Contratos y backend YAML/JSON | CON-1 | ADR-044; `docs/prompts/diseno/storage-module.md` |
+| **SYN-1 — ingreso sync** | Documentado ADR-045; sin implementar | `MessageOrigin` genérico, anti-eco y ACK | CON-1 | ADR-045; `docs/prompts/diseno/sync-ingress.md` |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -111,6 +117,34 @@ contrato implementado deben existir pruebas verdes para:
 
 Los nombres concretos de los tests se fijan al implementar cada fase; no se declaran verdes antes
 de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
+
+### Programa de consolidación — planes nuevos
+
+La consolidación precede a cualquier feature nueva (ADR-046). Todos los planes siguientes están en
+estado **documentado, sin implementar** y no autorizan por sí solos cambios de código:
+
+1. **CON-1 — consolidación y auditoría:** `@consolidar` con rúbrica verificable; reemplaza
+   `docs/workdir/AUDITORIA.md` por ciclo agéntico sin confundirlo con AUD-1/AUD-2. Referencia:
+   ADR-046 y `docs/prompts/diseno/consolidacion.md`.
+2. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
+   memoria/MMU/MMIO, bus/IRQ y ROM/loader; integración TextFormatter separada. Referencia: ADR-040 y
+   `docs/prompts/diseno/iflow-vm-blocks.md`.
+3. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
+   pruebas; no altera ADR-037/ADR-038 antes de su fase. Referencia: ADR-041 y
+   `docs/prompts/diseno/iflow-vm-blocks.md`.
+4. **EST-1 — bootstrap, nombres y taxonomía:** JAR final con bootstrap/manager/apt/dpkg y sin
+   features; seed embebido con prioridad instalado > seed y actualización normal; nombres `host-*` y
+   taxonomía `/src`. Referencia: ADR-042/ADR-043.
+5. **STG-1 — configuración modular:** `storage-core` neutral y módulo `storage` con backend YAML o
+   JSON, una fuente de verdad y cambio explícito. Referencia: ADR-044 y
+   `docs/prompts/diseno/storage-module.md`.
+6. **SYN-1 — ingreso sync común:** el bus ya es bidireccional; generalizar `MessageOrigin`, exclusión
+   del origen, entrega local, dedup/ACK y nombre de conector. Referencia: ADR-045 y
+   `docs/prompts/diseno/sync-ingress.md`.
+
+Cada plan requiere actualizar código, tests, documentación y gate en su fase; las ideas de sync
+social/Minecraft ampliado, backends de traducción y UI embebida permanecen como planes futuros y no
+se inician antes de cerrar esta consolidación.
 
 ## V4 — `iflow-32`
 

@@ -35,6 +35,11 @@ especificación es el prompt.
 contexto/proyecto.md                     objetivos, reglas y módulos del proyecto
 contexto/philosophy.md                   filosofía y principios de ingeniería
 diseno/storage.md                        layout canónico de configuración en disco
+diseno/storage-module.md                 contrato de storage-core y storage (YAML/JSON)
+diseno/sync-ingress.md                   ingreso sync, origen, anti-eco y ACK
+diseno/consolidacion.md                  orden de consolidación previa a features
+diseno/iflow-vm-blocks.md                bloques hardware de VM y BIOS/XIP
+diseno/velocity.md                       federación de chat Velocity (ADR-039)
 diseno/iflow-cpu-design.md               documento histórico de diseño del CPU virtual de iFlow
 diseno/iflow-cpu-implement.md            especificación técnica de referencia v3 de iflow-vm (32 bits)
 diseno/iflow-32-contract.md              contrato de máquina, ISA y ABI HOST v3 de iflow-32 (ADR-037)
@@ -68,6 +73,7 @@ detallado, que el agente lee solo si lo necesita).
 | Skill | Procedimiento |
 |---|---|
 | `@auditar-proyecto` | Auditoría integral del proyecto contra el código real. |
+| `@consolidar` | Auditoría agéntica de consolidación, completitud y preparación con rúbrica. |
 | `@auditar-iflow` | Auditoría forense de iFlow (VM, ISA, memoria, compilador). |
 | `@auditar-modulo` | Auditoría de un módulo contra su especificación de referencia. |
 | `@generar-codeguide` | Genera o regenera la CodeGuide (`src/README.md` y módulos). |

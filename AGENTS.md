@@ -4,13 +4,14 @@
 
 ## Lectura obligatoria y compactación
 
-Antes de trabajar, lee como mínimo:
+Antes de trabajar, lee completos:
 
 - `docs/prompts/contexto/philosophy.md`
 - `docs/workdir/PLAN.md`
-- `docs/workdir/ADR.md`
 
-Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo completo. Como mínimo se leen los tres documentos anteriores. Cada uno se lee completo, de principio a fin; no basta con la cabecera, el índice, un resumen, las secciones de estado ni fragmentos. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. Solo después se continúa con el trabajo. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos.
+De `docs/workdir/ADR.md` lee el índice/encabezados y todas las ADR, enmiendas y contratos delegados aplicables a la tarea. Si la tarea modifica una decisión estructural, lee completas las ADR afectadas antes de editar.
+
+Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo aplicable. Como mínimo se leen completos `philosophy.md` y `PLAN.md`, y del ADR las secciones aplicables a la tarea. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. Solo después se continúa con el trabajo. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos.
 
 `docs/workdir/AUDITORIA.md` no es lectura obligatoria: es el diagnóstico de la auditoría vigente y se consulta cuando el trabajo afecta a uno de sus hallazgos. Se edita solo mientras una auditoría **manual** está en curso; en una auditoría **agéntica**, o con el diagnóstico terminado, no se modifica: se reemplaza (véase «Documentación»).
 
