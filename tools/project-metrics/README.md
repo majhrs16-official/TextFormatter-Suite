@@ -223,7 +223,7 @@ es estable (importar y exportar devuelve el mismo fichero).
 - **Sin `judge_scores.csv` no se rompe nada**: las familias 3 y 11 caen al proxy
   determinista. El juicio es una mejora, no un requisito.
 
-Resultado sobre los 35 cortes: documentación 15→72, implementación 53→76.
+Resultado sobre los 72 cortes: documentación 18→71, implementación 45→70.
 
 ## Salidas
 

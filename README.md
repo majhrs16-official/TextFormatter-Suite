@@ -69,8 +69,8 @@ reproduce en local desde el código:
 cd tools/project-metrics && ./run_all.sh   # regenera las 9 imágenes de docs/metrics/
 ```
 
-Las gráficas de abajo corresponden al último corte medido (**2026-10-18**: 35 cortes
-con commit sobre 66 días naturales). Métricas, filtros, rúbrica y juez, en
+Las gráficas de abajo corresponden al último corte medido (**2026-12-19**: 72 cortes
+con commit sobre 128 días naturales). Métricas, filtros, rúbrica y juez, en
 [`tools/project-metrics/README.md`](tools/project-metrics/README.md).
 
 ### Rúbrica de madurez (12 familias)
@@ -123,7 +123,7 @@ hasta el 15-sep es la reorganización de monolito a módulos.*
 
 ![Primer corte frente al último](docs/metrics/crecimiento.png)
 
-*Primer corte (2026-08-14) frente al último (2026-10-18), con factor de crecimiento por
+*Primer corte (2026-08-14) frente al último (2026-12-19), con factor de crecimiento por
 eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 
 ---

@@ -71,3 +71,75 @@ date,family,score,reason,juez
 2026-10-18,implementacion_real,69,63787 LOC con 892 test_annotations y stubs=10; semgrep ERROR=2 y pmd=1536,opencode-agent
 2026-10-19,documentacion,66,doc/src=0.39 con 46 .md tocados y 17 de 49 modulos sin doc; gran actividad documental pero brecha modular persiste,opencode-agent
 2026-10-19,implementacion_real,70,64121 LOC con 897 test_annotations y stubs=10; correcciones P0 de seguridad pero pmd=1536 y semgrep ERROR=2,opencode-agent
+2026-10-20,documentacion,64,doc/src=0.39 con 33 .md tocados y 28 de 65 modulos sin doc; buena documentacion pero cobertura modular baja,opencode-agent
+2026-10-20,implementacion_real,69,64905 LOC con 943 test_annotations y stubs=12; public_api=2265 y bare_catch=10,opencode-agent
+2026-10-23,documentacion,63,doc/src=0.37 con 44 .md tocados y 27 de 65 modulos sin doc; actividad documental alta con brecha modular,opencode-agent
+2026-10-23,implementacion_real,69,65190 LOC con 946 test_annotations y stubs=13; public_api=2269 y ports=222,opencode-agent
+2026-10-24,documentacion,62,doc/src=0.35 con 5 .md tocados y 27 de 65 modulos sin doc; documentacion parcial,opencode-agent
+2026-10-24,implementacion_real,69,70796 LOC con 1165 test_annotations y stubs=16; public_api=2319 y bare_catch=14,opencode-agent
+2026-10-25,documentacion,63,doc/src=0.36 con 3 .md tocados y 27 de 65 modulos sin doc; documentacion activa con lagunas,opencode-agent
+2026-10-25,implementacion_real,69,71339 LOC con 1168 test_annotations y stubs=16; ports suben a 252 y bare_catch=14,opencode-agent
+2026-10-26,documentacion,62,doc/src=0.35 con 3 .md tocados y 27 de 65 modulos sin doc; documentacion escasa en el dia,opencode-agent
+2026-10-26,implementacion_real,69,71598 LOC con 1174 test_annotations y stubs=16; public_api=2358,opencode-agent
+2026-10-27,documentacion,63,doc/src=0.30 con 19 .md tocados y 27 de 65 modulos sin doc; ratio baja por crecimiento de codigo,opencode-agent
+2026-10-27,implementacion_real,68,82134 LOC con 1336 test_annotations pero stubs=27 y bare_catch=14; implementacion amplia con deuda,opencode-agent
+2026-10-28,documentacion,64,doc/src=0.30 con 15 .md tocados y 24 de 65 modulos sin doc; mejora cobertura documental,opencode-agent
+2026-10-28,implementacion_real,68,84254 LOC con 1365 test_annotations y stubs=32; public_api=2907 crece con deuda,opencode-agent
+2026-10-29,documentacion,66,doc/src=0.29 con 20 .md tocados y 21 de 65 modulos sin doc; documentacion activa y cobertura modular creciente,opencode-agent
+2026-10-29,implementacion_real,68,90951 LOC con 1446 test_annotations pero stubs=44; public_api=3258 y ports=276,opencode-agent
+2026-10-30,documentacion,66,doc/src=0.30 con 15 .md tocados y 21 de 65 modulos sin doc; documentacion buena con lagunas,opencode-agent
+2026-10-30,implementacion_real,68,88164 LOC con 1437 test_annotations y stubs=47; bare_catch=14 y error_handling=1004,opencode-agent
+2026-10-31,documentacion,68,doc/src=0.28 con 21 .md tocados y 19 de 65 modulos sin doc; buena cobertura documental,opencode-agent
+2026-10-31,implementacion_real,68,91694 LOC con 1497 test_annotations y stubs=47; public_api=3223 y ports=264,opencode-agent
+2026-11-01,documentacion,67,doc/src=0.28 con 8 .md tocados y 19 de 65 modulos sin doc; documentacion estable,opencode-agent
+2026-11-01,implementacion_real,69,92941 LOC con 1535 test_annotations y stubs=47; public_api=3253 y bare_catch=12,opencode-agent
+2026-11-02,documentacion,66,doc/src=0.28 con 10 .md tocados y 20 de 65 modulos sin doc; documentacion parcial,opencode-agent
+2026-11-02,implementacion_real,69,93209 LOC con 1533 test_annotations y stubs=47; interfaces=63 y ports=267,opencode-agent
+2026-11-03,documentacion,67,doc/src=0.29 con 25 .md tocados y 20 de 65 modulos sin doc; actividad documental alta,opencode-agent
+2026-11-03,implementacion_real,69,93812 LOC con 1548 test_annotations y stubs=47; public_api=3272 y error_handling=1158,opencode-agent
+2026-11-04,documentacion,71,doc/src=0.27 con 66 .md tocados y 13 de 65 modulos sin doc; gran actualizacion documental y modular,opencode-agent
+2026-11-04,implementacion_real,70,99406 LOC con 1647 test_annotations y stubs=47; public_api=3534 y bare_catch=12,opencode-agent
+2026-11-05,documentacion,69,doc/src=0.25 con 14 .md tocados y 13 de 65 modulos sin doc; documentacion activa con ratio menor,opencode-agent
+2026-11-05,implementacion_real,70,99330 LOC con 1648 test_annotations y stubs=46; public_api=3526 y interfaces=66,opencode-agent
+2026-11-06,documentacion,68,doc/src=0.26 con 10 .md tocados y 13 de 65 modulos sin doc; documentacion buena pero incompleta,opencode-agent
+2026-11-06,implementacion_real,69,102671 LOC con 1702 test_annotations y stubs=47; public_api=3644 y ports=270,opencode-agent
+2026-11-07,documentacion,69,doc/src=0.26 con 28 .md tocados y 13 de 65 modulos sin doc; buena actividad documental,opencode-agent
+2026-11-07,implementacion_real,69,104118 LOC con 1745 test_annotations pero stubs=50; public_api=3690 y error_handling=1269,opencode-agent
+2026-11-09,documentacion,68,doc/src=0.25 con 13 .md tocados y 13 de 65 modulos sin doc; documentacion parcial,opencode-agent
+2026-11-09,implementacion_real,69,107159 LOC con 1844 test_annotations y stubs=53; public_api=3788 y interfaces=73,opencode-agent
+2026-11-12,documentacion,67,doc/src=0.24 con 11 .md tocados y 13 de 65 modulos sin doc; ratio a la baja por codigo nuevo,opencode-agent
+2026-11-12,implementacion_real,68,116672 LOC con 1930 test_annotations pero stubs=59; public_api=3831,opencode-agent
+2026-11-13,documentacion,68,doc/src=0.23 con 21 .md tocados y 13 de 65 modulos sin doc; documentacion activa,opencode-agent
+2026-11-13,implementacion_real,69,123406 LOC con 2132 test_annotations y stubs=62; public_api=3947 y error_handling=1481,opencode-agent
+2026-11-14,documentacion,67,doc/src=0.22 con 6 .md tocados y 13 de 65 modulos sin doc; documentacion moderada,opencode-agent
+2026-11-14,implementacion_real,68,130847 LOC con 2374 test_annotations pero stubs=68; public_api=4211 y bare_catch=10,opencode-agent
+2026-11-15,documentacion,69,doc/src=0.22 con 34 .md tocados y 12 de 65 modulos sin doc; buena actualizacion documental,opencode-agent
+2026-11-15,implementacion_real,69,134722 LOC con 2437 test_annotations y stubs=68; public_api=4519 e interfaces=86,opencode-agent
+2026-11-16,documentacion,68,doc/src=0.22 con 10 .md tocados y 12 de 65 modulos sin doc; documentacion parcial,opencode-agent
+2026-11-16,implementacion_real,69,137651 LOC con 2495 test_annotations y stubs=68; public_api=4594 y ports=267,opencode-agent
+2026-11-20,documentacion,67,doc/src=0.22 con 3 .md tocados y 12 de 65 modulos sin doc; documentacion escasa en el dia,opencode-agent
+2026-11-20,implementacion_real,69,139399 LOC con 2536 test_annotations y stubs=70; public_api=4676 y interfaces=89,opencode-agent
+2026-11-21,documentacion,67,doc/src=0.21 con 4 .md tocados y 12 de 65 modulos sin doc; documentacion estable con lagunas,opencode-agent
+2026-11-21,implementacion_real,69,143574 LOC con 2634 test_annotations y stubs=70; public_api=4766 e interfaces=92,opencode-agent
+2026-11-22,documentacion,67,doc/src=0.21 con 4 .md tocados y 12 de 65 modulos sin doc; documentacion sin avance claro,opencode-agent
+2026-11-22,implementacion_real,69,143850 LOC con 2639 test_annotations y stubs=68; public_api=4767 y error_handling=1634,opencode-agent
+2026-11-23,documentacion,68,doc/src=0.19 con 15 .md tocados y 12 de 65 modulos sin doc; documentacion activa,opencode-agent
+2026-11-23,implementacion_real,68,146156 LOC con 2674 test_annotations pero stubs=76; public_api=4863,opencode-agent
+2026-11-24,documentacion,68,doc/src=0.20 con 8 .md tocados y 12 de 65 modulos sin doc; documentacion parcial,opencode-agent
+2026-11-24,implementacion_real,68,146457 LOC con 2682 test_annotations y stubs=76; public_api=4867 y ports=267,opencode-agent
+2026-11-25,documentacion,67,doc/src=0.20 con 7 .md tocados y 12 de 65 modulos sin doc; documentacion moderada,opencode-agent
+2026-11-25,implementacion_real,68,146490 LOC con 2685 test_annotations y stubs=76; public_api=4866,opencode-agent
+2026-11-27,documentacion,69,doc/src=0.19 con 7 .md tocados y 11 de 65 modulos sin doc; cobertura modular mejora,opencode-agent
+2026-11-27,implementacion_real,69,155960 LOC con 2840 test_annotations y stubs=78; public_api=5011 e interfaces=98,opencode-agent
+2026-11-30,documentacion,67,doc/src=0.18 con 2 .md tocados y 11 de 65 modulos sin doc; documentacion escasa en el dia,opencode-agent
+2026-11-30,implementacion_real,69,161868 LOC con 2874 test_annotations y stubs=78; public_api=5139 e interfaces=103,opencode-agent
+2026-12-01,documentacion,66,doc/src=0.17 con 2 .md tocados y 11 de 65 modulos sin doc; ratio de documentacion bajo,opencode-agent
+2026-12-01,implementacion_real,69,168632 LOC con 2962 test_annotations y stubs=78; public_api=5198,opencode-agent
+2026-12-04,documentacion,66,doc/src=0.17 con 2 .md tocados y 11 de 65 modulos sin doc; documentacion estancada,opencode-agent
+2026-12-04,implementacion_real,69,171264 LOC con 2990 test_annotations y stubs=79; public_api=5210 y bare_catch=10,opencode-agent
+2026-12-17,documentacion,68,doc/src=0.16 con 35 .md tocados y 11 de 65 modulos sin doc; gran actualizacion documental con ratio bajo,opencode-agent
+2026-12-17,implementacion_real,68,181404 LOC con 3195 test_annotations pero stubs=84; public_api=5291 y ports=313,opencode-agent
+2026-12-18,documentacion,68,doc/src=0.17 con 9 .md tocados y 11 de 65 modulos sin doc; documentacion activa,opencode-agent
+2026-12-18,implementacion_real,69,181440 LOC con 3196 test_annotations y stubs=84; public_api=5292 y bare_catch=10,opencode-agent
+2026-12-19,documentacion,68,doc/src=0.16 con 12 .md tocados y 11 de 65 modulos sin doc; documentacion activa en contratos con ratio bajo,opencode-agent
+2026-12-19,implementacion_real,69,181440 LOC con 3196 test_annotations y stubs=84; public_api=5292 e interfaces=112,opencode-agent
