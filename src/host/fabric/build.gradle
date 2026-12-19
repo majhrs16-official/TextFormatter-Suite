@@ -75,7 +75,15 @@ shadowJar {
     archiveBaseName = 'textformatter-suite-fabric'
     preserveFileTimestamps = false
     reproducibleFileOrder = true
+    // Host classes use relocated Gson; the embedded manager seed keeps its own
+    // isolated Gson JAR and is not affected by this relocation.
+    relocate 'com.google.gson', 'me.majhrs16.suite.libs.gson'
+    relocate 'org.apache.commons.compress', 'me.majhrs16.suite.libs.compress'
+    relocate 'okhttp3', 'me.majhrs16.suite.libs.okhttp3'
+    relocate 'okio', 'me.majhrs16.suite.libs.okio'
+    relocate 'kotlin', 'me.majhrs16.suite.libs.kotlin'
     configurations = [project.configurations.runtimeClasspath]
+    mergeServiceFiles()
 }
 
 tasks.register('verifyShadowJarHasNoFeatures') {
@@ -94,18 +102,66 @@ tasks.register('verifyShadowJarHasNoFeatures') {
                 'me/majhrs16/suite/inworld/',
                 'me/majhrs16/suite/tester/',
         ]
+        forbidden.addAll([
+                'me/majhrs16/suite/manager/apt/',
+                'me/majhrs16/suite/manager/core/',
+                'me/majhrs16/suite/manager/ManagerAptModule.class',
+                'me/majhrs16/suite/manager/ManagerCoreModule.class',
+        ])
+        def seedModules = ['manager-spi.jar', 'manager-core.jar', 'manager-apt.jar']
+        forbidden.addAll([
+                'com/google/gson/',
+                'okhttp3/',
+                'okio/',
+                'kotlin/',
+                'org/apache/commons/compress/',
+        ])
         def found = []
+        def seedEntries = [:]
         new java.util.zip.ZipFile(tasks.named('shadowJar').get().archiveFile.get().asFile)
                 .withCloseable { zip ->
                     zip.entries().each { entry ->
                         if (forbidden.any { entry.name.startsWith(it) }) {
                             found << entry.name
                         }
+                        if (entry.name.startsWith('META-INF/suite/seed/')
+                                && !entry.isDirectory()) {
+                            seedEntries[entry.name.substring('META-INF/suite/seed/'.length())] =
+                                    zip.getInputStream(entry).bytes
+                        }
                     }
                 }
         if (!found.isEmpty()) {
-            throw new GradleException("Fabric shadow JAR contains feature classes: "
+            throw new GradleException("Fabric shadow JAR contains forbidden bootstrap/feature classes: "
                     + found.take(10).join(', '))
+        }
+        def checksumBytes = seedEntries['SHA256SUMS']
+        if (checksumBytes == null) {
+            throw new GradleException("Fabric shadow JAR lacks embedded manager seed SHA256SUMS")
+        }
+        def checksums = [:]
+        new String(checksumBytes, 'UTF-8').readLines().findAll { !it.trim().isEmpty() }.each { line ->
+            def parts = line.trim().split('\\s+', 2)
+            if (parts.length != 2) {
+                throw new GradleException("Malformed seed checksum line: " + line)
+            }
+            checksums[parts[1].trim()] = parts[0].trim()
+        }
+        seedModules.each { name ->
+            if (!checksums.containsKey(name)) {
+                throw new GradleException("Fabric seed manifest lacks required module: " + name)
+            }
+        }
+        checksums.each { name, expected ->
+            def bytes = seedEntries[name]
+            if (bytes == null) {
+                throw new GradleException("Fabric shadow JAR lacks embedded manager seed artifact: " + name)
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(bytes)
+            def actual = java.util.HexFormat.of().formatHex(digest)
+            if (expected != actual) {
+                throw new GradleException("Seed checksum mismatch for " + name)
+            }
         }
     }
 }

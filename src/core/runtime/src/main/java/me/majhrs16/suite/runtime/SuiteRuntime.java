@@ -52,10 +52,11 @@ import me.majhrs16.suite.host.config.HostConfig;
 import me.majhrs16.suite.host.config.HostPaths;
 import me.majhrs16.suite.host.debug.DebugEndpoint;
 import me.majhrs16.suite.api.render.ChatDelivery;
-import me.majhrs16.suite.manager.apt.AptInstaller;
-import me.majhrs16.suite.manager.apt.ManagerFacade;
-import me.majhrs16.suite.manager.core.PackageInstaller;
+import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.PackageEntry;
+import me.majhrs16.suite.manager.spi.PackageManager;
+import me.majhrs16.suite.manager.spi.PackageOperationException;
+import me.majhrs16.suite.manager.spi.RemoveResult;
 
 /**
  * Neutral composition root of the suite.
@@ -93,7 +94,8 @@ public final class SuiteRuntime implements AutoCloseable {
     private final PlatformPorts ports;
     private final PluginLogger logger;
 
-    private ManagerFacade manager;
+    private PackageManager manager;
+    private ManagerBootstrap.Loaded loadedManager;
     private ModuleHost moduleHost;
     private PackageRuntime packageRuntime;
     private RuntimeStateStore stateStore;
@@ -167,14 +169,26 @@ public final class SuiteRuntime implements AutoCloseable {
         }
         DebugSettings debugSettings = loadDebugSettings();
 
-        manager = new ManagerFacade(
+        loadedManager = ManagerBootstrap.load(
                 managerDir,
                 logger,
                 ports.info().name(),
                 ports.info().arch(),
                 ports.info().os(),
                 ports.info().javaMajor());
-        manager.initialize();
+        manager = loadedManager.manager();
+        try {
+            manager.initialize();
+        } catch (IOException | RuntimeException failure) {
+            try {
+                loadedManager.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            loadedManager = null;
+            manager = null;
+            throw failure;
+        }
 
         stateStore = new RuntimeStateStore(runtimeDir, logger);
         ConfigLoader.LoadResult<CommandRoot> commandRoot =
@@ -484,6 +498,14 @@ public final class SuiteRuntime implements AutoCloseable {
         commands = null;
         configs = null;
         manager = null;
+        if (loadedManager != null) {
+            try {
+                loadedManager.close();
+            } catch (IOException closeFailure) {
+                logger.warn("Cannot close manager class loader: " + closeFailure.getMessage());
+            }
+            loadedManager = null;
+        }
         commandRootRestartRequired = false;
         started = false;
     }
@@ -663,10 +685,10 @@ public final class SuiteRuntime implements AutoCloseable {
      * @param zipPath distribution ZIP
      * @param force   force conflicting packages
      * @return one change per activated or upgraded module
-     * @throws PackageInstaller.InstallException if installation fails
+     * @throws PackageOperationException if installation fails
      */
     public List<PackageChange> installLocal(Path zipPath, boolean force)
-            throws PackageInstaller.InstallException {
+            throws PackageOperationException {
         ensureStarted();
         List<PackageChange> result = packageRuntime.installLocal(zipPath, force);
         rebuildPipeline();
@@ -683,12 +705,12 @@ public final class SuiteRuntime implements AutoCloseable {
      * @param force    force conflicting packages
      * @return manager result
      */
-    public AptInstaller.InstallResult installFromRepositories(List<String> packages,
+    public InstallResult installFromRepositories(List<String> packages,
                                                               String version,
                                                               String channel,
                                                               boolean force) {
         ensureStarted();
-        AptInstaller.InstallResult result =
+        InstallResult result =
                 packageRuntime.installFromRepositories(packages, version, channel, force);
         rebuildPipeline();
         return result;
@@ -699,9 +721,9 @@ public final class SuiteRuntime implements AutoCloseable {
      *
      * @return manager result
      */
-    public AptInstaller.InstallResult upgrade() {
+    public InstallResult upgrade() {
         ensureStarted();
-        AptInstaller.InstallResult result = packageRuntime.upgrade();
+        InstallResult result = packageRuntime.upgrade();
         rebuildPipeline();
         return result;
     }
@@ -724,10 +746,10 @@ public final class SuiteRuntime implements AutoCloseable {
      * @param version    exact version or {@code any}
      * @param channel    release channel
      * @param autoRemove also remove unused dependencies
-     * @throws PackageInstaller.InstallException if removal fails
+     * @throws PackageOperationException if removal fails
      */
     public void removeLocal(String name, String version, String channel, boolean autoRemove)
-            throws PackageInstaller.InstallException {
+            throws PackageOperationException {
         ensureStarted();
         packageRuntime.removeLocal(name, version, channel, autoRemove);
         rebuildPipeline();
@@ -742,10 +764,10 @@ public final class SuiteRuntime implements AutoCloseable {
      * @param autoRemove also remove unused dependencies
      * @return manager result
      */
-    public AptInstaller.RemoveResult removeFromRepositories(String name, String version,
+    public RemoveResult removeFromRepositories(String name, String version,
                                                             String channel, boolean autoRemove) {
         ensureStarted();
-        AptInstaller.RemoveResult result =
+        RemoveResult result =
                 packageRuntime.removeFromRepositories(name, version, channel, autoRemove);
         rebuildPipeline();
         return result;
@@ -823,9 +845,14 @@ public final class SuiteRuntime implements AutoCloseable {
     }
 
     /** @return package manager, for command-level package queries. */
-    public ManagerFacade manager() {
+    public PackageManager manager() {
         ensureStarted();
         return manager;
+    }
+
+    /** @return {@code "installed"} or {@code "seed"} depending on ADR-042 resolution. */
+    public synchronized String managerSource() {
+        return loadedManager == null ? "unloaded" : loadedManager.source();
     }
 
     /** @return module host, for advanced runtime operations. */

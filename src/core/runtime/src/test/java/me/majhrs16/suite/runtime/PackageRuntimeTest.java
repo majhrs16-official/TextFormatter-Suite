@@ -22,9 +22,9 @@ import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslatorProvider;
 import me.majhrs16.suite.manager.apt.ManagerFacade;
-import me.majhrs16.suite.manager.core.PackageInstaller;
 import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.PackageEntry;
+import me.majhrs16.suite.manager.spi.PackageOperationException;
 import me.majhrs16.suite.manager.spi.PackageType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,15 +53,15 @@ class PackageRuntimeTest {
             assertTrue(activation.get(0).isSuccess());
             assertEquals(ModuleState.ACTIVE, fixture.host.state("demo").orElseThrow());
             assertEquals(1, fixture.manager.packageList().size());
-            assertTrue(Files.exists(fixture.manager.getManagerDir()
+            assertTrue(Files.exists(fixture.manager.managerDir()
                     .resolve("library/packages/demo/1.0.0/demo-1.0.0.jar")));
-            assertTrue(Files.readString(fixture.manager.getManagerDir().resolve("library/status"))
+            assertTrue(Files.readString(fixture.manager.managerDir().resolve("library/status"))
                     .contains("Status: installed"));
             assertEquals(ModuleState.ACTIVE,
                     fixture.host.packageState("demo").orElseThrow());
-            assertTrue(Files.readString(fixture.manager.getManagerDir().resolve("runtime/modules.status"))
+            assertTrue(Files.readString(fixture.manager.managerDir().resolve("runtime/modules.status"))
                     .contains("demo ACTIVE"));
-            assertTrue(Files.readString(fixture.manager.getManagerDir().resolve("runtime/modules.status"))
+            assertTrue(Files.readString(fixture.manager.managerDir().resolve("runtime/modules.status"))
                     .contains("package:demo ACTIVE"));
 
             fixture.runtime.removeLocal("demo", "1.0.0", "stable", false);
@@ -70,7 +70,7 @@ class PackageRuntimeTest {
             assertTrue(fixture.host.packageState("demo").isEmpty());
             assertTrue(fixture.host.activeModules().isEmpty());
             assertTrue(fixture.manager.packageList().isEmpty());
-            assertFalse(Files.exists(fixture.manager.getManagerDir()
+            assertFalse(Files.exists(fixture.manager.managerDir()
                     .resolve("library/packages/demo/1.0.0/demo-1.0.0.jar")));
         }
     }
@@ -106,12 +106,12 @@ class PackageRuntimeTest {
             assertEquals(1, fixture.manager.packageList().size(),
                     "a successful upgrade must leave one installed version");
             assertEquals("2.0.0", fixture.manager.packageList().get(0).version());
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("demo-upgrade/2.0.0/demo-upgrade-2.0.0.jar")));
             assertTrue(Files.exists(packages.resolve("demo-upgrade/1.0.0/demo-upgrade-1.0.0.jar")),
                     "the previous version stays until an explicit cleanup");
             assertTrue(Files.readString(
-                    fixture.manager.getManagerDir().resolve("runtime/modules.status"))
+                    fixture.manager.managerDir().resolve("runtime/modules.status"))
                     .contains("demo-upgrade ACTIVE"));
         }
     }
@@ -151,12 +151,12 @@ class PackageRuntimeTest {
             assertEquals(1, fixture.manager.packageList().size(),
                     "stage 3 must not roll back the committed status");
             assertEquals("2.0.0", fixture.manager.packageList().get(0).version());
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("demo-rollback/1.0.0/demo-rollback-1.0.0.jar")),
                     "the previous version stays for a later explicit cleanup");
             assertTrue(Files.exists(packages.resolve("demo-rollback/2.0.0/demo-rollback-2.0.0.jar")));
             String runtimeState = Files.readString(
-                    fixture.manager.getManagerDir().resolve("runtime/modules.status"));
+                    fixture.manager.managerDir().resolve("runtime/modules.status"));
             assertTrue(runtimeState.contains("demo-rollback FAILED"));
             assertTrue(runtimeState.contains("package:demo-rollback ACTIVATION_FAILED"));
         }
@@ -208,7 +208,7 @@ class PackageRuntimeTest {
                     .allMatch(PackageChange::isSuccess));
             assertTrue(fixture.host.activeModules().containsAll(List.of("a-bad", "z-clean")));
 
-            assertThrows(PackageInstaller.InstallException.class,
+            assertThrows(PackageOperationException.class,
                     () -> fixture.runtime.removeLocal("partial", "1.0.0", "stable", false));
 
             assertEquals(ModuleState.RESTART_REQUIRED,
@@ -273,7 +273,7 @@ class PackageRuntimeTest {
             assertTrue(fixture.manager.packageList().stream()
                     .allMatch(entry -> entry.version().equals("2.0.0")),
                     "stage 3 must not roll back the committed batch");
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("batch-a/2.0.0/batch-a-2.0.0.jar")));
             assertTrue(Files.exists(packages.resolve("batch-b/2.0.0/batch-b-2.0.0.jar")));
             assertTrue(Files.exists(packages.resolve("batch-a/1.0.0/batch-a-1.0.0.jar")));
@@ -300,7 +300,7 @@ class PackageRuntimeTest {
             assertEquals(1, fixture.manager.packageList().size());
             assertEquals("multi-package", fixture.manager.packageList().get(0).name());
 
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve(
                     "multi-package/1.0.0/multi-package-1.0.0-0.jar")));
             assertTrue(Files.exists(packages.resolve(
@@ -350,7 +350,7 @@ class PackageRuntimeTest {
 
             assertEquals(1, fixture.manager.packageList().size());
             assertEquals("2.0.0", fixture.manager.packageList().get(0).version());
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("bundle/1.0.0/bundle-1.0.0-0.jar")),
                     "the previous version stays until an explicit cleanup");
             assertTrue(Files.exists(packages.resolve("bundle/1.0.0/bundle-1.0.0-1.jar")));
@@ -392,7 +392,7 @@ class PackageRuntimeTest {
             assertEquals(1, fixture.manager.packageList().size());
             assertEquals("2.0.0", fixture.manager.packageList().get(0).version(),
                     "stage 3 must not roll back the committed upgrade");
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("bundle/1.0.0/bundle-1.0.0-0.jar")));
             assertTrue(Files.exists(packages.resolve("bundle/1.0.0/bundle-1.0.0-1.jar")));
             assertTrue(Files.exists(packages.resolve("bundle/2.0.0/bundle-2.0.0-0.jar")));
@@ -424,7 +424,7 @@ class PackageRuntimeTest {
             assertTrue(changes.stream().allMatch(PackageChange::isSuccess));
             assertEquals(ModuleState.ACTIVE, fixture.host.state("bundle-a").orElseThrow());
             assertEquals(ModuleState.ACTIVE, fixture.host.state("bundle-b").orElseThrow());
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             assertTrue(Files.exists(packages.resolve("bundle/2.0.0/bundle-2.0.0-0.jar")));
             assertTrue(Files.exists(packages.resolve("bundle/2.0.0/bundle-2.0.0-1.jar")));
         }
@@ -482,7 +482,7 @@ class PackageRuntimeTest {
                     null, null, false, false);
             Path fabricJar = FixtureModules.buildJar(tempDir, "fabric-only", "1.0.0", "fabric",
                     null, null, false, false);
-            Path packages = fixture.manager.getManagerDir().resolve("library/packages");
+            Path packages = fixture.manager.managerDir().resolve("library/packages");
             Files.createDirectories(packages.resolve("demo/1.0.0"));
             Files.createDirectories(packages.resolve("fabric-only/1.0.0"));
             Files.copy(demoJar, packages.resolve("demo/1.0.0/demo-1.0.0.jar"));
@@ -516,9 +516,9 @@ class PackageRuntimeTest {
             assertEquals(1, fixture.manager.packageList().size(),
                     "a failed activation must not remove the installed package");
             assertTrue(fixture.host.activeModules().isEmpty());
-            assertTrue(Files.readString(fixture.manager.getManagerDir().resolve("library/status"))
+            assertTrue(Files.readString(fixture.manager.managerDir().resolve("library/status"))
                     .contains("Status: installed"));
-            assertTrue(Files.readString(fixture.manager.getManagerDir().resolve("runtime/modules.status"))
+            assertTrue(Files.readString(fixture.manager.managerDir().resolve("runtime/modules.status"))
                     .contains("broken FAILED"));
         }
     }
@@ -1137,6 +1137,54 @@ class PackageRuntimeTest {
         Path zip = Path.of(packagePath);
         assertTrue(Files.isRegularFile(zip), "missing distribution: " + zip);
         return zip;
+    }
+
+    @Test
+    void managerPackageUpdateCommitsButRequiresRestart() throws Exception {
+        try (Fixture fixture = fixture()) {
+            Path jar = FixtureModules.buildJar(tempDir, "manager-apt", "2.0.0", "mgr",
+                    null, null, false, false);
+            Path zip = FixtureModules.buildPackageZip(
+                    tempDir, "manager-apt", "2.0.0", "stable", jar, null);
+
+            List<PackageChange> changes = fixture.runtime.installLocal(zip, false);
+
+            assertEquals(1, changes.size());
+            assertFalse(changes.get(0).isSuccess());
+            assertEquals(ModuleState.RESTART_REQUIRED, changes.get(0).state());
+            assertEquals(ModuleState.RESTART_REQUIRED,
+                    fixture.host.packageState("manager-apt").orElseThrow());
+            assertTrue(fixture.host.activeModules().isEmpty(),
+                    "manager packages are activated by the bootstrap, not ModuleHost");
+            assertTrue(fixture.manager.packageList().stream()
+                    .anyMatch(entry -> entry.name().equals("manager-apt")));
+
+            fixture.runtime.removeLocal("manager-apt", "2.0.0", "stable", false);
+
+            assertTrue(fixture.manager.packageList().isEmpty());
+            assertEquals(ModuleState.RESTART_REQUIRED,
+                    fixture.host.packageState("manager-apt").orElseThrow());
+        }
+    }
+
+    @Test
+    void hostAdapterPackageUpdateRequiresRestart() throws Exception {
+        try (Fixture fixture = fixture()) {
+            Path jar = FixtureModules.buildJar(tempDir, "host-bukkit", "2.0.0", "host",
+                    null, null, false, false);
+            Path zip = FixtureModules.buildPackageZip(
+                    tempDir, "host-bukkit", "2.0.0", "stable", jar, null);
+
+            List<PackageChange> changes = fixture.runtime.installLocal(zip, false);
+
+            assertEquals(1, changes.size());
+            assertFalse(changes.get(0).isSuccess());
+            assertEquals(ModuleState.RESTART_REQUIRED, changes.get(0).state());
+            assertEquals(ModuleState.RESTART_REQUIRED,
+                    fixture.host.packageState("host-bukkit").orElseThrow());
+            assertTrue(fixture.host.activeModules().isEmpty(),
+                    "the host adapter cannot be swapped in the running class loader");
+        }
     }
 
     private static final Map<String, String> THIRD_PARTY_VERSIONS = Map.ofEntries(

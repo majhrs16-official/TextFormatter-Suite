@@ -2,7 +2,11 @@ package me.majhrs16.suite.manager.apt;
 
 import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 import me.majhrs16.suite.manager.core.PackageInstaller;
+import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.ManifestParser;
+import me.majhrs16.suite.manager.spi.PackageManager;
+import me.majhrs16.suite.manager.spi.PackageOperationException;
+import me.majhrs16.suite.manager.spi.RemoveResult;
 import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
 import me.majhrs16.suite.manager.spi.RepoConfigParser;
@@ -22,7 +26,7 @@ import java.util.function.Consumer;
  * belongs to {@code suite-runtime}; the manager commits files and status, and
  * the runtime activates the committed packages afterwards.</p>
  */
-public final class ManagerFacade {
+public final class ManagerFacade implements PackageManager {
 
     private final Path managerDir;
     private final PluginLogger logger;
@@ -107,7 +111,7 @@ public final class ManagerFacade {
      * overload with a replacement barrier when {@code Exclude} may remove active
      * packages.
      */
-    public AptInstaller.InstallResult repoInstall(Collection<String> packages, String version, String channel, boolean force) {
+    public InstallResult repoInstall(Collection<String> packages, String version, String channel, boolean force) {
         ensureInitialized();
         return aptInstaller.install(packages, version, channel, force);
     }
@@ -116,7 +120,7 @@ public final class ManagerFacade {
      * Installs packages from repositories, optionally confirming replacement of
      * installed packages that conflict through {@code Exclude}.
      */
-    public AptInstaller.InstallResult repoInstall(Collection<String> packages, String version,
+    public InstallResult repoInstall(Collection<String> packages, String version,
                                                    String channel, boolean force, boolean confirmed) {
         return repoInstall(packages, version, channel, force, confirmed, replaced -> {
             throw new IllegalStateException(
@@ -128,7 +132,7 @@ public final class ManagerFacade {
      * Installs packages from repositories and lets the runtime deactivate the
      * installed packages that the plan replaces through {@code Exclude}.
      */
-    public AptInstaller.InstallResult repoInstall(Collection<String> packages, String version,
+    public InstallResult repoInstall(Collection<String> packages, String version,
                                                    String channel, boolean force, boolean confirmed,
                                                    Consumer<Collection<PackageEntry>> replacementBarrier) {
         ensureInitialized();
@@ -140,7 +144,7 @@ public final class ManagerFacade {
      * Upgrades all packages (`/suite repo upgrade`). The runtime activates the
      * committed versions afterwards; this method never vetoes the commit.
      */
-    public AptInstaller.InstallResult repoUpgrade() {
+    public InstallResult repoUpgrade() {
         ensureInitialized();
         return aptInstaller.upgrade();
     }
@@ -148,7 +152,7 @@ public final class ManagerFacade {
     /**
      * Fixes broken dependencies (`/suite repo fix-broken`).
      */
-    public AptInstaller.InstallResult repoFixBroken() {
+    public InstallResult repoFixBroken() {
         ensureInitialized();
         return aptInstaller.fixBroken();
     }
@@ -156,7 +160,7 @@ public final class ManagerFacade {
     /**
      * Removes a package (`/suite repo remove`).
      */
-    public AptInstaller.RemoveResult repoRemove(String name, String version, String channel, boolean autoRemove) {
+    public RemoveResult repoRemove(String name, String version, String channel, boolean autoRemove) {
         ensureInitialized();
         return aptInstaller.remove(name, version, channel, autoRemove);
     }
@@ -164,7 +168,7 @@ public final class ManagerFacade {
     /**
      * Removes a package after a runtime barrier has deactivated its modules.
      */
-    public AptInstaller.RemoveResult repoRemove(String name, String version, String channel,
+    public RemoveResult repoRemove(String name, String version, String channel,
                                                 boolean autoRemove, Runnable barrier) {
         ensureInitialized();
         return aptInstaller.remove(name, version, channel, autoRemove, barrier);
@@ -179,9 +183,13 @@ public final class ManagerFacade {
     /**
      * Installs a local ZIP package (`/suite package install`).
      */
-    public List<PackageEntry> packageInstall(Path zipPath, boolean force) throws PackageInstaller.InstallException {
+    public List<PackageEntry> packageInstall(Path zipPath, boolean force) throws PackageOperationException {
         ensureInitialized();
-        return installer.install(zipPath, force);
+        try {
+            return installer.install(zipPath, force);
+        } catch (PackageInstaller.InstallException failure) {
+            throw new PackageOperationException(failure.getMessage(), failure);
+        }
     }
 
     /**
@@ -195,18 +203,27 @@ public final class ManagerFacade {
     /**
      * Removes an installed package (`/suite package remove`).
      */
-    public void packageRemove(String name, String version, String channel, boolean autoRemove) throws PackageInstaller.InstallException {
+    public void packageRemove(String name, String version, String channel, boolean autoRemove)
+            throws PackageOperationException {
         ensureInitialized();
-        installer.remove(name, version, channel, autoRemove);
+        try {
+            installer.remove(name, version, channel, autoRemove);
+        } catch (PackageInstaller.InstallException failure) {
+            throw new PackageOperationException(failure.getMessage(), failure);
+        }
     }
 
     /**
      * Removes a local package after the runtime barrier has run.
      */
     public void packageRemove(String name, String version, String channel, boolean autoRemove,
-                              Runnable barrier) throws PackageInstaller.InstallException {
+                              Runnable barrier) throws PackageOperationException {
         ensureInitialized();
-        installer.remove(name, version, channel, autoRemove, barrier);
+        try {
+            installer.remove(name, version, channel, autoRemove, barrier);
+        } catch (PackageInstaller.InstallException failure) {
+            throw new PackageOperationException(failure.getMessage(), failure);
+        }
     }
 
     /**
@@ -258,7 +275,7 @@ public final class ManagerFacade {
     public AptInstaller getAptInstaller() { return aptInstaller; }
     public PackageInstaller getInstaller() { return installer; }
     public List<RepositoryConfig> getRepositories() { return repositories; }
-    public Path getManagerDir() { return managerDir; }
+    public Path managerDir() { return managerDir; }
 
     private void ensureInitialized() {
         if (!initialized) {

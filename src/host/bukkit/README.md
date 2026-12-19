@@ -38,6 +38,17 @@
   retirados.
 - **No árbol de comandos duplicado** — F4d lo eliminó.
 
+### Empaquetado del host (ADR-042)
+
+El shadow JAR contiene bootstrap mínimo y seed embebido de `manager-spi`,
+`manager-core` y `manager-apt` en `META-INF/suite/seed/` con `SHA256SUMS`.
+No incluye features descargables. El build es reproducible, fusiona
+`META-INF/services`, relocaliza dependencias de terceros del host y verifica
+que el seed y los hashes estén presentes y que no se cuelen features o clases
+de implementación del manager en la raíz. Actualizar un paquete `host-*` o de
+manager deja `RESTART_REQUIRED`; el JAR externo del host puede reemplazarse en
+disco de forma atómica, pero sus clases no se cambian en caliente.
+
 ## 3. Dependencies
 
 | Dependency | Type | Reason |

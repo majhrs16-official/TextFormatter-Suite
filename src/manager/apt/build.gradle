@@ -54,3 +54,36 @@ publishing {
         }
     }
 }
+
+configurations {
+    bundledLibraries
+}
+dependencies {
+    bundledLibraries 'com.google.code.gson:gson:2.10.1'
+    bundledLibraries 'com.squareup.okhttp3:okhttp:4.12.0'
+}
+
+configurations {
+    bundledLibraries
+}
+
+tasks.register('moduleFatJar', Jar) {
+    archiveBaseName = project.name
+    archiveClassifier = 'module'
+    from sourceSets.main.output
+    from({ configurations.bundledLibraries.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/*.SF'
+        exclude 'META-INF/*.DSA'
+        exclude 'META-INF/*.RSA'
+        exclude 'module-info.class'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+ext.moduleJarTaskName = 'moduleFatJar'
+// F5 — seed component distribution ZIP for manager updates
+ext.moduleVersion = '1.0.0'
+ext.moduleDependencies = 'manager-spi@>=1.0.0,manager-core@>=1.0.0'
+apply from: rootProject.file('gradle/module-package.gradle')

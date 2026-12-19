@@ -25,6 +25,9 @@
   package removes its owned files.
 - **Validation** — package metadata, inventory and declared dependencies are checked
   before anything is written to disk; extraction is confined to the install root.
+- **Self-contained module artifact** — `moduleFatJar` bundles the local module with
+  `commons-compress` and SnakeYAML; `modulePackage` publishes that JAR for installed
+  manager updates and the runtime embeds the same JAR as seed.
 
 ---
 
@@ -54,8 +57,7 @@
 | Consumer | Usage |
 |----------|-------|
 | `manager-apt` | Delegates ZIP installation/removal and database writes |
-| `host-bukkit` | Compile dependency (wired through `ManagerFacade`) |
-| `host-fabric` | Compile dependency |
+| `suite-runtime` | Embedded seed and installed manager package (via manager SPI) |
 
 ---
 

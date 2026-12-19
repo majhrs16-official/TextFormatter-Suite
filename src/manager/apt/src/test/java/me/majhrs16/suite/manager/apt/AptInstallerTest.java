@@ -1,5 +1,6 @@
 package me.majhrs16.suite.manager.apt;
 
+import me.majhrs16.suite.manager.spi.InstallResult;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -50,7 +51,8 @@ class AptInstallerTest {
                 List.of(new DependencyResolver.PlanStep(DependencyResolver.PlanStep.Type.INSTALL, candidate)),
                 true, null, List.of(installed));
 
-        AptInstaller.InstallResult result = AptInstaller.InstallResult.confirmation(plan);
+        InstallResult result = InstallResult.confirmation(
+                List.of("iflow-16 1.0.0"), List.of("iflow-firewall 1.0.0"));
 
         assertTrue(result.requiresConfirmation());
         assertEquals("Deseas instalar estos paquetes?: iflow-16 1.0.0\n"
@@ -59,26 +61,26 @@ class AptInstallerTest {
 
     @Test
     void runtimeFailureKeepsTheInstallationAndReportsActivationFailed() {
-        AptInstaller.InstallResult installed = new AptInstaller.InstallResult(
+        InstallResult installed = new InstallResult(
                 true, List.of("iflow-16"), null);
 
-        AptInstaller.InstallResult failed = installed.withRuntimeFailure(
+        InstallResult failed = installed.withRuntimeFailure(
                 ModuleState.ACTIVATION_FAILED, "iflow-16", "start failed", null);
 
         assertFalse(failed.success());
         assertTrue(failed.installed(), "a runtime failure must not undo the commit");
         assertEquals(ModuleState.ACTIVATION_FAILED, failed.activation());
-        assertEquals(AptInstaller.InstallResult.FailedStage.RUNTIME, failed.failedStage());
+        assertEquals(InstallResult.FailedStage.RUNTIME, failed.failedStage());
         assertEquals("iflow-16", failed.moduleId());
     }
 
     @Test
     void commitFailureReportsCommitStageAndNoInstallation() {
-        AptInstaller.InstallResult failed = AptInstaller.InstallResult.failedCommit("boom", null);
+        InstallResult failed = InstallResult.failedCommit("boom", null);
 
         assertFalse(failed.success());
         assertFalse(failed.installed());
-        assertEquals(AptInstaller.InstallResult.FailedStage.COMMIT, failed.failedStage());
+        assertEquals(InstallResult.FailedStage.COMMIT, failed.failedStage());
         assertNull(failed.activation());
     }
 }

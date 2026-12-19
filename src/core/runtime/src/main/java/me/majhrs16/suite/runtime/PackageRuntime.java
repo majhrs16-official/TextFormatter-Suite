@@ -16,10 +16,11 @@ import java.util.Set;
 import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.runtime.ModuleState;
 import me.majhrs16.suite.api.spi.PluginLogger;
-import me.majhrs16.suite.manager.apt.AptInstaller;
-import me.majhrs16.suite.manager.apt.ManagerFacade;
-import me.majhrs16.suite.manager.core.PackageInstaller;
 import me.majhrs16.suite.manager.spi.FileEntry;
+import me.majhrs16.suite.manager.spi.InstallResult;
+import me.majhrs16.suite.manager.spi.PackageManager;
+import me.majhrs16.suite.manager.spi.PackageOperationException;
+import me.majhrs16.suite.manager.spi.RemoveResult;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.PackageType;
@@ -43,7 +44,7 @@ import me.majhrs16.suite.manager.spi.Version;
  */
 public final class PackageRuntime {
 
-    private final ManagerFacade manager;
+    private final PackageManager manager;
     private final ModuleHost moduleHost;
     private final PluginLogger logger;
     private final Path installRoot;
@@ -55,11 +56,11 @@ public final class PackageRuntime {
      * @param moduleHost module runtime
      * @param logger     logger for policy warnings
      */
-    public PackageRuntime(ManagerFacade manager, ModuleHost moduleHost, PluginLogger logger) {
+    public PackageRuntime(PackageManager manager, ModuleHost moduleHost, PluginLogger logger) {
         this.manager = Objects.requireNonNull(manager, "manager");
         this.moduleHost = Objects.requireNonNull(moduleHost, "moduleHost");
         this.logger = Objects.requireNonNull(logger, "logger");
-        this.installRoot = manager.getManagerDir().getParent().toAbsolutePath().normalize();
+        this.installRoot = manager.managerDir().getParent().toAbsolutePath().normalize();
         this.packagesRoot = moduleHost.packagesDir().toAbsolutePath().normalize();
         this.dependenciesRoot = packagesRoot.getParent().resolve("dependencies");
     }
@@ -70,10 +71,10 @@ public final class PackageRuntime {
      * @param zipPath distribution ZIP
      * @param force   pass-through to the package installer
      * @return one change per module JAR that was activated or failed
-     * @throws PackageInstaller.InstallException if stage 2 fails
+     * @throws PackageOperationException if stage 2 fails
      */
     public List<PackageChange> installLocal(Path zipPath, boolean force)
-            throws PackageInstaller.InstallException {
+            throws PackageOperationException {
         Map<String, PackageEntry> before = latestByName(manager.packageList());
         List<PackageEntry> installed = manager.packageInstall(zipPath, force);
         return activateCommitted(installed, before);
@@ -92,14 +93,14 @@ public final class PackageRuntime {
      * @param force    force conflicting packages
      * @return manager result including the activation outcome
      */
-    public AptInstaller.InstallResult installFromRepositories(Collection<String> packages,
+    public InstallResult installFromRepositories(Collection<String> packages,
                                                               String version,
                                                               String channel,
                                                               boolean force) {
         Map<String, PackageEntry> before = latestByName(manager.packageList());
         List<Deactivated> deactivated = new ArrayList<>();
         Set<String> replacedPackages = new LinkedHashSet<>();
-        AptInstaller.InstallResult result = manager.repoInstall(
+        InstallResult result = manager.repoInstall(
                 packages, version, channel, force, true, replacements -> {
                     for (PackageEntry replacement : replacements) {
                         replacedPackages.add(replacement.name());
@@ -108,7 +109,7 @@ public final class PackageRuntime {
                 });
         if (!result.success() || result.requiresConfirmation()) {
             if (!deactivated.isEmpty()) {
-                reactivate(deactivated, new PackageInstaller.InstallException(
+                reactivate(deactivated, new PackageOperationException(
                         result.error() == null ? "package install failed" : result.error()),
                         replacedPackages);
             }
@@ -127,9 +128,9 @@ public final class PackageRuntime {
      *
      * @return manager result including the activation outcome
      */
-    public AptInstaller.InstallResult upgrade() {
+    public InstallResult upgrade() {
         Map<String, PackageEntry> before = latestByName(manager.packageList());
-        AptInstaller.InstallResult result = manager.repoUpgrade();
+        InstallResult result = manager.repoUpgrade();
         if (!result.success()) {
             return result;
         }
@@ -148,16 +149,20 @@ public final class PackageRuntime {
      * @param version      exact version or {@code any}
      * @param channel      release channel
      * @param autoRemove   also remove unused dependencies
-     * @throws PackageInstaller.InstallException if removal fails
+     * @throws PackageOperationException if removal fails
      */
     public void removeLocal(String name, String version, String channel, boolean autoRemove)
-            throws PackageInstaller.InstallException {
+            throws PackageOperationException {
         List<Deactivated> deactivated = new ArrayList<>();
         try {
             manager.packageRemove(name, version, channel, autoRemove,
                     () -> deactivatePackage(name, deactivated));
-            moduleHost.clearPackageState(name);
-        } catch (PackageInstaller.InstallException failure) {
+            if (isBootstrapManagedPackage(name)) {
+                moduleHost.markPackageState(name, ModuleState.RESTART_REQUIRED);
+            } else {
+                moduleHost.clearPackageState(name);
+            }
+        } catch (PackageOperationException failure) {
             reactivate(deactivated, failure, List.of(name));
             throw failure;
         }
@@ -173,15 +178,19 @@ public final class PackageRuntime {
      * @param autoRemove also remove unused dependencies
      * @return the manager result
      */
-    public AptInstaller.RemoveResult removeFromRepositories(String name, String version,
+    public RemoveResult removeFromRepositories(String name, String version,
                                                             String channel, boolean autoRemove) {
         List<Deactivated> deactivated = new ArrayList<>();
-        AptInstaller.RemoveResult result = manager.repoRemove(name, version, channel, autoRemove,
+        RemoveResult result = manager.repoRemove(name, version, channel, autoRemove,
                 () -> deactivatePackage(name, deactivated));
         if (result.success()) {
-            moduleHost.clearPackageState(name);
+            if (isBootstrapManagedPackage(name)) {
+                moduleHost.markPackageState(name, ModuleState.RESTART_REQUIRED);
+            } else {
+                moduleHost.clearPackageState(name);
+            }
         } else {
-            reactivate(deactivated, new PackageInstaller.InstallException(result.error()),
+            reactivate(deactivated, new PackageOperationException(result.error()),
                     List.of(name));
         }
         return result;
@@ -209,6 +218,10 @@ public final class PackageRuntime {
         List<String> activatedPackages = new ArrayList<>();
         Set<Path> seen = new HashSet<>();
         for (PackageEntry entry : orderByDependencies(entries)) {
+            if (isBootstrapManagedPackage(entry.name())) {
+                moduleHost.markPackageState(entry.name(), ModuleState.ACTIVE);
+                continue;
+            }
             if (entry.type() != PackageType.PACKAGE) {
                 continue;
             }
@@ -276,7 +289,20 @@ public final class PackageRuntime {
         Map<String, List<ModuleArtifact>> newArtifacts = new LinkedHashMap<>();
         Map<String, List<ModuleArtifact>> oldArtifacts = new LinkedHashMap<>();
         Set<String> moduleIds = new HashSet<>();
+        List<PackageChange> bootstrapChanges = new ArrayList<>();
         for (PackageEntry entry : orderByDependencies(entries)) {
+            if (isBootstrapManagedPackage(entry.name())) {
+                PackageEntry previous = before.get(entry.name());
+                if (previous == null || !previous.id().equals(entry.id())) {
+                    moduleHost.markPackageState(entry.name(), ModuleState.RESTART_REQUIRED);
+                    bootstrapChanges.add(PackageChange.failed(entry.name(),
+                            ModuleState.RESTART_REQUIRED,
+                            "Package " + entry.name() + " " + entry.version()
+                                    + " is installed but its bootstrap-managed classes need a restart",
+                            null));
+                }
+                continue;
+            }
             if (entry.type() != PackageType.PACKAGE) {
                 continue;
             }
@@ -317,7 +343,7 @@ public final class PackageRuntime {
             }
         }
 
-        List<PackageChange> changes = new ArrayList<>();
+        List<PackageChange> changes = new ArrayList<>(bootstrapChanges);
         List<String> started = new ArrayList<>();
         List<String> activatedPackages = new ArrayList<>();
         for (PackageEntry entry : orderByDependencies(entries)) {
@@ -392,7 +418,7 @@ public final class PackageRuntime {
         return List.copyOf(changes);
     }
 
-    private AptInstaller.InstallResult withActivation(AptInstaller.InstallResult result,
+    private InstallResult withActivation(InstallResult result,
                                                       List<PackageChange> changes) {
         Optional<PackageChange> failed = changes.stream()
                 .filter(change -> !change.isSuccess())
@@ -441,6 +467,12 @@ public final class PackageRuntime {
         return restartRequired;
     }
 
+    private boolean isBootstrapManagedPackage(String name) {
+        return name.equals("manager")
+                || name.startsWith("host-")
+                || ManagerBootstrap.SEED_MODULES.contains(name);
+    }
+
     private List<PackageEntry> freshEntries(Map<String, PackageEntry> before) {
         List<PackageEntry> fresh = new ArrayList<>();
         for (PackageEntry entry : manager.packageList()) {
@@ -453,6 +485,9 @@ public final class PackageRuntime {
     }
 
     private void deactivatePackage(String packageName, List<Deactivated> deactivated) {
+        if (isBootstrapManagedPackage(packageName)) {
+            return;
+        }
         Map<String, PackageEntry> installed = latestByName(manager.packageList());
         PackageEntry entry = installed.get(packageName);
         if (entry == null || entry.type() != PackageType.PACKAGE) {

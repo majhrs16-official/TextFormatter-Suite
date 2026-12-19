@@ -60,3 +60,34 @@ configurations.configureEach {
         }
     }
 }
+
+configurations {
+    bundledLibraries
+}
+dependencies {
+    bundledLibraries 'org.yaml:snakeyaml:2.3'
+}
+
+configurations {
+    bundledLibraries
+}
+
+tasks.register('moduleFatJar', Jar) {
+    archiveBaseName = project.name
+    archiveClassifier = 'module'
+    from sourceSets.main.output
+    from({ configurations.bundledLibraries.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/*.SF'
+        exclude 'META-INF/*.DSA'
+        exclude 'META-INF/*.RSA'
+        exclude 'module-info.class'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+ext.moduleJarTaskName = 'moduleFatJar'
+// F5 — seed component distribution ZIP for manager updates
+ext.moduleVersion = '1.0.0'
+apply from: rootProject.file('gradle/module-package.gradle')

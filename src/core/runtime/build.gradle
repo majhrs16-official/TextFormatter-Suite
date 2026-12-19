@@ -40,9 +40,10 @@ dependencies {
     implementation project(':src:host')
     implementation project(':src:kernel')
     implementation project(':src:manager-spi')
-    implementation project(':src:manager-core')
-    implementation project(':src:manager-apt')
     implementation 'org.yaml:snakeyaml:2.2'
+
+    testImplementation project(':src:manager-core')
+    testImplementation project(':src:manager-apt')
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -61,6 +62,40 @@ dependencies {
     testRuntimeOnly 'io.prometheus:simpleclient:0.16.0'
     testRuntimeOnly 'io.prometheus:simpleclient_common:0.16.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+def seedModules = [':src:manager-spi', ':src:manager-core', ':src:manager-apt']
+def seedJarTasks = seedModules.collectEntries { module ->
+    [(module): project(module).tasks.named('moduleFatJar')]
+}
+def seedResourcesDir = layout.buildDirectory.dir('generated/seed-resources')
+def prepareSeedResources = tasks.register('prepareSeedResources') {
+    dependsOn seedJarTasks.values()
+    outputs.dir(seedResourcesDir)
+    doLast {
+        def seedDir = new File(seedResourcesDir.get().asFile, 'META-INF/suite/seed')
+        seedDir.deleteDir()
+        seedDir.mkdirs()
+        def lines = []
+        def digestHex = { bytes ->
+            java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance('SHA-256').digest(bytes))
+        }
+        def store = { fileName, bytes ->
+            new File(seedDir, fileName).bytes = bytes
+            lines << digestHex(bytes) + '  ' + fileName
+        }
+        seedModules.each { module ->
+            def jarFile = seedJarTasks[module].get().archiveFile.get().asFile
+            store(module.tokenize(':').last() + '.jar', jarFile.bytes)
+        }
+        new File(seedDir, 'SHA256SUMS').setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+}
+
+processResources {
+    dependsOn prepareSeedResources
+    from(seedResourcesDir)
 }
 
 java {

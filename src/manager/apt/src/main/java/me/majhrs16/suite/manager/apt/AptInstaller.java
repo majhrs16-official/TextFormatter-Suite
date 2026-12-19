@@ -4,7 +4,9 @@ import me.majhrs16.suite.api.runtime.ModuleState;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 import me.majhrs16.suite.manager.core.PackageInstaller;
+import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.PackageEntry;
+import me.majhrs16.suite.manager.spi.RemoveResult;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
 
 import okhttp3.OkHttpClient;
@@ -92,7 +94,7 @@ public final class AptInstaller {
         }
 
         if (plan.requiresConfirmation() && !confirmed) {
-            return InstallResult.confirmation(plan);
+            return confirmation(plan);
         }
         
         // Stage 1: download and verify every artifact before touching the
@@ -256,6 +258,17 @@ public final class AptInstaller {
         return name + "-" + version + ".zip";
     }
 
+    private static InstallResult confirmation(DependencyResolver.ResolutionPlan plan) {
+        List<String> toInstall = plan.steps().stream()
+                .filter(step -> step.type() == DependencyResolver.PlanStep.Type.INSTALL)
+                .map(step -> step.candidate().name() + " " + step.candidate().version())
+                .collect(Collectors.toList());
+        List<String> toReplace = plan.replaced().stream()
+                .map(entry -> entry.name() + " " + entry.version())
+                .collect(Collectors.toList());
+        return InstallResult.confirmation(toInstall, toReplace);
+    }
+
     private static boolean isSafeComponent(String value) {
         return value != null && !value.isBlank()
                 && !value.equals(".") && !value.equals("..")
@@ -264,120 +277,4 @@ public final class AptInstaller {
                 && value.indexOf('\0') < 0;
     }
 
-    public static class InstallResult {
-        /** Stage that failed; {@code null} when the whole operation succeeded. */
-        public enum FailedStage { PREPARE, COMMIT, RUNTIME }
-
-        private final boolean success;
-        private final List<String> packages;
-        private final String error;
-        private final boolean requiresConfirmation;
-        private final List<String> packagesToInstall;
-        private final List<String> packagesToReplace;
-        private final boolean installed;
-        private final ModuleState activation;
-        private final FailedStage failedStage;
-        private final String moduleId;
-        private final Throwable cause;
-
-        public InstallResult(boolean success, List<String> packages, String error) {
-            this(success, packages, error, false, List.of(), List.of(),
-                    success, success ? ModuleState.INSTALLED : null,
-                    success ? null : FailedStage.PREPARE, null, null);
-        }
-
-        public InstallResult(boolean success, List<String> packages, String error,
-                             boolean requiresConfirmation, List<String> packagesToInstall,
-                             List<String> packagesToReplace) {
-            this(success, packages, error, requiresConfirmation, packagesToInstall,
-                    packagesToReplace, false, null, null, null, null);
-        }
-
-        private InstallResult(boolean success, List<String> packages, String error,
-                              boolean requiresConfirmation, List<String> packagesToInstall,
-                              List<String> packagesToReplace, boolean installed,
-                              ModuleState activation, FailedStage failedStage,
-                              String moduleId, Throwable cause) {
-            this.success = success;
-            this.packages = packages;
-            this.error = error;
-            this.requiresConfirmation = requiresConfirmation;
-            this.packagesToInstall = packagesToInstall;
-            this.packagesToReplace = packagesToReplace;
-            this.installed = installed;
-            this.activation = activation;
-            this.failedStage = failedStage;
-            this.moduleId = moduleId;
-            this.cause = cause;
-        }
-
-        static InstallResult confirmation(DependencyResolver.ResolutionPlan plan) {
-            List<String> toInstall = plan.steps().stream()
-                    .filter(step -> step.type() == DependencyResolver.PlanStep.Type.INSTALL)
-                    .map(step -> step.candidate().name() + " " + step.candidate().version())
-                    .collect(Collectors.toList());
-            List<String> toReplace = plan.replaced().stream()
-                    .map(entry -> entry.name() + " " + entry.version())
-                    .collect(Collectors.toList());
-            return new InstallResult(false, List.of(), null, true, toInstall, toReplace);
-        }
-
-        static InstallResult failedCommit(String message, Throwable cause) {
-            return new InstallResult(false, List.of(), message, false, List.of(), List.of(),
-                    false, null, FailedStage.COMMIT, null, cause);
-        }
-
-        /** The files are installed but activation did not finish successfully. */
-        public InstallResult withRuntimeFailure(ModuleState activation, String moduleId,
-                                                String message, Throwable cause) {
-            return new InstallResult(false, packages, message, requiresConfirmation,
-                    packagesToInstall, packagesToReplace, true, activation,
-                    FailedStage.RUNTIME, moduleId, cause);
-        }
-
-        /** The files and the requested activation both succeeded. */
-        public InstallResult withActivation(ModuleState activation) {
-            return new InstallResult(success, packages, error, requiresConfirmation,
-                    packagesToInstall, packagesToReplace, installed, activation,
-                    failedStage, moduleId, cause);
-        }
-
-        public boolean success() { return success; }
-        public List<String> packages() { return packages; }
-        public String error() { return error; }
-        public boolean requiresConfirmation() { return requiresConfirmation; }
-        public List<String> packagesToInstall() { return packagesToInstall; }
-        public List<String> packagesToReplace() { return packagesToReplace; }
-        /** @return {@code true} when stage 2 committed the files. */
-        public boolean installed() { return installed; }
-        /** @return persisted activation outcome, or {@code null} before stage 3. */
-        public ModuleState activation() { return activation; }
-        /** @return failing stage, or {@code null} on success. */
-        public FailedStage failedStage() { return failedStage; }
-        /** @return module that failed activation, or {@code null}. */
-        public String moduleId() { return moduleId; }
-        public Throwable cause() { return cause; }
-
-        /** APT-style replacement question for command user interfaces. */
-        public String confirmationMessage() {
-            return "Deseas instalar estos paquetes?: " + String.join(", ", packagesToInstall)
-                    + "\n  Reemplazarán a: " + String.join(", ", packagesToReplace);
-        }
-    }
-
-    public static class RemoveResult {
-        private final boolean success;
-        private final String packageName;
-        private final String error;
-
-        public RemoveResult(boolean success, String packageName, String error) {
-            this.success = success;
-            this.packageName = packageName;
-            this.error = error;
-        }
-
-        public boolean success() { return success; }
-        public String packageName() { return packageName; }
-        public String error() { return error; }
-    }
 }

@@ -46,8 +46,8 @@
   unloads modules. The manager only commits files and status; the runtime
   observes the committed result.
 - **No package format or parser definitions** — `manager-spi` defines them.
-- **No platform wiring** — `host-bukkit`/`host-fabric` construct `SuiteRuntime`,
-  which constructs `ManagerFacade`.
+- **No platform wiring** — `host-bukkit`/`host-fabric` construct `SuiteRuntime`;
+  `ManagerBootstrap` selects installed manager packages or the embedded seed.
 
 ---
 
@@ -58,6 +58,7 @@
 | `core-api` | Compile | `PluginLogger` and base domain types |
 | `manager-spi` | Compile | Manifests, repository config, versions, package metadata |
 | `manager-core` | Compile | `PackageInstaller`, `LocalPackageDatabase`, `PackageJournal` |
+| `gson`, `okhttp` | Compile | Repository/index HTTP and JSON; bundled in `moduleFatJar` for seed/package isolation |
 
 `manager-apt` no longer depends on `kernel`: discovery by classpath was removed
 in F7.
@@ -68,7 +69,7 @@ in F7.
 
 | Consumer | Usage |
 |----------|-------|
-| `suite-runtime` | `PackageRuntime` installs, removes and hot-upgrades packages |
+| `suite-runtime` | `ManagerBootstrap` loads this package through `PackageManagerProvider`; `PackageRuntime` drives package operations |
 | `host-bukkit` / `host-fabric` | Indirectly through `SuiteRuntime` |
 
 ---
@@ -77,7 +78,8 @@ in F7.
 
 | Component | Role |
 |-----------|------|
-| `ManagerFacade` | Single entry point: repo + package operations and updates |
+| `ManagerFacade` | `PackageManager` implementation: repo + package operations and updates |
+| `ManagerFacadeProvider` | `META-INF/services` provider discovered by `ManagerBootstrap` |
 | `RepositoryManager` | Index refresh/cache and candidate selection (`UpdateResult`, `PackageCandidate`) |
 | `DependencyResolver` | Install/upgrade/fix-broken plans (`ResolutionPlan`, `PlanStep`, `ResolutionIssue`) |
 | `AptInstaller` | Stage-1 download/cache, batch commit and cache cleanup |
@@ -117,6 +119,7 @@ The package-level outcome is persisted in `manager/runtime/modules.status` under
 
 ## 7. Entry Points
 
+- `ManagerFacadeProvider.create(...)` → `ManagerFacade`
 - `ManagerFacade.initialize()`
 - `ManagerFacade.repoUpdate()` / `repoInstall(...)` / `repoUpgrade()` /
   `repoFixBroken()` / `repoRemove(...)` / `cacheClean()`

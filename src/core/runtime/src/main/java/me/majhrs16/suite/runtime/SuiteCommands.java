@@ -12,8 +12,9 @@ import me.majhrs16.suite.api.command.CommandRegistry;
 import me.majhrs16.suite.api.command.CommandSpec;
 import me.majhrs16.suite.api.runtime.ModuleState;
 import me.majhrs16.suite.api.spi.PresetService;
-import me.majhrs16.suite.manager.apt.AptInstaller;
+import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.PackageEntry;
+import me.majhrs16.suite.manager.spi.RemoveResult;
 
 /**
  * Built-in package commands registered in the neutral command tree.
@@ -212,7 +213,7 @@ final class SuiteCommands {
                     String name = context.requireArg(0);
                     String version = context.arg(1) == null ? "any" : context.arg(1);
                     String channel = context.arg(2) == null ? "stable" : context.arg(2);
-                    AptInstaller.RemoveResult result =
+                    RemoveResult result =
                             runtime.removeFromRepositories(name, version, channel, false);
                     context.reply(result.success()
                             ? "Eliminado: " + result.packageName()
@@ -320,7 +321,7 @@ final class SuiteCommands {
                 .build();
     }
 
-    private static void reportInstall(CommandContext context, AptInstaller.InstallResult result) {
+    private static void reportInstall(CommandContext context, InstallResult result) {
         if (result.requiresConfirmation()) {
             context.reply(result.confirmationMessage());
             return;

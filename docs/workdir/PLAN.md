@@ -43,6 +43,12 @@ Estado verificado:
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe;
   Velocity compila y pasa tests de paquete. No hay E2E real; cualquier combinación no listada es
   **desconocida**.
+- **Bootstrap y manager (ADR-042/ADR-043):** taxonomía `/src` y nombres `host-*` aplicados. El
+  JAR del host contiene bootstrap mínimo y seed embebido `manager-spi`/`manager-core`/`manager-apt`
+  con `SHA256SUMS`, sin features, con relocalización, servicios fusionados, build reproducible y
+  guard de empaquetado. El arranque prioriza manager instalado validando estado/hashes; fallo
+  instalado es explícito y nunca cae al seed. Actualizaciones de manager o `host-*` usan las etapas
+  normales y quedan `RESTART_REQUIRED`.
 - **Cobertura:** objetivo ≥ 70 % en producción y ≥ 90 % en SPI/API pública. El snapshot y los gaps
   vigentes se regeneran con `tools/project-metrics/`.
 - **Auditoría vigente:** `docs/workdir/AUDITORIA.md` contiene la auditoría agéntica vigente; las
@@ -52,7 +58,6 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **EST-1 — bootstrap, nombres y taxonomía** | ADR-043 aplicado (taxonomía `/src`, nombres `host-*`, `inworld` migrado a `sync-bukkit`/`sync-fabric`); ADR-042 pendiente | Implementar bootstrap/seed y actualización normal (ADR-042) | Orden de consolidación (ADR-046) | ADR-042/ADR-043 |
 | **STG-1 — storage-core/storage** | Documentado ADR-044; sin implementar | Contratos neutrales y backend YAML/JSON | Orden de consolidación (ADR-046) | ADR-044; `docs/prompts/diseno/storage-module.md` |
 | **SYN-1 — ingreso sync** | Documentado ADR-045; sin implementar | `MessageOrigin` genérico, anti-eco y ACK | Orden de consolidación (ADR-046) | ADR-045; `docs/prompts/diseno/sync-ingress.md` |
 | **VM-1 — bloques hardware** | Documentado ADR-040; sin implementar | Separar bloques de VM y capa suite con tests | Orden de consolidación (ADR-046) | ADR-040; `docs/prompts/diseno/iflow-vm-blocks.md` |
@@ -89,19 +94,16 @@ de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR
 La consolidación precede a cualquier feature nueva (ADR-046). Los planes siguientes siguen
 **documentados, sin implementar** y no autorizan por sí solos cambios de código:
 
-1. **EST-1 — bootstrap, nombres y taxonomía:** taxonomía `/src` y nombres `host-*` aplicados
-   (ADR-043); falta JAR final con bootstrap/manager/apt/dpkg y sin features, seed embebido con
-   prioridad instalado > seed y actualización normal (ADR-042). Referencia: ADR-042/ADR-043.
-2. **STG-1 — configuración modular:** `storage-core` neutral y módulo `storage` con backend YAML o
+1. **STG-1 — configuración modular:** `storage-core` neutral y módulo `storage` con backend YAML o
    JSON, una fuente de verdad y cambio explícito. Referencia: ADR-044 y
    `docs/prompts/diseno/storage-module.md`.
-3. **SYN-1 — ingreso sync común:** el bus ya es bidireccional; generalizar `MessageOrigin`, exclusión
+2. **SYN-1 — ingreso sync común:** el bus ya es bidireccional; generalizar `MessageOrigin`, exclusión
    del origen, entrega local, dedup/ACK y nombre de conector. Referencia: ADR-045 y
    `docs/prompts/diseno/sync-ingress.md`.
-4. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
+3. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
    memoria/MMU/MMIO, bus/IRQ y ROM/loader; integración TextFormatter separada. Referencia: ADR-040 y
    `docs/prompts/diseno/iflow-vm-blocks.md`.
-5. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
+4. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
    pruebas; no altera ADR-037/ADR-038 antes de su fase. Referencia: ADR-041 y
    `docs/prompts/diseno/iflow-vm-blocks.md`.
 

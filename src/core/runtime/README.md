@@ -14,8 +14,15 @@
 - **Host** — `ModuleHost` y `DefaultModuleContext` entregan a cada módulo su
   `PluginLogger`, su directorio `config/<module>/`, su `ServiceRegistry` y sus
   recursos.
-- **Paquetes** — `PackageRuntime` conecta el Manager (`manager-core`/`manager-apt`)
-  con la activación; aplica los cambios de paquete y conserva el estado.
+- **Paquetes** — `PackageRuntime` conecta el Manager (`PackageManager` SPI) con la
+  activación; aplica los cambios de paquete y conserva el estado. Los paquetes
+  `manager-spi`/`manager-core`/`manager-apt` y `host-*` se marcan
+  `RESTART_REQUIRED` al actualizarse: sus clases no se cambian en caliente.
+- **Bootstrap del manager** — `ManagerBootstrap` lee `library/status`; si hay
+  manager instalado valida inventario/hashes y lo carga con classloader aislado.
+  Si no existe, verifica `SHA256SUMS` y arranca el seed embebido en
+  `META-INF/suite/seed/` del JAR del runtime/host. Un manager instalado incompleto,
+  corrupto o sin `PackageManagerProvider` falla explícitamente y nunca cae al seed.
 - **Comandos** — `SuiteCommands`, `RuntimeCommandRegistry`, `CommandRootConfig` y
   `RootCommand` construyen el árbol raíz desde `config/suite/commands.yml`.
 - **Configuración** — `DefaultConfigInstaller` instala los defaults que falten y
@@ -49,7 +56,8 @@
 |------------|------|--------|
 | `core-api`, `core-render` | Compile | Contratos neutrales y puertos de render |
 | `host`, `kernel` | Compile | Pipeline y resolución del grafo |
-| `manager-spi`, `manager-core`, `manager-apt` | Compile | Instalación y estado de paquetes |
+| `manager-spi` | Compile | Contrato `PackageManager` y resultados; runtime no enlaza implementaciones |
+| `manager-core`, `manager-apt` | Test only | Fixtures directos de instalación; producción usa seed o paquete instalado |
 | `snakeyaml` | Compile | `commands.yml` y `storage.yml` |
 | Features (`textformatter`, `chattranslator`, `iflow-*`, `sync-*`, `observability`, `presets`, `tester`) | Test only | Fixtures de activación; no están en producción |
 
@@ -66,6 +74,7 @@
 | Component | Role |
 |-----------|------|
 | `SuiteRuntime` | Fachada de arranque, recarga, activación, parada y debug opt-in |
+| `ManagerBootstrap` | Resolución instalado > seed, validación de hashes y classloader aislado |
 | `ModuleHost` / `DefaultModuleContext` | Contexto neutral entregado a cada módulo |
 | `ModuleClassLoader` | Carga aislada de los JARs de módulo |
 | `PackageRuntime` | Aplica cambios de paquete y activa/desactiva módulos |
