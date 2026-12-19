@@ -1,71 +1,73 @@
 date,family,score,reason,juez
-2026-08-14,documentacion,15,doc/src=0.03 y 47 de 48 modulos con doc=0 - documentacion practicamente inexistente pese a los commits docs(ADR),opencode-agent
-2026-08-14,implementacion_real,55,8440 LOC y public_api=494 con stubs=0 y bare_catch=0 - pero solo 41 test_annotations y los commits del dia son docs(ADR) y baseline,opencode-agent
-2026-08-15,documentacion,16,doc/src=0.04 y 47 de 48 modulos sin doc; solo se toca ADR.md,opencode-agent
-2026-08-15,implementacion_real,53,mismo codigo que el corte previo (src_loc=8440 stubs=0) sin cambios reales - el unico commit es docs de estado F0-F5,opencode-agent
-2026-08-16,documentacion,34,salto a doc/src=0.07 con 9 .md tocados y 6 ficheros en docs/ pero 46 de 48 modulos siguen con doc=0,opencode-agent
-2026-08-16,implementacion_real,68,salto a 22708 LOC y 252 ficheros con stubs=0 bare_catch=0 y 212 tests - commits fix(web-editor) P0 y mono-repo de 17 modulos,opencode-agent
-2026-08-25,documentacion,40,doc/src=0.12 con 9 ficheros doc y 5 .md tocados aunque 46 de 48 modulos carecen de doc,opencode-agent
-2026-08-25,implementacion_real,62,17039 LOC con stubs=0 y todo/fixme=0 pero retrocede en tamano - los commits del dia son solo docs(FASE C/T/5),opencode-agent
-2026-08-26,documentacion,41,doc/src=0.12 con 11 ficheros doc e historial de sesiones; persisten 46 de 48 modulos sin doc,opencode-agent
-2026-08-26,implementacion_real,63,17315 LOC con stubs=0 y 214 tests - commit real test(FASE T) de cobertura con umbrales,opencode-agent
-2026-08-29,documentacion,32,0 ficheros .md tocados hoy mientras src crece a 18583 - documentacion desincronizada con 46 de 48 modulos sin doc,opencode-agent
-2026-08-29,implementacion_real,63,18583 LOC con 1 stub en 18395 LOC (despreciable) - commit feat de refactor de transport y fabric host,opencode-agent
-2026-09-01,documentacion,38,doc/src=0.11 con 12 ficheros y PLAN/NEW-FEATURES actualizados pero 46 de 48 modulos sin doc,opencode-agent
-2026-09-01,implementacion_real,64,20076 LOC con 1 stub y bare_catch=2 - feat real de channel type system y modulo tester,opencode-agent
-2026-09-02,documentacion,45,9 .md tocados y reorganizacion en historial elevan doc a 13 ficheros aunque 46 de 48 modulos siguen con doc=0,opencode-agent
-2026-09-02,implementacion_real,62,mismo codigo (20076 LOC stubs=1) - los 6 commits del dia son docs de limpieza de README/PLAN,opencode-agent
-2026-09-06,documentacion,42,doc/src sube a 0.13 con 14 ficheros pero solo 2 .md tocados y 46 de 48 modulos sin doc,opencode-agent
-2026-09-06,implementacion_real,61,codigo congelado (20076 LOC stubs=1) - un unico commit docs de PLAN con resultados Fase 2 A1-A5,opencode-agent
-2026-09-07,documentacion,43,doc/src=0.13 con 14 ficheros y PROMPT_NOW actualizado en varios commits pero 46 de 48 modulos con doc=0,opencode-agent
-2026-09-07,implementacion_real,65,20296 LOC con 1 stub - feat(iflow) motor de reglas F6 y feat(fabric-host) F4 funcional,opencode-agent
-2026-09-10,documentacion,44,doc/src=0.13 y comment/src sube a 0.09; 46 de 48 modulos siguen sin doc,opencode-agent
-2026-09-10,implementacion_real,66,21236 LOC con 1 stub y error_handling=183 - feat(iflow) transform real F7+ y Permisos/PAPI en SpEL,opencode-agent
-2026-09-11,documentacion,52,doc/src=0.16 con 20 ficheros y 7 .md tocados (specs y research) pero 46 de 48 modulos con doc=0,opencode-agent
-2026-09-11,implementacion_real,70,salto a 25854 LOC y public_api=1013 con 1 stub - feat(web-editor) y feat(extension) F11 con ExtensionManager,opencode-agent
-2026-09-12,documentacion,46,doc/src baja a 0.14 con un solo .md tocado (PROMPT_NOW) y 46 de 48 modulos sin doc,opencode-agent
-2026-09-12,implementacion_real,72,29096 LOC con 1 stub pero todo/fixme sube a 11 y bare_catch=6 - 4 feats F12-F15 (manager/presets/sync/inworld),opencode-agent
-2026-09-13,documentacion,62,doc/src salta a 0.41 con 38 ficheros wiki y 21 .md tocados pero 45 de 48 modulos siguen con doc=0,opencode-agent
-2026-09-13,implementacion_real,71,32399 LOC con 4 stubs y semgrep ERROR=1 - el dia es de fix de auditoria C1-C5 mas que de features,opencode-agent
-2026-09-14,documentacion,61,doc/src=0.41 con 38 ficheros doc; solo 2 .md tocados y 45 de 48 modulos con doc=0,opencode-agent
-2026-09-14,implementacion_real,74,32749 LOC con stubs=1 - feat(manager) SHA256 real y Dependency/Version Resolver mas fix(security) SpEL sandbox,opencode-agent
-2026-09-15,documentacion,64,doc/src=0.49 (maximo del periodo) con 40 ficheros pero 45 de 48 modulos siguen sin doc,opencode-agent
-2026-09-15,implementacion_real,74,32793 LOC estable con stubs=1 y 299 tests - feat(manager) M5 manifest validation y compile fixes,opencode-agent
-2026-09-16,documentacion,62,doc/src=0.49 estable con 40 ficheros; un unico .md tocado y 45 de 48 modulos con doc=0,opencode-agent
-2026-09-16,implementacion_real,72,codigo casi congelado (32845 LOC stubs=1) - los dos commits del dia son el mismo compile fix,opencode-agent
-2026-09-24,documentacion,58,237 .md tocados pero doc_loc cae a 13138 (doc/src=0.37) y 45 de 48 modulos siguen sin doc,opencode-agent
-2026-09-24,implementacion_real,76,35270 LOC con stubs=1 pero pmd sube a 845 en 28 modulos y semgrep ERROR=1 - feat de cache/dedup de traduccion,opencode-agent
-2026-09-25,documentacion,55,doc/src baja a 0.36 con 30 ficheros y solo 4 .md tocados; 45 de 48 modulos con doc=0,opencode-agent
-2026-09-25,implementacion_real,74,mismo codigo (35270 LOC stubs=1) - commits docs de merge PLAN y revert de CHANGELOG sin release,opencode-agent
-2026-09-26,documentacion,76,gran avance - modulos con doc=0 bajan a 16 de 48 con 60 ficheros y CodeGuide para todos los modulos (doc/src=0.44),opencode-agent
-2026-09-26,implementacion_real,76,37998 LOC con 1 stub y 376 tests - feat Rules Graph Editor real pese a pmd=1035,opencode-agent
-2026-09-28,documentacion,77,doc/src=0.45 con 59 ficheros y 24 .md tocados; modulos sin doc bajan a 17 de 48,opencode-agent
-2026-09-28,implementacion_real,77,41172 LOC con 1 stub y error_handling=407 - commit de resolucion de todos los hallazgos de auditoria P0-P3,opencode-agent
-2026-10-02,documentacion,72,doc/src=0.43 con 59 ficheros pero solo 2 .md tocados y 17 de 48 modulos sin doc,opencode-agent
-2026-10-02,implementacion_real,78,42533 LOC con 1 stub y 22 interfaces - feat fabric-host complete junto a fixes de auditoria,opencode-agent
-2026-10-03,documentacion,66,0 .md tocados hoy mientras src crece a 43325 - doc estancada con 17 de 48 modulos sin doc,opencode-agent
-2026-10-03,implementacion_real,80,43325 LOC con 1 stub y error_handling=452 - feat Telegram sink y fixes reales de SSRF/SpEL sandbox,opencode-agent
-2026-10-04,documentacion,72,6 .md sincronizados con el estado fabric-host; doc/src=0.42 con 17 de 48 modulos sin doc,opencode-agent
-2026-10-04,implementacion_real,78,mismo codigo (43325 LOC stubs=1) - el dia es solo docs que afirman fabric-host COMPILA,opencode-agent
-2026-10-05,documentacion,73,6 .md sync con estado production-ready y doc/src=0.42 pero 17 de 48 modulos siguen sin doc,opencode-agent
-2026-10-05,implementacion_real,80,43687 LOC con 1 stub y 387 tests - fix real de todos los hallazgos AUDITORIA B-01 y TXF-001..008,opencode-agent
-2026-10-08,documentacion,67,sin .md tocados hoy (solo 1 commit de auditoria) con 17 de 48 modulos sin doc y doc/src=0.42,opencode-agent
-2026-10-08,implementacion_real,79,43710 LOC con 1 stub - cierra items M-07 de AUDITORIA pero sin features nuevas,opencode-agent
-2026-10-09,documentacion,70,README reescrito y 6 .md sincronizados; doc/src cae a 0.38 con 17 de 48 modulos sin doc,opencode-agent
-2026-10-09,implementacion_real,80,44081 LOC con todo/fixme bajando a 3 y 1 stub - fix de hallazgos TXF-ZIP y reescritura de README,opencode-agent
-2026-10-10,documentacion,65,modulos sin doc empeoran a 19 de 48 pese a 5 .md tocados y src creciendo a 47344,opencode-agent
-2026-10-10,implementacion_real,76,crecimiento a 47344 LOC pero stubs suben a 7 (manager-apt 6/1889) - reimplementacion del Manager en curso,opencode-agent
-2026-10-11,documentacion,62,solo auditoria tocada (2 .md) y 19 de 48 modulos sin doc - la doc no acompana los fixes,opencode-agent
-2026-10-11,implementacion_real,78,47718 LOC con stubs bajando a 2 (manager-apt 1/2070) - fix TXF-AUD-001..006 reales (SSRF/TransactionLog/fat-jar),opencode-agent
-2026-10-12,documentacion,64,3 .md sincronizados (README; RELEASE_NOTES; wiki) pero 19 de 48 modulos siguen sin doc,opencode-agent
-2026-10-12,implementacion_real,79,48297 LOC y 453 tests con stubs=2 - feat T5 reproducible builds y S6 verificacion de dependencias SHA256,opencode-agent
-2026-10-13,documentacion,68,reorganizacion con 18 .md tocados eleva doc/src a 0.43 aunque 19 de 48 modulos carecen de doc,opencode-agent
-2026-10-13,implementacion_real,78,mismo codigo (48297 LOC stubs=2) - un unico commit docs de reorganizacion de directorios,opencode-agent
-2026-10-15,documentacion,69,doc/src=0.40 con 66 ficheros y 8 .md tocados; modulos sin doc 18 de 48,opencode-agent
-2026-10-15,implementacion_real,74,salto a 55707 LOC y 684 tests pero stubs suben a 11 (iflow 9/7943) por reescritura de VM en curso,opencode-agent
-2026-10-16,documentacion,70,69 ficheros doc y 8 .md tocados (READMEs de iflow) con doc/src=0.40 y 18 de 48 modulos sin doc,opencode-agent
-2026-10-16,implementacion_real,74,56734 LOC con 11 stubs (iflow 9/8355) - el dia mezcla toolchain iflow y docs de HOST ABI v2,opencode-agent
-2026-10-17,documentacion,71,doc/src=0.40 con 7 .md tocados y comment/src=0.11; persisten 18 de 48 modulos sin doc,opencode-agent
-2026-10-17,implementacion_real,75,59887 LOC con stubs bajando a 9 (iflow 7/11276) - feat servicios HOST y perf de pagina copy-on-write,opencode-agent
-2026-10-18,documentacion,72,71 ficheros doc con 7 .md tocados y modulos sin doc bajan a 17 de 48 (doc/src=0.39),opencode-agent
-2026-10-18,implementacion_real,76,63787 LOC y 892 tests con 10 stubs y semgrep ERROR=2 - feat de BIOS iflow y analizadores reales de metrics,opencode-agent
+2026-08-14,documentacion,18,doc/src=0.03 con 48 de 49 modulos sin doc y solo 2 .md tocados; documentacion casi inexistente pese a ADR y baseline,opencode-agent
+2026-08-14,implementacion_real,45,8440 LOC y public_api=494 con stubs=0 pero solo 41 test_annotations y pmd=95; base funcional parcial,opencode-agent
+2026-08-15,documentacion,18,doc/src=0.04 con 48 de 49 modulos sin doc y 1 .md tocado; lagunas casi totales,opencode-agent
+2026-08-15,implementacion_real,46,8440 LOC con public_api=494 y stubs=0; 41 test_annotations y semgrep=4 mantienen implementacion parcial,opencode-agent
+2026-08-16,documentacion,28,doc/src sube a 0.07 con 9 .md tocados pero 47 de 49 modulos siguen sin doc,opencode-agent
+2026-08-16,implementacion_real,58,22708 LOC con public_api=968 y 212 test_annotations y stubs=0; pmd=206 y semgrep=9 lastran solidez,opencode-agent
+2026-08-25,documentacion,32,doc/src=0.12 con 5 .md tocados y 47 de 49 modulos sin doc; mejora insuficiente,opencode-agent
+2026-08-25,implementacion_real,55,17039 LOC con public_api=542 y 205 test_annotations pero semgrep=7 y pmd=147; implementacion mixta,opencode-agent
+2026-08-26,documentacion,30,doc/src=0.12 con solo 3 .md tocados y 47 de 49 modulos sin doc; estancada,opencode-agent
+2026-08-26,implementacion_real,56,17315 LOC con 214 test_annotations y stubs=0; pmd=149 y semgrep=7 indican flecos,opencode-agent
+2026-08-29,documentacion,25,doc/src=0.11 con 0 .md tocados hoy y 47 de 49 modulos sin doc; documentacion inactiva,opencode-agent
+2026-08-29,implementacion_real,55,18583 LOC con 217 test_annotations pero aparece stubs=1 y pmd=232; funcional con deuda,opencode-agent
+2026-09-01,documentacion,30,doc/src=0.11 con 2 .md tocados y 47 de 49 modulos sin doc; lagunas importantes,opencode-agent
+2026-09-01,implementacion_real,55,20076 LOC con 222 test_annotations y stubs=1; bare_catch=2 y semgrep=7,opencode-agent
+2026-09-02,documentacion,35,doc/src=0.12 con 9 .md tocados y 47 de 49 modulos sin doc; documentacion parcial,opencode-agent
+2026-09-02,implementacion_real,56,20076 LOC con 222 test_annotations y stubs=1; pmd=324 y bare_catch=2 lastran calidad,opencode-agent
+2026-09-06,documentacion,34,doc/src=0.13 con 2 .md tocados y 47 de 49 modulos sin doc; mejora marginal,opencode-agent
+2026-09-06,implementacion_real,56,20076 LOC con 222 test_annotations y stubs=1; semgrep=7 y pmd=324 sin cambios,opencode-agent
+2026-09-07,documentacion,32,doc/src=0.13 con 1 .md tocado y 47 de 49 modulos sin doc; documentacion escasa,opencode-agent
+2026-09-07,implementacion_real,56,20296 LOC con 222 test_annotations y stubs=1; pmd=324 refleja deuda persistente,opencode-agent
+2026-09-10,documentacion,32,doc/src=0.13 con 1 .md tocado y 47 de 49 modulos sin doc; sin avance documental real,opencode-agent
+2026-09-10,implementacion_real,57,21236 LOC con public_api=751 y 222 test_annotations; stubs=1 y semgrep=7,opencode-agent
+2026-09-11,documentacion,38,doc/src=0.16 con 7 .md tocados pero 47 de 49 modulos sin doc; parcial,opencode-agent
+2026-09-11,implementacion_real,58,25854 LOC con public_api=1013 y 230 test_annotations; todo/fixme=4 y semgrep=14,opencode-agent
+2026-09-12,documentacion,32,doc/src=0.14 con 1 .md tocado y 47 de 49 modulos sin doc; retrocede frente a 0.16,opencode-agent
+2026-09-12,implementacion_real,57,29096 LOC con 233 test_annotations pero todo/fixme=11 y bare_catch=6; deuda creciente,opencode-agent
+2026-09-13,documentacion,55,doc/src=0.41 con 21 .md tocados y wiki activa pero 46 de 49 modulos sin doc,opencode-agent
+2026-09-13,implementacion_real,55,32399 LOC con 295 test_annotations pero stubs=4 y semgrep ERROR=1; inestable,opencode-agent
+2026-09-14,documentacion,52,doc/src=0.41 con solo 2 .md tocados y 46 de 49 modulos sin doc; volumen alto pero poco mantenido,opencode-agent
+2026-09-14,implementacion_real,58,32749 LOC con 299 test_annotations y stubs=1; semgrep ERROR=1 y pmd=721,opencode-agent
+2026-09-15,documentacion,54,doc/src=0.49 con 2 .md tocados pero 46 de 49 modulos sin doc; ratio alto con cobertura modular nula,opencode-agent
+2026-09-15,implementacion_real,58,32793 LOC con 299 test_annotations y stubs=1; semgrep ERROR=1 y pmd=748,opencode-agent
+2026-09-16,documentacion,52,doc/src=0.49 con 1 .md tocado y 46 de 49 modulos sin doc; documentacion casi estatica,opencode-agent
+2026-09-16,implementacion_real,59,32845 LOC con 299 test_annotations y stubs=1; pmd=755 y semgrep ERROR=1,opencode-agent
+2026-09-24,documentacion,58,doc/src=0.37 con 24 .md tocados pero 46 de 49 modulos sin doc; documentacion activa y ratio menor,opencode-agent
+2026-09-24,implementacion_real,58,35270 LOC con 310 test_annotations y stubs=1; semgrep=25 con ERROR=1 y pmd=845,opencode-agent
+2026-09-25,documentacion,55,doc/src=0.36 con 4 .md tocados y 46 de 49 modulos sin doc; actividad documental baja,opencode-agent
+2026-09-25,implementacion_real,58,35270 LOC con 310 test_annotations y stubs=1; pmd=845 y semgrep ERROR=1 persisten,opencode-agent
+2026-09-26,documentacion,68,doc/src=0.44 con 42 .md tocados y modulos sin doc bajan a 17 de 49; buen avance,opencode-agent
+2026-09-26,implementacion_real,61,37998 LOC con 376 test_annotations y stubs=1; semgrep ERROR=2 y pmd=1035,opencode-agent
+2026-09-28,documentacion,69,doc/src=0.45 con 24 .md tocados y 18 de 49 modulos sin doc; documentacion buena con lagunas,opencode-agent
+2026-09-28,implementacion_real,61,41172 LOC con public_api=1455 y 372 test_annotations; stubs=1 y semgrep ERROR=1,opencode-agent
+2026-10-02,documentacion,62,doc/src=0.43 con 2 .md tocados y 18 de 49 modulos sin doc; cobertura modular estancada,opencode-agent
+2026-10-02,implementacion_real,62,42533 LOC con 378 test_annotations y stubs=1; semgrep ERROR=1 y pmd=1223,opencode-agent
+2026-10-03,documentacion,58,doc/src=0.42 con 0 .md tocados y 18 de 49 modulos sin doc; documentacion sin mantenimiento diario,opencode-agent
+2026-10-03,implementacion_real,63,43325 LOC con 382 test_annotations y stubs=1; pmd=1240 y semgrep ERROR=1,opencode-agent
+2026-10-04,documentacion,63,doc/src=0.42 con 6 .md tocados y 18 de 49 modulos sin doc; actualizacion parcial,opencode-agent
+2026-10-04,implementacion_real,63,43325 LOC con 382 test_annotations y stubs=1; pmd=1240 sin mejora clara,opencode-agent
+2026-10-05,documentacion,64,doc/src=0.42 con 6 .md tocados y 18 de 49 modulos sin doc; buena actividad con lagunas,opencode-agent
+2026-10-05,implementacion_real,64,43687 LOC con 387 test_annotations y stubs=1; semgrep ERROR=1 y pmd=1247,opencode-agent
+2026-10-08,documentacion,59,doc/src=0.42 con 0 .md tocados y 18 de 49 modulos sin doc; documentacion inactiva,opencode-agent
+2026-10-08,implementacion_real,64,43710 LOC con 387 test_annotations y stubs=1; pmd=1249 y semgrep ERROR=1,opencode-agent
+2026-10-09,documentacion,61,doc/src=0.38 con 6 .md tocados y 18 de 49 modulos sin doc; ratio baja y cobertura modular no crece,opencode-agent
+2026-10-09,implementacion_real,66,44081 LOC con 387 test_annotations y todo/fixme=3; stubs=1 pero persiste semgrep ERROR=1,opencode-agent
+2026-10-10,documentacion,58,doc/src=0.38 con 5 .md tocados y 20 de 49 modulos sin doc; retroceso en cobertura modular,opencode-agent
+2026-10-10,implementacion_real,58,47344 LOC con 442 test_annotations pero stubs suben a 7 y pmd=1351; reimplementacion incompleta,opencode-agent
+2026-10-11,documentacion,55,doc/src=0.38 con 2 .md tocados y 20 de 49 modulos sin doc; documentacion escasa,opencode-agent
+2026-10-11,implementacion_real,62,47718 LOC con 448 test_annotations y stubs=2; semgrep ERROR=1 y pmd=1398,opencode-agent
+2026-10-12,documentacion,58,doc/src=0.38 con 3 .md tocados y 20 de 49 modulos sin doc; documentacion parcial,opencode-agent
+2026-10-12,implementacion_real,63,48297 LOC con 453 test_annotations y stubs=2; semgrep ERROR=1 y pmd=1403,opencode-agent
+2026-10-13,documentacion,64,doc/src=0.43 con 18 .md tocados pero 20 de 49 modulos sin doc; reorganizacion documental buena,opencode-agent
+2026-10-13,implementacion_real,63,48297 LOC con 453 test_annotations y stubs=2; pmd=1403 y semgrep ERROR=1,opencode-agent
+2026-10-15,documentacion,62,doc/src=0.40 con 8 .md tocados y 19 de 49 modulos sin doc; documentacion activa con lagunas,opencode-agent
+2026-10-15,implementacion_real,63,55707 LOC con 684 test_annotations pero stubs suben a 11 y semgrep ERROR=1; reescritura VM incompleta,opencode-agent
+2026-10-16,documentacion,63,doc/src=0.40 con 8 .md tocados y 19 de 49 modulos sin doc; actividad estable,opencode-agent
+2026-10-16,implementacion_real,65,56734 LOC con 716 test_annotations pero stubs=11 y semgrep ERROR=1; deuda de reescritura,opencode-agent
+2026-10-17,documentacion,62,doc/src=0.40 con 7 .md tocados y 19 de 49 modulos sin doc; sin cerrar documentacion modular,opencode-agent
+2026-10-17,implementacion_real,68,59887 LOC con 815 test_annotations y stubs bajan a 9; semgrep ERROR=1 y pmd=1523,opencode-agent
+2026-10-18,documentacion,63,doc/src=0.39 con 7 .md tocados y 18 de 49 modulos sin doc; documentacion buena pero incompleta,opencode-agent
+2026-10-18,implementacion_real,69,63787 LOC con 892 test_annotations y stubs=10; semgrep ERROR=2 y pmd=1536,opencode-agent
+2026-10-19,documentacion,66,doc/src=0.39 con 46 .md tocados y 17 de 49 modulos sin doc; gran actividad documental pero brecha modular persiste,opencode-agent
+2026-10-19,implementacion_real,70,64121 LOC con 897 test_annotations y stubs=10; correcciones P0 de seguridad pero pmd=1536 y semgrep ERROR=2,opencode-agent
