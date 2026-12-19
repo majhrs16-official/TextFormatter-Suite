@@ -4,14 +4,13 @@
 
 ## Lectura obligatoria y compactación
 
-Antes de trabajar, lee completos:
+Antes de trabajar, lee completo:
 
 - `docs/prompts/contexto/philosophy.md`
-- `docs/workdir/PLAN.md`
 
-De `docs/workdir/ADR.md` lee el índice/encabezados y todas las ADR, enmiendas y contratos delegados aplicables a la tarea. Si la tarea modifica una decisión estructural, lee completas las ADR afectadas antes de editar.
+`docs/workdir/PLAN.md` y `docs/workdir/ADR.md` no se cargan automáticamente. Consulta `PLAN.md` cuando la tarea toque estado o planificación, y `ADR.md` (índice, ADR, enmiendas y contratos delegados aplicables) cuando la tarea toque una decisión estructural o sus contratos.
 
-Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer el contexto normativo aplicable. Como mínimo se leen completos `philosophy.md` y `PLAN.md`, y del ADR las secciones aplicables a la tarea. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. Solo después se continúa con el trabajo. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos.
+Siempre que se limpie el contexto de trabajo por compactación, la primera acción obligatoria es releer completo `docs/prompts/contexto/philosophy.md`. No se edita, ejecuta ni reanuda ninguna tarea hasta terminar esa lectura. `PLAN.md` y `ADR.md` no se releen por compactación: se consultan cuando la tarea los requiera. El resumen de compactación es una ayuda, no la autoridad: no sustituye la relectura de los documentos.
 
 `docs/workdir/AUDITORIA.md` no es lectura obligatoria: es el diagnóstico de la auditoría vigente y se consulta cuando el trabajo afecta a uno de sus hallazgos. Se edita solo mientras una auditoría **manual** está en curso; en una auditoría **agéntica**, o con el diagnóstico terminado, no se modifica: se reemplaza (véase «Documentación»).
 
