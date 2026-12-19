@@ -12,7 +12,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 
 **Problema que resuelve:** Los plugins de chat tradicionales mezclan formateo, traducción, permisos, sincronización cross-server y lógica de negocio en una única base de código acoplada a la plataforma (Bukkit/Fabric). TextFormatter Suite separa estas responsabilidades en módulos reemplazables, testeables en aislamiento y desplegables selectivamente.
 
-**Enfoque:** Núcleo puro Java (JDK 17/21, cero dependencias externas) + adaptadores de plataforma delgados (`spigot-host`, `fabric-host`) que implementan los puertos del núcleo. Los módulos de funcionalidad (`textformatter`, `iflow-16`, `iflow-32`, `iflow-wasm`, `iflow-firewall`, `gtranslate`, `ltranslate`, `sync-*`, `transport`, `observability`, `presets`, `manager-spi`, etc.) dependen de `core-api` y, cuando aplica, de contratos compartidos (`transport`, `messages`).
+**Enfoque:** Núcleo puro Java (JDK 17/21, cero dependencias externas) + adaptadores de plataforma delgados (`host-bukkit`, `host-fabric`) que implementan los puertos del núcleo. Los módulos de funcionalidad (`textformatter`, `iflow-16`, `iflow-32`, `iflow-wasm`, `iflow-firewall`, `gtranslate`, `ltranslate`, `sync-*`, `transport`, `observability`, `presets`, `manager-spi`, etc.) dependen de `core-api` y, cuando aplica, de contratos compartidos (`transport`, `messages`).
 
 **Lo que NO es:**
 - Un plugin único "todo en uno" listo para descargar y usar
@@ -38,8 +38,8 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Sync WebSocket** | ✅ Implementada y probada | SO_REUSEADDR, auth token, subscripciones, log streaming; 7 tests |
 | **Sync Velocity (proxy)** | ✅ Implementada y probada | Async queue, retry/backoff exponencial, métricas, health, dynamic discovery, mapping avanzado (regex, per-type); tests pasan. El E2E real en proxy Velocity es posterior a `1.0.0` |
 | **Sync Bus (pipeline unificado)** | ✅ Implementada y probada | `DefaultSyncBus`: deduplicación global, aislamiento por sink, retry/backoff, métricas; 18 tests de ciclo y entrega |
-| **Spigot/Paper adapter (`spigot-host`)** | ✅ Implementada y probada | Plugin `TextFormatterSuite`: bootstrap neutral, comandos con raíz configurable, fat-jar shadow; **compila con Paper API 1.21.4** |
-| **Fabric adapter (`fabric-host`)** | ⚠️ Compila (no probado en servidor real) | **COMPILA**: Fabric 1.21 + Fabric API 0.100.5, Brigadier, `ServerMessageEvents`, `ServerPlayConnectionEvents`, `ServerTickEvents`, death detection tick-based, claim mode configurable; **no probado en servidor real** |
+| **Spigot/Paper adapter (`host-bukkit`)** | ✅ Implementada y probada | Plugin `TextFormatterSuite`: bootstrap neutral, comandos con raíz configurable, fat-jar shadow; **compila con Paper API 1.21.4** |
+| **Fabric adapter (`host-fabric`)** | ⚠️ Compila (no probado en servidor real) | **COMPILA**: Fabric 1.21 + Fabric API 0.100.5, Brigadier, `ServerMessageEvents`, `ServerPlayConnectionEvents`, `ServerTickEvents`, death detection tick-based, claim mode configurable; **no probado en servidor real** |
 | **Module Manager (runtime)** | ✅ Núcleo y hot upgrade probados | Repositorios HTTP/file, resolver SemVer y dependencias, SHA-256 obligatorio, JARs versionados, classloader aislado, activación/desactivación real, hot upgrade con journal y detección de hilos/recursos/registros filtrados; un fallo de activación deja `ACTIVATION_FAILED` sin rollback de archivos; paquetes `DEPENDENCY` de terceros; `packages.list` es la metadata autoritativa; **no hay GitHub Releases públicos** (ver `PLAN.md`) |
 | **Observabilidad** | ✅ Implementada y probada | `/metrics` (Prometheus), Health checks (JVM, threads, sinks); 30 tests. `/debug/*` (auth por token, 127.0.0.1) vive en `host` y solo se arranca opt-in desde `SuiteRuntime` |
 | **Presets** | ✅ Catálogo y aplicación probados | Standard/RPG/Staff/Minimal, import/export YAML, aplicación real a `config/suite/` y `config/<module>/`, recarga de módulos activos mediante `/suite presets apply`; sin motor de ejecución |
@@ -47,7 +47,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Extensiones (SDK)** | ✅ Implementada y probada | `ExtensionModule`, `Extension`, `ExtensionContext`, `ModuleActivator`, Capability system, ejemplo cargado por `ModuleHost`; tests de contrato e integración |
 | **Web Editor** | ⚠️ Funcional con deuda visual/funcional | Tests unitarios (StateStore, model, validate, version labels) + harnesses integración (canvas, preview, import/export ZIP, i18n EN/ES, undo/redo, docking); `npm run check` verde, pero la UI **no se considera estable** |
 | **Config schema v2.2 (single-source)** | ✅ Sincronizado | `ConfigPath` enum → `paths.json`/`js/paths.js`/`js/model.js` via `ConfigSchemaGenerator`; `verifySchema` en CI (56 paths) |
-| **Dependency Verification** | ✅ Activa con excepciones documentadas | 44 lockfiles (root + 43 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `fabric-host` quedan fuera porque Loom remapea artefactos localmente |
+| **Dependency Verification** | ✅ Activa con excepciones documentadas | 44 lockfiles (root + 43 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `host-fabric` quedan fuera porque Loom remapea artefactos localmente |
 | **Security Sprint 3** | ✅ Controles implementados | Tokens en `Secret`/`char[]` con cierre explícito, MiniEscape 2 chars (`<`, `\`), PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), HTTPS obligatorio y origen validado en repositorios de paquetes, `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
 | **Tests E2E pipeline completo** | ❌ Pendiente | Chat → iFlow → format → delivery en servidor real; 12 tests E2E unitarios existen pero requieren servidor real para validación completa |
 | **GitHub Releases / publicación** | ❌ Denegado por decisión | No se publicarán releases ni tags mientras el proyecto siga en desarrollo; distribución vía source/build local. Ver [`docs/workdir/PLAN.md`](docs/workdir/PLAN.md) |
@@ -133,7 +133,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | Objetivo | Descripción |
 |----------|-------------|
 | **Separación real de responsabilidades** | Cada capacidad (formateo, routing, traducción, sync, observabilidad) es un módulo independiente con contrato SPI propio |
-| **Independencia de plataforma** | `core-api` y módulos funcionales son JDK-puro; solo `spigot-host`/`fabric-host` dependen de APIs de Minecraft |
+| **Independencia de plataforma** | `core-api` y módulos funcionales son JDK-puro; solo `host-bukkit`/`host-fabric` dependen de APIs de Minecraft |
 | **Extensibilidad sin fork** | Nuevos proveedores de traducción, sinks de sync, formateadores, reglas = implementar SPI + registrar en META-INF/services |
 | **Testabilidad** | Núcleo testeable sin servidor Minecraft; tests de integración con mocks; 1441 tests JVM en 42 módulos y suite JS unitaria (verificación local 2026-11-05) |
 | **Seguridad por defecto** | Tokens en `char[]`, MiniEscape completo, sin motor de expresiones inline, SSRF protection, SafeConstructor YAML |
@@ -194,7 +194,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `sync-socket` | TCP/UDP raw sinks, JSON línea/datagrama | ✅ Probado (14 tests) |
 | `sync-websocket` | WebSocket sync (SO_REUSEADDR, auth token, subs, log streaming) | ✅ Probado (7 tests) |
 | `sync-velocity-core` | Neutral Velocity sink — async queue, retry/backoff, métricas, health, dynamic discovery, mapping regex/per-type | ✅ Probado (11 tests) |
-| `sync-velocity` | Velocity plugin real — registro de canal, `PluginMessageEvent` y `sendPluginMessage` | ✅ Probado (8 tests) |
+| `host-velocity` / `sync-velocity-{proxy,client}` | Plugin Velocity y roles de proxy/cliente (ADR-039/043) | ⏳ Pendiente de implementación |
 
 ### Operación y extensibilidad
 | Módulo | Propósito | Estado |
@@ -205,7 +205,6 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `extension-api` | Extension SPI: `Extension`, `ExtensionContext`, `ExtensionModule`, Capability system | ✅ Probado |
 | `example-extension` | Demo de extensión como `ModuleActivator` cargada por `ModuleHost` | ✅ Probado |
 | `observability` | `/metrics` (Prometheus), Health checks (JVM, threads, sinks); 30 tests | ✅ Probado (30 tests) |
-| `inworld` | Signs, chests, books (WORLD/RADIUS), click/hover, caché + glosario | ✅ Probado (14 tests) |
 | `performance` | `PerformanceProfiler`, `HotspotDetector`, `CacheOptimizer`, `MemoryOptimizer` | ✅ Probado (7 tests) |
 | `loadtest` | JMH benchmarks + Gatling | ✅ Compila (35 tests) |
 | `tester` | 25 tests runtime automatizados (`/suite test full|stress|concurrency`), `PerformanceProfiler` | ✅ Probado |
@@ -213,10 +212,10 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 ### Adaptadores de plataforma
 | Módulo | Propósito | Estado |
 |--------|-----------|--------|
-| `spigot-host` | Plugin Bukkit/Paper (`TextFormatterSuitePlugin`): `SpigotActorDirectory`, `SpigotChatDelivery`, bootstrap neutral, raíz de comandos configurable, fat-jar shadow | ✅ Compilación y tests automatizados (21 tests) |
-| `fabric-host` | Mod Fabric (`TextFormatterSuiteMod`): `FabricActorDirectory`, `FabricChatDelivery`, Brigadier, Fabric events, death detection tick-based | ⚠️ Compila (10 tests Java; verificación Loom local; no probado en servidor real) |
-| `sync-bukkit` | Captura descargable de chat/join/quit/death en Spigot/Paper; listeners y despacho, sin vivir dentro de `spigot-host` | ✅ Probado (9 tests) |
-| `sync-fabric` | Captura descargable de chat/join/quit/death en Fabric; callbacks y tracker de muerte, sin vivir dentro de `fabric-host` | ✅ Probado (4 tests) |
+| `host-bukkit` | Plugin Bukkit/Paper (`TextFormatterSuitePlugin`): `SpigotActorDirectory`, `SpigotChatDelivery`, bootstrap neutral, raíz de comandos configurable, fat-jar shadow | ✅ Compilación y tests automatizados (21 tests) |
+| `host-fabric` | Mod Fabric (`TextFormatterSuiteMod`): `FabricActorDirectory`, `FabricChatDelivery`, Brigadier, Fabric events, death detection tick-based | ⚠️ Compila (10 tests Java; verificación Loom local; no probado en servidor real) |
+| `sync-bukkit` | Captura descargable de chat/join/quit/death en Spigot/Paper + in-world (signs, contenedores, libros, WORLD/RADIUS, click/hover, caché y glosario); listeners y despacho, sin vivir dentro de `host-bukkit` | ✅ Probado (tests automatizados) |
+| `sync-fabric` | Captura descargable de chat/join/quit/death en Fabric + in-world (signs, contenedores, libros, WORLD/RADIUS, click/hover, caché y glosario); callbacks y tracker de muerte, sin vivir dentro de `host-fabric` | ✅ Probado (tests automatizados) |
 
 > **Documentación por módulo:** Cada módulo en `src/*/README.md` detalla responsabilidades, dependencias, data flow y entry points. Ver [`src/README.md`](src/README.md) para mapa completo y discrepancias conocidas.
 
@@ -252,14 +251,14 @@ export JAVA_HOME=/opt/javac/x64/21
 # Generar Javadoc
 ./gradlew javadocAll --no-daemon
 
-# Plugin Spigot (fat-jar en src/spigot-host/build/libs/)
-./gradlew :src:spigot-host:build --no-daemon
+# Plugin Spigot (fat-jar en src/core/pipeline/bukkit/build/libs/)
+./gradlew :src:host-bukkit:build --no-daemon
 
-# Mod Fabric (en src/fabric-host/build/libs/)
-./gradlew :src:fabric-host:build --no-daemon
+# Mod Fabric (en src/core/pipeline/fabric/build/libs/)
+./gradlew :src:host-fabric:build --no-daemon
 
 # Web Editor (validación + tests)
-cd src/web-editor
+cd src/tools/web-editor
 npm ci
 npm run check          # format:check + lint + tests unitarios + integración
 ```
@@ -270,7 +269,7 @@ npm run check          # format:check + lint + tests unitarios + integración
 
 **Spigot/Paper:**
 ```bash
-cp src/spigot-host/build/libs/textformatter-suite-spigot-*.jar /ruta/servidor/plugins/
+cp src/core/pipeline/bukkit/build/libs/textformatter-suite-spigot-*.jar /ruta/servidor/plugins/
 # Iniciar servidor → se genera config en plugins/TextFormatterSuite/
 # Editar plugins/TextFormatterSuite/config.yml
 # /suite reload
@@ -278,7 +277,7 @@ cp src/spigot-host/build/libs/textformatter-suite-spigot-*.jar /ruta/servidor/pl
 
 **Fabric:**
 ```bash
-cp src/fabric-host/build/libs/textformatter-suite-fabric-*.jar /ruta/servidor/mods/
+cp src/core/pipeline/fabric/build/libs/textformatter-suite-fabric-*.jar /ruta/servidor/mods/
 # Requiere Fabric Loader + Fabric API 0.100.5 en mods/
 # Iniciar servidor → se genera config en config/textformattersuite/
 # Editar config/textformattersuite/config.yml
@@ -310,8 +309,8 @@ cp src/fabric-host/build/libs/textformatter-suite-fabric-*.jar /ruta/servidor/mo
 5. **Módulos**: 43 subproyectos bajo `:src` aparecen en panel Gradle
 6. **Tasks útiles**:
    - `:src:core-api:test` — tests núcleo
-   - `:src:spigot-host:build` — fat-jar plugin
-   - `:src:fabric-host:build` — mod fabric
+   - `:src:host-bukkit:build` — fat-jar plugin
+   - `:src:host-fabric:build` — mod fabric
    - `checkLocks` — audita lockfiles
    - `javadoc` — genera docs
 
@@ -343,7 +342,7 @@ export JAVA_HOME=/opt/javac/x64/21
 ./gradlew javadocAll --no-daemon
 
 # Web editor
-cd src/web-editor && npm run check
+cd src/tools/web-editor && npm run check
 ```
 
 > **Nota:** Con caché Gradle poblada, todo compila `--offline`. La primera build descarga dependencias (~2-5 min).
@@ -357,17 +356,17 @@ cd src/web-editor && npm run check
 | Build completo + tests | `./gradlew buildAll --no-daemon` | Incluye tests de todos los subproyectos |
 | Solo tests de un módulo | `./gradlew :src:<modulo>:test --no-daemon` | 1441 tests JVM en 42 módulos y suite JS unitaria (verificación local 2026-11-05) |
 | Solo build (sin tests) | `./gradlew build -x test --no-daemon` | Solo el proyecto raíz |
-| Plugin Spigot (fat-jar) | `./gradlew :src:spigot-host:build --no-daemon` | En `src/spigot-host/build/libs/` |
+| Plugin Spigot (fat-jar) | `./gradlew :src:host-bukkit:build --no-daemon` | En `src/core/pipeline/bukkit/build/libs/` |
 | Paquete de un módulo | `./gradlew :src:<modulo>:modulePackage --no-daemon` | ZIP reproducible + `.sha256` en `src/<modulo>/build/distributions/` |
 | Paquetes de terceros | `./gradlew thirdPartyPackages --no-daemon` | Paquetes `DEPENDENCY` en `build/third-party/` |
 | Repositorio de paquetes | `./gradlew moduleRepository -PrepositoryBaseUrl=https://... --no-daemon` | ZIPs, sidecars, `packages.list` y `SHA256SUMS` en `build/repository/`; la URL base es obligatoria |
 | Paquetes iFlow (4 motores) | `./gradlew publishIflowEngines --no-daemon` | Publica `suite-iflow-16`, `suite-iflow-32`, `suite-iflow-firewall` y `suite-iflow-wasm` por separado en `build/repo/` |
-| Mod Fabric | `./gradlew :src:fabric-host:build --no-daemon` | En `src/fabric-host/build/libs/` |
+| Mod Fabric | `./gradlew :src:host-fabric:build --no-daemon` | En `src/core/pipeline/fabric/build/libs/` |
 | Javadoc | `./gradlew javadocAll --no-daemon` | En `**/build/docs/javadoc/` |
 | Lockfiles auditoría | `./gradlew checkLocks --no-daemon` | 44 lockfiles, 0 missing; falla si falta alguno |
-| Verificación dependencias | `gradle/verification-metadata.xml` + `--dependency-verification=strict` en CI | Activa; 627 componentes; excepciones documentadas: classpaths de test (AssertJ 3.25.3) y classpaths de `fabric-host` (artefactos remapeados por Loom) |
-| Web editor check | `cd src/web-editor && npm run check` | Format + lint + tests unitarios + integración |
-| Web editor tests integración | `cd src/web-editor && npm run test:integration` | Harnesses func/interact/click/chain/undo/diffing/bind/roms/suite |
+| Verificación dependencias | `gradle/verification-metadata.xml` + `--dependency-verification=strict` en CI | Activa; 627 componentes; excepciones documentadas: classpaths de test (AssertJ 3.25.3) y classpaths de `host-fabric` (artefactos remapeados por Loom) |
+| Web editor check | `cd src/tools/web-editor && npm run check` | Format + lint + tests unitarios + integración |
+| Web editor tests integración | `cd src/tools/web-editor && npm run test:integration` | Harnesses func/interact/click/chain/undo/diffing/bind/roms/suite |
 | **Build reproducible (release)** | `BUILD_TIMESTAMP=1728000000000 ./gradlew build -Pversion=1.0.0` | JAR con `Build-Timestamp` fijo |
 | **Verificar Build-Timestamp** | `unzip -p artifact.jar META-INF/MANIFEST.MF \| grep Build-Timestamp` | Debe coincidir con timestamp fijado |
 
@@ -382,7 +381,7 @@ Resumen del flujo:
 1. **Investigar**: Lee [`src/README.md`](src/README.md) para entender arquitectura, [`docs/workdir/PLAN.md`](docs/workdir/PLAN.md) para roadmap, [`docs/workdir/ADR.md`](docs/workdir/ADR.md) para decisiones previas
 2. **Localizar módulo**: Usa el catálogo arriba o `src/README.md` §3 para encontrar el módulo responsable
 3. **Tests primero**: Añade test unitario/integración que falle antes de fix; ejecuta `./gradlew :src:<modulo>:test`
-4. **Verifica**: `./gradlew buildAll --no-daemon` + `./gradlew checkLocks --no-daemon` + `cd src/web-editor && npm run check`
+4. **Verifica**: `./gradlew buildAll --no-daemon` + `./gradlew checkLocks --no-daemon` + `cd src/tools/web-editor && npm run check`
 5. **Commits atómicos**: Un cambio lógico por commit; mensaje convencional (`fix:`, `feat:`, `docs:`, `refactor:`)
 6. **No rompas contratos**: `core-api` es inmutable para consumidores; cambios requieren ADR
 7. **Documenta**: Actualiza `src/<modulo>/README.md` y `docs/workdir/PLAN.md` si cambia estado/funcionalidad
@@ -401,12 +400,12 @@ El historial de cambios vive en Git (`git log`). No se mantiene un `CHANGELOG.md
 | **Naming** | Paquetes `me.majhrs16.suite.<modulo>`; interfaces SPI en `...api.spi.*`; implementaciones en módulo correspondiente |
 | **SPI / ServiceLoader** | Todos los puntos de extensión usan `META-INF/services/<interface>`; `core-api` define interfaces, módulos implementan |
 | **Gestión dependencias** | `implementation project(':src:...')` para módulos internos; `compileOnly` para APIs plataforma (Paper, Fabric); `testImplementation` para tests |
-| **Compatibilidad plataformas** | Código compartido en `core-api`/`host`/módulos funcionales; adaptadores en `spigot-host`/`fabric-host` implementan `ActorDirectory`, `ChatDelivery`, `PlaceholderResolver` |
+| **Compatibilidad plataformas** | Código compartido en `core-api`/`host`/módulos funcionales; adaptadores en `host-bukkit`/`host-fabric` implementan `ActorDirectory`, `ChatDelivery`, `PlaceholderResolver` |
 | **Tests** | JUnit 5; tests unitarios en `src/test/java`; tests integración donde aplica; `ModuleLoaderTest` requiere aislamiento classpath |
 | **Documentación APIs** | Javadoc en código; module READMEs en `src/<modulo>/README.md`; ADR en `docs/workdir/ADR.md` para decisiones arquitectónicas |
 | **Errores** | Excepciones checked para errores recuperables; `IllegalStateException`/`SecurityException` para violaciones de contrato; logging SLF4J vía `PluginLogger` SPI |
 | **Configuración** | YAML con snakeyaml `SafeConstructor`; `ConfigLoader` (enum `ConfigPath`) + `ConfigValidator`; defaults en `resources/defaults/` copiados en primer arranque |
-| **Nuevas funcionalidades** | 1) Definir SPI en `core-api` si es punto de extensión; 2) Implementar en módulo dedicado; 3) Registrar vía ServiceLoader; 4) Wiring en `host`/`spigot-host`/`fabric-host`; 5) Tests + docs |
+| **Nuevas funcionalidades** | 1) Definir SPI en `core-api` si es punto de extensión; 2) Implementar en módulo dedicado; 3) Registrar vía ServiceLoader; 4) Wiring en `host`/`host-bukkit`/`host-fabric`; 5) Tests + docs |
 
 ---
 

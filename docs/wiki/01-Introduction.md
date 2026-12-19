@@ -179,10 +179,10 @@ directly; the runtime resolves packages, contracts and dependencies.
 | Formatting | `textformatter`, `messages` |
 | Translation | `chattranslator`, `gtranslate`, `ltranslate`, `coretranslator` |
 | iFlow | `iflow`, `iflow-16`, `iflow-32`, `iflow-firewall`, `iflow-wasm` |
-| Sync | `sync-bus`, `sync-discord`, `sync-telegram`, `sync-http`, `sync-socket`, `sync-websocket`, `sync-velocity-core`, `sync-velocity`, `sync-bukkit`, `sync-fabric` |
+| Sync | `sync-bus`, `sync-discord`, `sync-telegram`, `sync-http`, `sync-socket`, `sync-websocket`, `sync-velocity-core`, `sync-bukkit`, `sync-fabric` |
 | Manager | `manager-spi`, `manager-core`, `manager-apt` |
-| Platform hosts | `spigot-host`, `fabric-host` |
-| Supporting | `presets`, `observability`, `extension-api`, `example-extension`, `inworld`, `transport`, `performance`, `tester`, `loadtest` |
+| Platform hosts | `host-bukkit`, `host-fabric` |
+| Supporting | `presets`, `observability`, `extension-api`, `example-extension`, `transport`, `performance`, `tester`, `loadtest` |
 
 ## Next steps
 

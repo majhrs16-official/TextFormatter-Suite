@@ -21,7 +21,7 @@ The wiki explains usage; it is not the normative source.
 - Java 17 or 21 (Java 21 recommended).
 - Git.
 - Gradle is provided by the wrapper; do not install a separate Gradle.
-- Node.js 20+ only for `src/web-editor`.
+- Node.js 20+ only for `src/tools/web-editor`.
 - No real Spigot/Paper/Fabric/Velocity server is required for unit and
   integration tests. Real-server E2E is deferred until after `1.0.0`.
 
@@ -51,7 +51,7 @@ Useful focused commands:
 ./gradlew spotlessCheck
 ```
 
-The load-test module is `src/loadtest`:
+The load-test module is `src/harness/loadtest`:
 
 ```bash
 ./gradlew :src:loadtest:jmh
@@ -184,7 +184,7 @@ only external transports that cannot run in CI.
 ## Web editor
 
 ```bash
-cd src/web-editor
+cd src/tools/web-editor
 npm install
 npm run check
 npm run test:integration

@@ -43,7 +43,6 @@ config/
     rules.yml                        # SpEL rules + editor graph
   iflow-16/
     policy.flow                      # Binary VM program (optional)
-  inworld/config.yml
   observability/config.yml
 manager/
   repo.yml                           # Module Manager repositories

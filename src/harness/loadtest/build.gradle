@@ -1,0 +1,112 @@
+plugins {
+id 'jacoco'
+    id 'java'
+    id 'maven-publish'
+}
+
+group = 'me.majhrs16'
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    implementation project(':src:core-api')
+    implementation project(':src:core-render')
+    implementation project(':src:textformatter')
+    implementation project(':src:iflow')
+    implementation project(':src:iflow-16')
+    implementation project(':src:iflow-firewall')
+    implementation project(':src:chattranslator')
+    implementation project(':src:host')
+    implementation project(':src:transport')
+    implementation project(':src:kernel')
+    implementation project(':src:sync-bus')
+    implementation project(':src:sync-discord')
+    implementation project(':src:performance')
+
+    // Adventure for Component (needed by ChatDelivery)
+    implementation 'net.kyori:adventure-api:4.15.0'
+    implementation 'net.kyori:adventure-text-serializer-plain:4.15.0'
+
+    implementation 'org.openjdk.jmh:jmh-core:1.37'
+    implementation 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+    annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+    implementation 'io.gatling:gatling-core:3.10.3'
+    implementation 'io.gatling:gatling-http:3.10.3'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+    }
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            artifactId = 'suite-loadtest'
+        }
+    }
+    repositories {
+        maven {
+            name = 'local'
+            url = rootProject.layout.buildDirectory.dir('repo').get().asFile.toURI()
+        }
+    }
+}
+
+// JMH benchmark task
+task jmh(type: JavaExec) {
+    group = 'benchmark'
+    description = 'Run JMH benchmarks'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'org.openjdk.jmh.Main'
+    args = ['-wi', '3', '-i', '5', '-f', '1', '-t', '4']
+}
+
+task performanceGate(type: JavaExec) {
+    group = 'verification'
+    description = 'Ejecuta soak del pipeline y alerta si p99, throughput o heap regresan más de 10 %'
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'me.majhrs16.suite.loadtest.performance.PerformanceGateMain'
+    def baseline = providers.gradleProperty('performanceBaseline')
+            .getOrElse(rootProject.file('src/harness/loadtest/config/performance-baseline.properties').absolutePath)
+    args '--baseline', baseline
+    args '--iterations', providers.gradleProperty('soakIterations').getOrElse('2000')
+    args '--rounds', providers.gradleProperty('soakRounds').getOrElse('5')
+    args '--warmup', providers.gradleProperty('soakWarmup').getOrElse('500')
+    def maxRegression = providers.gradleProperty('performanceMaxRegression').orNull
+    if (maxRegression != null) {
+        args '--max-regression', maxRegression
+    }
+    if (providers.gradleProperty('soakUpdateBaseline').isPresent()) {
+        args '--update-baseline'
+    }
+}
+
+task loadTest(type: JavaExec) {
+    group = 'loadtest'
+    description = 'Run Gatling load tests'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.gatling.app.Gatling'
+    args = ['-s', 'me.majhrs16.suite.loadtest.SuiteLoadTestSimulation']
+}

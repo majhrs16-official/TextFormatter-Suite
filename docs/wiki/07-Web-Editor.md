@@ -8,7 +8,7 @@ The Web Editor is a browser-based configuration tool for TextFormatter Suite. It
 
 ### Local Development
 ```bash
-cd src/web-editor
+cd src/tools/web-editor
 npm install
 npm run check        # lint + format + unit tests
 npm run test:integration

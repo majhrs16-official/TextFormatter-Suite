@@ -13,8 +13,7 @@ module manager and a web editor.
 
 - Spigot/Paper: 1.20.6+ (compiles against Paper API 1.21.4).
 - Fabric: 1.21+ (Fabric Loader 0.16+); compiles.
-- Velocity: through `sync-velocity-core` on backends and `sync-velocity` on the
-  proxy.
+- Velocity: contrato definido en ADR-039 y `docs/prompts/diseno/velocity.md`; implementación pendiente (`host-velocity`, `sync-velocity-proxy`, `sync-velocity-client`).
 - BungeeCord: not implemented.
 
 ### What Java version is required?
@@ -181,11 +180,10 @@ config-version: 1.0
 
 ### How do I set up Velocity sync?
 
-1. Install `sync-velocity-core` on every backend.
-2. Install `sync-velocity` on the proxy.
-3. Use the same `secret` everywhere.
-4. Configure `servers` and `mapping` in
-   `config/sync-velocity-core/config.yml`.
+Velocity sync is pending implementation under ADR-039/ADR-043. The old
+`sync-velocity` plugin was removed. The planned modules are `host-velocity`,
+`sync-velocity-proxy`, `sync-velocity-client` and the neutral
+`sync-velocity-core`.
 
 ### How do I set up WebSocket sync?
 
@@ -307,7 +305,7 @@ There is no configurable translation-cache TTL or size in the integrated core;
 ./gradlew :src:loadtest:jmh
 ```
 
-The load-test module is `src/loadtest`; it is not a `:suite:loadtest` project.
+The load-test module is `src/harness/loadtest`; it is not a `:suite:loadtest` project.
 
 ## Contributing
 

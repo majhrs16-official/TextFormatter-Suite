@@ -151,8 +151,8 @@ mapping: "* -> chat.hub"
 config-version: 1.0
 ```
 
-The same `secret` is required on the proxy and every backend. The Velocity plugin
-uses the `sync-velocity` adapter and the neutral `sync-velocity-core` config.
+The same `secret` is required on the proxy and every backend. Velocity proxy/client
+roles are pending implementation under ADR-039/ADR-043.
 
 ## WebSocket
 

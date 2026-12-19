@@ -29,7 +29,6 @@ Move or recreate configuration in the canonical locations:
 | `sync/velocity.yml` | `config/sync-velocity-core/config.yml` |
 | `rules.yml` | `config/iflow-firewall/rules.yml` |
 | `iflow.yml` | `config/iflow/config.yml` |
-| `inworld.yml` | `config/inworld/config.yml` |
 
 The old paths are ignored. The installer only writes defaults to the canonical
 destination and never overwrites an existing file.

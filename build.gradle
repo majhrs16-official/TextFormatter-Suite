@@ -116,7 +116,7 @@ tasks.register('checkArchitecture') {
             'me.majhrs16.suite.fabrichost.'
         ]
         def neutral = [
-            'core-api', 'core-render', 'kernel', 'textformatter', 'tester', 'inworld', 'messages',
+            'core-api', 'core-render', 'kernel', 'textformatter', 'tester', 'messages',
             'iflow', 'iflow-16', 'iflow-32', 'iflow-firewall', 'iflow-wasm', 'logger', 'transport',
             'chattranslator', 'gtranslate', 'ltranslate', 'sync-bus',
             'sync-common', 'sync-discord', 'sync-discord-jdk', 'sync-http',
@@ -127,8 +127,6 @@ tasks.register('checkArchitecture') {
         neutral.each { rules[it] = platform + host }
         // The JDA adapter may use JDA, but never host internals.
         rules['sync-discord-jda'] = host
-        // The Velocity plugin may use Velocity, but never host internals.
-        rules['sync-velocity'] = host
         // CoreTranslator is a deprecated Bukkit-only PAPI expansion. It may
         // import the platform SDK, but never host internals or feature code.
         rules['coretranslator'] = host
@@ -148,8 +146,8 @@ tasks.register('checkArchitecture') {
             'me.majhrs16.suite.syncvelocity.', 'me.majhrs16.suite.observability.',
             'me.majhrs16.suite.presets.', 'me.majhrs16.suite.extension.'
         ]
-        rules['spigot-host'] = adapterForbidden
-        rules['fabric-host'] = adapterForbidden
+        rules['host-bukkit'] = adapterForbidden
+        rules['host-fabric'] = adapterForbidden
 
         // F4c: platform event-capture packages may use their SDK, but never
         // host internals, the manager/kernel or a feature package.
@@ -159,8 +157,9 @@ tasks.register('checkArchitecture') {
 
         def violations = []
         rules.each { module, prefixes ->
-            def sourceDir = rootProject.file("src/${module}/src/main/java")
-            if (!sourceDir.isDirectory()) return
+            def moduleProject = rootProject.findProject(":src:${module}")
+            def sourceDir = moduleProject == null ? null : new File(moduleProject.projectDir, 'src/main/java')
+            if (sourceDir == null || !sourceDir.isDirectory()) return
             sourceDir.eachFileRecurse { file ->
                 if (!file.name.endsWith('.java')) return
                 file.eachLine { line, number ->
@@ -180,9 +179,10 @@ tasks.register('checkArchitecture') {
         def legacyCommandNames = [
             'CommandsConfig.java', 'CommandsConfigLoader.java', 'CommandExecutor.java'
         ]
-        ['host', 'spigot-host', 'fabric-host'].each { module ->
-            def sourceDir = rootProject.file("src/${module}/src/main/java")
-            if (!sourceDir.isDirectory()) return
+        ['host', 'host-bukkit', 'host-fabric'].each { module ->
+            def moduleProject = rootProject.findProject(":src:${module}")
+            def sourceDir = moduleProject == null ? null : new File(moduleProject.projectDir, 'src/main/java')
+            if (sourceDir == null || !sourceDir.isDirectory()) return
             sourceDir.eachFileRecurse { file ->
                 if (!file.name.endsWith('.java')) return
                 if (file.name.startsWith('DynamicCommand') ||
@@ -201,24 +201,20 @@ tasks.register('checkArchitecture') {
         def neutralCapabilities = ['api', 'jvm', 'kernel', 'manager-spi', 'platform'] as Set
         def requirementPattern = java.util.regex.Pattern.compile(
             '\\.require\\s*\\(\\s*Requirement\\.[A-Za-z]+\\s*\\(\\s*"([^"]+)"')
-        rootProject.file('src').eachDir { moduleDir ->
-            def sourceDir = new File(moduleDir, 'src/main/java')
-            if (!sourceDir.isDirectory()) return
-            sourceDir.eachFileRecurse { file ->
-                if (!file.name.endsWith('.java')) return
-                def text = file.getText('UTF-8')
-                def matcher = requirementPattern.matcher(text)
-                while (matcher.find()) {
-                    def capability = matcher.group(1)
-                    if (!neutralCapabilities.contains(capability)) {
-                        def line = text.substring(0, matcher.start()).count('\n') + 1
-                        def relative = rootProject.projectDir.toPath()
-                            .relativize(file.toPath()).toString()
-                        violations << "${relative}:${line}: descriptor requires non-neutral " +
-                            "capability '${capability}'; only " +
-                            "${neutralCapabilities.toList().sort()} are requirable " +
-                            "(stage:* and sync:* are never requirements)"
-                    }
+        rootProject.fileTree(dir: 'src', include: '**/src/main/java/**/*.java',
+                exclude: '**/build/**').files.sort { it.absolutePath }.each { file ->
+            def text = file.getText('UTF-8')
+            def matcher = requirementPattern.matcher(text)
+            while (matcher.find()) {
+                def capability = matcher.group(1)
+                if (!neutralCapabilities.contains(capability)) {
+                    def line = text.substring(0, matcher.start()).count('\n') + 1
+                    def relative = rootProject.projectDir.toPath()
+                        .relativize(file.toPath()).toString()
+                    violations << "${relative}:${line}: descriptor requires non-neutral " +
+                        "capability '${capability}'; only " +
+                        "${neutralCapabilities.toList().sort()} are requirable " +
+                        "(stage:* and sync:* are never requirements)"
                 }
             }
         }
@@ -587,13 +583,12 @@ subprojects { project ->
                 ':src:messages'       : [line: 0.70, branch: 0.50],
                 ':src:textformatter'  : [line: 0.70, branch: 0.50],
                 ':src:tester'         : [line: 0.70, branch: 0.50],
-                ':src:inworld'        : [line: 0.70, branch: 0.50],
 
                 // Módulos con cobertura baja → progresivos (T2 objetivo: 30/15)
                 ':src:host'           : [line: 0.30, branch: 0.15],
-                ':src:spigot-host'    : [line: 0.15, branch: 0.10],
+                ':src:host-bukkit'    : [line: 0.15, branch: 0.10],
                 ':src:transport'      : [line: 0.15, branch: 0.10],
-                ':src:fabric-host'    : [line: 0.10, branch: 0.05],
+                ':src:host-fabric'    : [line: 0.10, branch: 0.05],
 
                 // Módulos sin reporte aún → umbrales mínimos (T2 objetivo: 10/5)
                 ':src:core-api'       : [line: 0.10, branch: 0.05],
@@ -613,7 +608,6 @@ subprojects { project ->
                 ':src:sync-http'      : [line: 0.10, branch: 0.05],
                 ':src:sync-telegram'  : [line: 0.10, branch: 0.05],
                 ':src:sync-velocity-core': [line: 0.10, branch: 0.05],
-                ':src:sync-velocity'  : [line: 0.10, branch: 0.05],
                 ':src:sync-websocket' : [line: 0.10, branch: 0.05],
                 ':src:loadtest'       : [line: 0.10, branch: 0.05],
                 ':src:iflow-wasm'     : [line: 0.10, branch: 0.05],

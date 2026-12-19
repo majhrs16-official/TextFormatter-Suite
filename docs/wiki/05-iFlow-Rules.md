@@ -90,8 +90,8 @@ arguments in registers; errors can raise IRQ 1. The host reads diagnostics throu
 The ISA includes data transfer, indirect memory access, arithmetic, logic,
 shifts, comparisons, branches, calls, stack operations, `HOST`, `RAISE`, `ACK`,
 `RET` and `HALT`. See
-[`src/iflow-16/README.md`](../../src/iflow-16/README.md) and
-[`src/iflow-16/HDL.md`](../../src/iflow-16/HDL.md).
+[`src/packages/iflow/16/README.md`](../../src/packages/iflow/16/README.md) and
+[`src/packages/iflow/16/HDL.md`](../../src/packages/iflow/16/HDL.md).
 
 ### Build and test
 

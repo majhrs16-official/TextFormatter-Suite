@@ -41,14 +41,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: textformatter-suite-spigot
-          path: src/spigot-host/build/libs/*.jar
+          path: src/core/pipeline/bukkit/build/libs/*.jar
           retention-days: 7
 
       - name: Upload Fabric artifact
         uses: actions/upload-artifact@v4
         with:
           name: textformatter-suite-fabric
-          path: src/fabric-host/build/libs/*.jar
+          path: src/core/pipeline/fabric/build/libs/*.jar
           retention-days: 7
 
   supply-chain:
@@ -81,14 +81,14 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: src/web-editor/package-lock.json
+          cache-dependency-path: src/tools/web-editor/package-lock.json
 
       - name: Install dependencies
-        working-directory: src/web-editor
+        working-directory: src/tools/web-editor
         run: npm ci
 
       - name: Run checks
-        working-directory: src/web-editor
+        working-directory: src/tools/web-editor
         run: npm run check
 
   javadoc:

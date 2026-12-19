@@ -10,7 +10,8 @@ version. The project is pre-1.0 and there is no supported `2.x` line.
 - `core-api`, `kernel` and `suite-runtime` with the neutral module lifecycle.
 - `host` pipeline: routing, formatting, translation and dispatch.
 - `textformatter` channels, `chattranslator` facade and provider packages
-  (`gtranslate`, `ltranslate`, `inworld`).
+  (`gtranslate`, `ltranslate`). In-world domain lives in `sync-bukkit` and
+  `sync-fabric`.
 - `iflow` hub with `iflow-firewall`, `iflow-16` and `iflow-wasm` backends. The
   separate `iflow-32` module holds the 32-bit v3 core; its hub integration is
   pending for V4.

@@ -9,49 +9,44 @@
 ```
 TextFormatter Suite
 │
-├── Core (platform-agnostic)
-│   ├── core-api          → Core interfaces, SPI, domain types
-│   ├── kernel            → Module loading & dependency resolution
-│   ├── textformatter     → Template engine, placeholders, channels
-│   ├── iflow             → hub que descubre `IflowBackend` y publica el `Router` estable; selección y fallback
-│   ├── iflow-16          → VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel
-│   ├── iflow-32          → núcleo VM 32-bit v3: ROM, ISA, MMU paginada, MMIO y `HOST` v3 (integración V4 pendiente)
-│   ├── iflow-wasm        → motor WebAssembly (`.wasm`) con Chicory; contrato v3, router, SHA-256 y hot-reload
-│   ├── iflow-firewall    → motor de reglas SpEL legacy + grafo del editor
-│   ├── host              → Shared bootstrap, dispatch, configuration
-│   ├── messages          → Message catalog (serialization formats)
-│   ├── chattranslator    → Translation facade and provider lifecycle
-│   ├── coretranslator    → Legacy Bukkit-only PlaceholderAPI expansion (%cot_*); deprecated
-│   ├── transport         → Transport abstraction (HTTP, codecs; dependency package)
-│   ├── gtranslate        → Google Translate provider
-│   ├── ltranslate        → LibreTranslate provider
-│   ├── observability     → Metrics and health checks
-│   ├── presets           → Preset catalog, YAML import/export and canonical file target
-│   ├── manager-spi       → Package metadata, manifests, versions and repository config
-│   ├── manager-core      → Package installer + local package database
-│   ├── manager-apt       → Repositories, dependency resolver, APT installer
-│   ├── extension-api     → Extension system API
-│   ├── inworld           → In-world integration
-│   └── performance       → Profiling & optimization
+├── core/
+│   ├── api               → core-api: interfaces, SPI, domain types
+│   ├── kernel            → kernel: module loading & dependency resolution
+│   ├── render            → core-render: render contracts and adapters
+│   ├── runtime           → suite-runtime: composition root
+│   ├── pipeline          → host: neutral pipeline, dispatch, configuration
+│   ├── logger            → logger
+│   └── transport         → transport: HTTP and codecs
 │
-├── Sync Transports (platform-agnostic)
-│   ├── sync-http         → HTTP webhook sink
-│   ├── sync-socket       → TCP/UDP sinks
-│   ├── sync-discord      → Discord sink (neutral)
-│   ├── sync-discord-jda  → Discord JDA adapter
-│   ├── sync-discord-jdk  → Discord JDK adapter
-│   ├── sync-telegram     → Telegram sink
-│   ├── sync-websocket    → WebSocket sink
-│   ├── sync-velocity-core → Neutral Velocity sink
-│   ├── sync-velocity     → Velocity plugin adapter
-│   ├── sync-common       → Shared YAML and neutral event helpers (DEPENDENCY)
-│   └── sync-bus          → Unified fan-out/lifecycle bus
+├── manager/
+│   ├── spi               → manager-spi: package metadata and manifests
+│   ├── core              → manager-core: installer and package database
+│   └── apt               → manager-apt: repositories and resolver
 │
-└── Platform Adapters
-    ├── spigot-host       → Bukkit/Paper bootstrap (Java 21)
-    ├── fabric-host       → Fabric bootstrap (Java 21)
-    ├── sync-bukkit       → Event capture package (Platform: spigot)
-    └── sync-fabric       → Event capture package (Platform: fabric)
+├── host/
+│   ├── bukkit            → host-bukkit: Bukkit/Paper bootstrap (Java 21)
+│   └── fabric            → host-fabric: Fabric bootstrap (Java 21)
+│
+├── sync/
+│   ├── bus               → sync-bus
+│   ├── common            → sync-common (DEPENDENCY)
+│   ├── bukkit            → sync-bukkit: Bukkit/Paper event capture + in-world
+│   ├── fabric            → sync-fabric: Fabric event capture + in-world
+│   ├── velocity/core     → sync-velocity-core: neutral Velocity sink
+│   ├── discord/{core,jda,jdk} → sync-discord, -jda, -jdk
+│   ├── telegram          → sync-telegram
+│   ├── http              → sync-http
+│   ├── websocket         → sync-websocket
+│   └── socket            → sync-socket
+│
+├── packages/
+│   ├── textformatter, messages
+│   ├── translation/{chattranslator,gtranslate,ltranslate,coretranslator}
+│   ├── iflow/{hub,16,32,wasm,firewall}
+│   └── presets, observability, extension-api, tester
+│
+├── tools/web-editor
+└── harness/{loadtest,performance,example-extension,fixtures}
 ```
 
 **Key architectural principles observed in code:**
@@ -59,7 +54,7 @@ TextFormatter Suite
 - `kernel` depends only on `core-api` — loads modules via SPI
 - `host` is the **neutral pipeline** — dispatch, config and message catalog; it does not depend on features or `kernel`
 - `suite-runtime` is the composition root — it builds the pipeline from installed packages and owns package lifecycle
-- Platform adapters (`spigot-host`, `fabric-host`) depend only on `core-api`, `core-render`, `suite-runtime` and their SDK
+- Platform adapters (`host-bukkit`, `host-fabric`) depend only on `core-api`, `core-render`, `suite-runtime` and their SDK
 - Event capture lives in downloadable `sync-bukkit`/`sync-fabric` packages, not in the host JAR
 - Commands live in the neutral `api.command` tree; the hosts only register the root adapter (F4d)
 - Sync modules depend on `core-api`; technology adapters add `transport`, JDA or a platform SDK
@@ -76,44 +71,42 @@ TextFormatter Suite
 |-----------|----------------|------------|---------|
 | `core-api` | Core interfaces, SPI, domain types and cross-package contracts (Module, Actor, Channel, ChannelRegistry, Router, TranslationService, SyncSink, MessageRenderer, CommandRegistry, etc.) | — | **All modules** |
 | `kernel` | Module discovery, dependency graph, loading, SPI resolution | `core-api` | `suite-runtime`, `manager-core`, test fixtures |
-| `textformatter` | Template rendering (MiniMessage), placeholders | `core-api` | `host`, `spigot-host`, `fabric-host` |
-| `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde `config/iflow/config.yml` | `core-api`, `snakeyaml` | `suite-runtime`, `spigot-host`, `fabric-host` |
+| `textformatter` | Template rendering (MiniMessage), placeholders | `core-api` | `host`, `host-bukkit`, `host-fabric` |
+| `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde `config/iflow/config.yml` | `core-api`, `snakeyaml` | `suite-runtime`, `host-bukkit`, `host-fabric` |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `core-api`, `logger` (dependency package) | `iflow` (backend), `host` legacy |
 | `iflow-32` | Núcleo VM de 32 bits: ROM `FLOWROM`, ISA v3, MMU paginada, bus MMIO, dispositivos y `HOST` v3 | `core-api` | integración con el hub en V4 |
 | `iflow-wasm` | Motor WebAssembly (`.wasm`) con Chicory; contrato v3, `WasmPolicyRouter`, SHA-256 obligatorio y hot-reload; publica `IflowBackend` | `core-api`, `com.dylibso.chicory:runtime` | `iflow` (backend), `host` legacy |
 | `iflow-firewall` | Motor de reglas SpEL legacy restaurado desde `933bdd3^` (`DefaultRouter`, `RuleExpressionEvaluator`, `Rule`, `TransformOp`) + validador del grafo del editor | `core-api`, `spring-expression`, `jackson`, `snakeyaml` | `iflow` (backend), `host` legacy, web editor |
-| `coretranslator` | Expansión PlaceholderAPI legacy `%cot_*`; Bukkit-only, *deprecated*, mantenida | `core-api`, Paper API, PlaceholderAPI | `spigot-host` (instalado por el Manager) |
+| `coretranslator` | Expansión PlaceholderAPI legacy `%cot_*`; Bukkit-only, *deprecated*, mantenida | `core-api`, Paper API, PlaceholderAPI | `host-bukkit` (instalado por el Manager) |
 | `host` | Neutral pipeline engine (`PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`) and config loading; feature-free | `core-api`, `core-render`, `snakeyaml`, `gson` | `suite-runtime` |
-| `messages` | Message catalog (serialized message formats) | — | `host`, `spigot-host`, `fabric-host` |
+| `messages` | Message catalog (serialized message formats) | — | `host`, `host-bukkit`, `host-fabric` |
 | `transport` | Transport abstraction (Transport, HttpTransport, MessageCodec) | `core-api` | `sync-http`, `sync-socket`, `sync-discord`, `gtranslate`, `ltranslate` |
-| `gtranslate` | Google Translate API provider | `core-api`, `transport` | `host`, `spigot-host`, `fabric-host` |
-| `ltranslate` | LibreTranslate API provider | `core-api`, `transport` | `host`, `spigot-host`, `fabric-host` |
-| `observability` | Prometheus metrics and health checks (HTTP `/metrics`/`/health`) | `core-api`, `sync-common`, Prometheus | `spigot-host`, `fabric-host` |
+| `gtranslate` | Google Translate API provider | `core-api`, `transport` | `host`, `host-bukkit`, `host-fabric` |
+| `ltranslate` | LibreTranslate API provider | `core-api`, `transport` | `host`, `host-bukkit`, `host-fabric` |
+| `observability` | Prometheus metrics and health checks (HTTP `/metrics`/`/health`) | `core-api`, `sync-common`, Prometheus | `host-bukkit`, `host-fabric` |
 | `presets` | Preset catalog, YAML import/export and canonical file persistence (no execution engine) | `core-api`, `snakeyaml` | `suite-runtime` (paquete `PACKAGE`; comandos `presets list/apply`) |
 | `manager-spi` | Package metadata, manifests, versions and repository config | `core-api` | `manager-core`, `manager-apt`, `suite-runtime`, hosts |
 | `manager-core` | Package installer, local package database, durable journal, versioned layout | `core-api`, `manager-spi`, `kernel` | `manager-apt`, `suite-runtime` |
 | `manager-apt` | Repository manager, dependency resolver, stage-1 cache, batch installer/facade | `core-api`, `manager-spi`, `manager-core` | `suite-runtime` |
-| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionModule) | `core-api` | `example-extension`, `spigot-host`, `fabric-host` |
-| `inworld` | Neutral in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); packaged as `PACKAGE` | `core-api` | `spigot-host` (`SpigotInWorldListener`), `suite-runtime` |
-| `performance` | Hotspot detection, profiling, cache/memory optimization | `core-api` | `spigot-host`, `fabric-host` |
-| `sync-http` | HTTP webhook sync sink | `core-api`, `transport` | `spigot-host`, `fabric-host` |
-| `sync-socket` | TCP/UDP sync sinks | `core-api`, `transport` | `spigot-host`, `fabric-host` |
-| `sync-discord` | Neutral Discord sink; selects a `DiscordConnectionFactory` by config | `core-api`, `sync-common` | `spigot-host`, `fabric-host` |
-| `sync-discord-jda` | JDA `discord-transport` adapter (provides the capability) | `core-api`, JDA | `spigot-host` |
+| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionModule) | `core-api` | `example-extension`, `host-bukkit`, `host-fabric` |
+| `performance` | Hotspot detection, profiling, cache/memory optimization | `core-api` | `host-bukkit`, `host-fabric` |
+| `sync-http` | HTTP webhook sync sink | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
+| `sync-socket` | TCP/UDP sync sinks | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
+| `sync-discord` | Neutral Discord sink; selects a `DiscordConnectionFactory` by config | `core-api`, `sync-common` | `host-bukkit`, `host-fabric` |
+| `sync-discord-jda` | JDA `discord-transport` adapter (provides the capability) | `core-api`, JDA | `host-bukkit` |
 | `sync-discord-jdk` | JDK WebSocket/REST `discord-transport` adapter | `core-api`, `transport` | optional |
-| `sync-telegram` | Telegram sync sink | `core-api`, `transport` | `spigot-host`, `fabric-host` |
-| `sync-websocket` | WebSocket sync sink | `core-api` | `spigot-host`, `fabric-host` |
-| `sync-velocity-core` | Neutral Velocity sink; queue, mapping, retry and payload codec | `core-api`, `sync-common`, `transport` | `sync-velocity`, optional suite hosts |
-| `sync-velocity` | Velocity plugin adapter; channel registration and `sendPluginMessage` | `sync-velocity-core`, Velocity API | Velocity proxy |
-| `sync-bus` | Unified fan-out, deduplication, retries and sink lifecycle | `core-api` | `spigot-host`, `fabric-host` |
+| `sync-telegram` | Telegram sync sink | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
+| `sync-websocket` | WebSocket sync sink | `core-api` | `host-bukkit`, `host-fabric` |
+| `sync-velocity-core` | Neutral Velocity sink; queue, mapping, retry and payload codec | `core-api`, `sync-common`, `transport` | `host-velocity`, optional suite hosts |
+| `sync-bus` | Unified fan-out, deduplication, retries and sink lifecycle | `core-api` | `host-bukkit`, `host-fabric` |
 | `sync-common` | Shared YAML reader, config paths and neutral event helpers (`DEPENDENCY`) | `core-api`, `snakeyaml` | `sync-*`, `sync-bukkit`, `sync-fabric` |
-| `sync-bukkit` | Bukkit/Paper event capture package (`PACKAGE`, Platform `spigot`) | `core-api`, `sync-common`, Paper API | `spigot-host` (instalado por el Manager) |
-| `sync-fabric` | Fabric event capture package (`PACKAGE`, Platform `fabric`) | `core-api`, `sync-common`, Fabric API/Minecraft | `fabric-host` (instalado por el Manager) |
-| `spigot-host` | Bukkit/Paper bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Paper API | — (leaf) |
-| `fabric-host` | Fabric bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Fabric API/Minecraft | — (leaf) |
+| `sync-bukkit` | Bukkit/Paper event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `spigot` | `core-api`, `sync-common`, Paper API | `host-bukkit` (instalado por el Manager) |
+| `sync-fabric` | Fabric event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `fabric` | `core-api`, `sync-common`, Fabric API/Minecraft | `host-fabric` (instalado por el Manager) |
+| `host-bukkit` | Bukkit/Paper bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Paper API | — (leaf) |
+| `host-fabric` | Fabric bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Fabric API/Minecraft | — (leaf) |
 | `example-extension` | Example extension implementation (`ExtensionModule` + `ModuleActivator` service) | `extension-api` | `suite-runtime` (test de integración) |
-| `loadtest` | Load testing utilities | — | `fabric-host` |
-| `tester` | Runtime pipeline test service behind the neutral `TestProbe`; packaged as `PACKAGE` | `core-api` | `spigot-host` (`SpigotTestProbe`), `fabric-host` (`FabricTestProbe`), `suite-runtime` |
+| `loadtest` | Load testing utilities | — | `host-fabric` |
+| `tester` | Runtime pipeline test service behind the neutral `TestProbe`; packaged as `PACKAGE` | `core-api` | `host-bukkit` (`SpigotTestProbe`), `host-fabric` (`FabricTestProbe`), `suite-runtime` |
 
 ---
 
@@ -121,30 +114,30 @@ TextFormatter Suite
 
 | Module | Purpose | Main Responsibility | Key Classes | Entry Points | README |
 |--------|---------|---------------------|-------------|--------------|--------|
-| `core-api` | Contracts & SPI | Define all platform-agnostic interfaces and shared contracts | `Module`, `ModuleActivator`, `ServiceRegistry`, `ModuleActivatedEvent`, `ActorDirectory`, `TranslationService`, `SyncSink`, `Message`, `Channel`, `ChannelRegistry`, `Router` | — (no runtime entry) | [core-api/README.md](core-api/README.md) |
-| `kernel` | Module system | Load modules, resolve deps, SPI | `ModuleLoader`, `ModuleGraph`, `ModuleDescriptor` | `ModuleLoader.load()` | [kernel/README.md](kernel/README.md) |
-| `textformatter` | Formatting engine | Templates, placeholders | `DefaultTextFormatter`, `TemplateRenderer`, `TextFormatterActivator` | `TextFormatterActivator` | [textformatter/README.md](textformatter/README.md) |
-| `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel 100K, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `Iflow16Activator` | [iflow-16/README.md](iflow-16/README.md) |
-| `iflow-32` | Núcleo VM v3 de 32 bits (ROM, ISA, MMU, MMIO, `HOST` v3); sin activador hasta V4 | `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` | pendiente | [iflow-32/README.md](iflow-32/README.md) |
-| `iflow-wasm` | Motor WebAssembly con Chicory (W3) | `WasmModuleLoader`, `WasmContract`, `WasmPolicyRouter`, `IflowBackend` | `IflowWasmActivator` | [iflow-wasm/README.md](iflow-wasm/README.md) |
+| `core-api` | Contracts & SPI | Define all platform-agnostic interfaces and shared contracts | `Module`, `ModuleActivator`, `ServiceRegistry`, `ModuleActivatedEvent`, `ActorDirectory`, `TranslationService`, `SyncSink`, `Message`, `Channel`, `ChannelRegistry`, `Router` | — (no runtime entry) | [core-api/README.md](core/api/README.md) |
+| `kernel` | Module system | Load modules, resolve deps, SPI | `ModuleLoader`, `ModuleGraph`, `ModuleDescriptor` | `ModuleLoader.load()` | [kernel/README.md](core/kernel/README.md) |
+| `textformatter` | Formatting engine | Templates, placeholders | `DefaultTextFormatter`, `TemplateRenderer`, `TextFormatterActivator` | `TextFormatterActivator` | [textformatter/README.md](packages/textformatter/README.md) |
+| `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel 100K, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `Iflow16Activator` | [iflow-16/README.md](packages/iflow/16/README.md) |
+| `iflow-32` | Núcleo VM v3 de 32 bits (ROM, ISA, MMU, MMIO, `HOST` v3); sin activador hasta V4 | `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` | pendiente | [iflow-32/README.md](packages/iflow/32/README.md) |
+| `iflow-wasm` | Motor WebAssembly con Chicory (W3) | `WasmModuleLoader`, `WasmContract`, `WasmPolicyRouter`, `IflowBackend` | `IflowWasmActivator` | [iflow-wasm/README.md](packages/iflow/wasm/README.md) |
 | `iflow-firewall` | Motor SpEL legacy + grafo del editor | `DefaultRouter`, `RuleExpressionEvaluator`, `RuleConfigLoader`, `RuleGraph`, `FirewallConfig` | `IflowFirewallActivator` | — |
-| `host` | Neutral pipeline | Dispatch, config, message catalog | `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader`, `HostPaths` | `SuiteRuntime` builds the pipeline | [host/README.md](host/README.md) |
-| `chattranslator` | Translation facade | Builds the translator manager from provider services and refreshes it on module lifecycle events | `ChatTranslator`, `ChatTranslatorActivator`, `BackendConfig`, `TranslatorManager` | `ChatTranslatorActivator` | [chattranslator/README.md](chattranslator/README.md) |
-| `coretranslator` | Legacy PAPI expansion (`%cot_*`); Bukkit-only, deprecated, maintained | Placeholder grammar over `TranslationService`/`MessageDispatch`; PAPI adapter isolated behind a Bukkit hook | `CoreTranslatorModule`, `CoreTranslatorActivator`, `CoreTranslatorPlaceholders`, `CoreTranslatorPapiExpansion` | `CoreTranslatorActivator` | [coretranslator/README.md](coretranslator/README.md) |
-| `gtranslate` | Google Translate | Translate via Google API | `GTranslate`, `GTranslateProvider` | `GTranslateActivator` | [gtranslate/README.md](gtranslate/README.md) |
-| `ltranslate` | LibreTranslate | Translate via LibreTranslate API | `LTranslate`, `LTranslateProvider` | `LTranslateActivator` | [ltranslate/README.md](ltranslate/README.md) |
-| `transport` | Transport layer (dependency package) | HTTP transport, codecs | `HttpTransport`, `Transport`, `MessageCodec` | `modulePackage` (`DEPENDENCY`) | [transport/README.md](transport/README.md) |
-| `logger` | Logging dependency package | Structured logging shared by modules | `Logger`, `LoggerUtils` | `LoggerModule` (`DEPENDENCY`) | [logger/README.md](logger/README.md) |
-| `observability` | Metrics & health | Prometheus, health checks, endpoints | `Observability`, `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` | `ObservabilityModule` | [observability/README.md](observability/README.md) |
-| `presets` | Preset catalog | YAML preset import/export, built-in definitions and canonical file persistence | `PresetManager`, `Preset`, `FilePresetTarget`, `PresetsActivator`, `PresetsModule` | `PresetsActivator` | [presets/README.md](presets/README.md) |
-| `manager-spi` | Manager SPI | Package metadata, manifest/version parsing, repository config | `PackageEntry`, `ManifestParser`, `Version`, `PlatformCompatibility` | — | [manager-spi/README.md](manager-spi/README.md) |
-| `manager-core` | Package installer | Local ZIP installation, package database, durable journal, versioned layout | `PackageInstaller`, `LocalPackageDatabase`, `PackageJournal`, `PackageLayout` | — | [manager-core/README.md](manager-core/README.md) |
-| `manager-apt` | Repository/APT layer | Repositories, dependency resolution, download cache, batch commit | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller`, `PackageCache` | — | [manager-apt/README.md](manager-apt/README.md) |
-| `extension-api` | Extension system | Extension lifecycle & context | `Extension`, `ExtensionContext`, `ExtensionModule` | — | [extension-api/README.md](extension-api/README.md) |
-| `spigot-host` | Bukkit/Paper plugin | Thin platform adapter | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` | `TextFormatterSuitePlugin.onEnable()` | [spigot-host/README.md](spigot-host/README.md) |
-| `fabric-host` | Fabric mod | Thin platform adapter | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` | `TextFormatterSuiteMod.onInitialize()` | [fabric-host/README.md](fabric-host/README.md) |
-| `sync-bukkit` | Bukkit/Paper event capture | Platform package | `SyncBukkitActivator`, `BukkitChatListener`, `SyncBukkitConfig` | `SyncBukkitActivator` | [sync-bukkit/README.md](sync-bukkit/README.md) |
-| `sync-fabric` | Fabric event capture | Platform package | `SyncFabricActivator`, `FabricEventListener`, `FabricDeathTracker` | `SyncFabricActivator` | [sync-fabric/README.md](sync-fabric/README.md) |
+| `host` | Neutral pipeline | Dispatch, config, message catalog | `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader`, `HostPaths` | `SuiteRuntime` builds the pipeline | [host/README.md](core/pipeline/README.md) |
+| `chattranslator` | Translation facade | Builds the translator manager from provider services and refreshes it on module lifecycle events | `ChatTranslator`, `ChatTranslatorActivator`, `BackendConfig`, `TranslatorManager` | `ChatTranslatorActivator` | [chattranslator/README.md](packages/translation/chattranslator/README.md) |
+| `coretranslator` | Legacy PAPI expansion (`%cot_*`); Bukkit-only, deprecated, maintained | Placeholder grammar over `TranslationService`/`MessageDispatch`; PAPI adapter isolated behind a Bukkit hook | `CoreTranslatorModule`, `CoreTranslatorActivator`, `CoreTranslatorPlaceholders`, `CoreTranslatorPapiExpansion` | `CoreTranslatorActivator` | [coretranslator/README.md](packages/translation/coretranslator/README.md) |
+| `gtranslate` | Google Translate | Translate via Google API | `GTranslate`, `GTranslateProvider` | `GTranslateActivator` | [gtranslate/README.md](packages/translation/gtranslate/README.md) |
+| `ltranslate` | LibreTranslate | Translate via LibreTranslate API | `LTranslate`, `LTranslateProvider` | `LTranslateActivator` | [ltranslate/README.md](packages/translation/ltranslate/README.md) |
+| `transport` | Transport layer (dependency package) | HTTP transport, codecs | `HttpTransport`, `Transport`, `MessageCodec` | `modulePackage` (`DEPENDENCY`) | [transport/README.md](core/transport/README.md) |
+| `logger` | Logging dependency package | Structured logging shared by modules | `Logger`, `LoggerUtils` | `LoggerModule` (`DEPENDENCY`) | [logger/README.md](core/logger/README.md) |
+| `observability` | Metrics & health | Prometheus, health checks, endpoints | `Observability`, `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` | `ObservabilityModule` | [observability/README.md](packages/observability/README.md) |
+| `presets` | Preset catalog | YAML preset import/export, built-in definitions and canonical file persistence | `PresetManager`, `Preset`, `FilePresetTarget`, `PresetsActivator`, `PresetsModule` | `PresetsActivator` | [presets/README.md](packages/presets/README.md) |
+| `manager-spi` | Manager SPI | Package metadata, manifest/version parsing, repository config | `PackageEntry`, `ManifestParser`, `Version`, `PlatformCompatibility` | — | [manager-spi/README.md](manager/spi/README.md) |
+| `manager-core` | Package installer | Local ZIP installation, package database, durable journal, versioned layout | `PackageInstaller`, `LocalPackageDatabase`, `PackageJournal`, `PackageLayout` | — | [manager-core/README.md](manager/core/README.md) |
+| `manager-apt` | Repository/APT layer | Repositories, dependency resolution, download cache, batch commit | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller`, `PackageCache` | — | [manager-apt/README.md](manager/apt/README.md) |
+| `extension-api` | Extension system | Extension lifecycle & context | `Extension`, `ExtensionContext`, `ExtensionModule` | — | [extension-api/README.md](packages/extension-api/README.md) |
+| `host-bukkit` | Bukkit/Paper plugin | Thin platform adapter | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` | `TextFormatterSuitePlugin.onEnable()` | [host-bukkit/README.md](host/bukkit/README.md) |
+| `host-fabric` | Fabric mod | Thin platform adapter | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` | `TextFormatterSuiteMod.onInitialize()` | [host-fabric/README.md](host/fabric/README.md) |
+| `sync-bukkit` | Bukkit/Paper event capture | Platform package | `SyncBukkitActivator`, `BukkitChatListener`, `SyncBukkitConfig` | `SyncBukkitActivator` | [sync-bukkit/README.md](sync/bukkit/README.md) |
+| `sync-fabric` | Fabric event capture | Platform package | `SyncFabricActivator`, `FabricEventListener`, `FabricDeathTracker` | `SyncFabricActivator` | [sync-fabric/README.md](sync/fabric/README.md) |
 
 ---
 
@@ -177,16 +170,16 @@ TextFormatter Suite
 
 ### Understand Startup & Bootstrap
 ```
-→ src/suite-runtime/README.md
+→ src/core/runtime/README.md
   → SuiteRuntime.java (suite-runtime)
-  → TextFormatterSuitePlugin.java (spigot-host)
-  → TextFormatterSuiteMod.java (fabric-host)
+  → TextFormatterSuitePlugin.java (host-bukkit)
+  → TextFormatterSuiteMod.java (host-fabric)
   → PipelineEngine.java (host)
 ```
 
 ### Understand Message Formatting Pipeline
 ```
-→ src/textformatter/README.md#data-flow
+→ src/packages/textformatter/README.md#data-flow
   → DefaultTextFormatter.java
   → TemplateRenderer.java
   → ChannelRegistry.java
@@ -194,17 +187,17 @@ TextFormatter Suite
 
 ### Understand Message Routing (iflow-16 / iflow-32)
 ```
-→ src/iflow/README.md (hub and selection)
-  → src/iflow-16/README.md#data-flow (legacy 16-bit engine)
+→ src/packages/iflow/hub/README.md (hub and selection)
+  → src/packages/iflow/16/README.md#data-flow (legacy 16-bit engine)
     → VmPolicyEngine.java
     → VmInterpreter.java / SoftMMU.java
     → VmConfigLoader.java (policy.flow v2)
-  → src/iflow-32/README.md (32-bit v3 core, integration pending)
+  → src/packages/iflow/32/README.md (32-bit v3 core, integration pending)
 ```
 
 ### Understand Wasm Policy Engine (iflow-wasm)
 ```
-→ src/iflow-wasm/README.md
+→ src/packages/iflow/wasm/README.md
   → WasmModuleLoader.java (Chicory parse/instantiate)
   → W1: ADR de imports/exports y capabilities
   → W3: WasmPolicyEngine + Router/route stage
@@ -212,29 +205,29 @@ TextFormatter Suite
 
 ### Understand Translation
 ```
-→ src/gtranslate/README.md / src/ltranslate/README.md
+→ src/packages/translation/gtranslate/README.md / src/packages/translation/ltranslate/README.md
   → GTranslateProvider.java / LTranslateProvider.java (implement TranslationService)
   → TranslationService SPI in core-api
 ```
 
 ### Understand Configuration
 ```
-→ src/host/README.md#configuration
+→ src/core/pipeline/README.md#configuration
   → ConfigLoader.java, HostConfig.java
   → HostPaths.java (canonical layout)
 ```
 
 ### Understand Sync / Cross-server Communication
 ```
-→ src/transport/README.md
+→ src/core/transport/README.md
   → Transport.java, HttpTransport.java, MessageCodec.java
-→ src/sync-http/README.md, sync-socket/README.md, sync-discord/README.md, etc.
+→ src/sync/http/README.md, sync-socket/README.md, sync-discord/README.md, etc.
   → SyncSink implementations
 ```
 
 ### Add a New Formatter / Template Feature
 ```
-→ src/textformatter/README.md#extension-points
+→ src/packages/textformatter/README.md#extension-points
   → Implement TextFormatter interface
   → Register via TextFormatterModule
   → Use Template/TemplateRenderer for MiniMessage
@@ -242,16 +235,16 @@ TextFormatter Suite
 
 ### Add a New Sync Transport
 ```
-→ src/transport/README.md
+→ src/core/transport/README.md
   → Implement Transport interface
   → Implement SyncSink (core-api SPI)
   → Create module (e.g., SyncXxxModule) registering SyncSink
-  → Add to spigot-host/fabric-host dependencies
+  → Add to host-bukkit/host-fabric dependencies
 ```
 
 ### Add a New Platform Adapter
 ```
-→ src/spigot-host/README.md or src/fabric-host/README.md
+→ src/core/pipeline/bukkit/README.md or src/core/pipeline/fabric/README.md
   → Implement PlatformPorts and the adapter-owned services
     (ActorDirectory, ChatDelivery, PlaceholderResolver, ...)
   → Register them in SuiteRuntime before start()
@@ -313,7 +306,7 @@ TextFormatter Suite
 | `core-api` → * | `core-api` is depended upon by all | Nothing depends on `core-api` internally | Pure contracts and shared value types; no feature dependencies |
 | `kernel` → `core-api` | `kernel` uses `core-api` SPI | `core-api` must not depend on `kernel` | Module loading mechanism |
 | `host` → core contracts | `host` consumes neutral contracts only | Core modules must not depend on `host` | Feature-free pipeline |
-| Platform adapters → `suite-runtime` | `spigot-host`/`fabric-host` depend on `core-api`/`core-render`/`suite-runtime` | Adapters must not import features, `host`, `kernel` or `manager` | Bootstrap-only adapters |
+| Platform adapters → `suite-runtime` | `host-bukkit`/`host-fabric` depend on `core-api`/`core-render`/`suite-runtime` | Adapters must not import features, `host`, `kernel` or `manager` | Bootstrap-only adapters |
 | Sync modules → `core-api` + `transport` | Sync modules implement `SyncSink` SPI | `core-api` must not depend on sync modules | Transport abstraction |
 | `manager-apt`/`manager-core` → `manager-spi` | Implementations depend on the SPI | SPI must not depend on implementations | Standard API/impl separation |
 
@@ -401,8 +394,8 @@ Module.initialize() called in order
 | **Observability** | `observability` | `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` |
 | **Host pipeline / debug** | `host` + `suite-runtime` | `PipelineEngine`, `ConfigLoader`, `DebugEndpoint` (opt-in desde `SuiteRuntime`) |
 | **Presets** | `presets` | `PresetManager`, `Preset` |
-| **Platform: Bukkit** | `spigot-host` | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` |
-| **Platform: Fabric** | `fabric-host` | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` |
+| **Platform: Bukkit** | `host-bukkit` | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` |
+| **Platform: Fabric** | `host-fabric` | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` |
 | **Module Manager** | `manager-apt` | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller` |
 | **Extensions** | `extension-api` | `ExtensionModule`, `Extension`, `ExtensionContext` |
 
@@ -412,11 +405,11 @@ Module.initialize() called in order
 
 > ℹ️ **Current boundary**: `host` is feature-free and does not depend on `kernel`; package discovery and lifecycle live in `suite-runtime`/`kernel`.
 
-> ℹ️ **Velocity split**: `sync-velocity-core` is the neutral sink; `sync-velocity` is the Velocity plugin. Only the plugin imports `com.velocitypowered`.
+> ℹ️ **Velocity split**: `sync-velocity-core` is the neutral sink; `host-velocity` is the planned Velocity platform adapter and only it may import `com.velocitypowered` (ADR-039/043).
 
 > ⚠️ **Duplicate MessageCodec**: Both `transport` and `sync-http`/`sync-socket`/`sync-discord` have `MessageCodec` classes. The `transport` one is the base abstraction; sync modules have their own (possibly for historical reasons).
 
-> ℹ️ **Dependency coordinates**: `fabric-host` and `spigot-host` both consume the suite modules as Gradle project dependencies. Maven coordinates only appear in external dependency examples, not in the host build.
+> ℹ️ **Dependency coordinates**: `host-fabric` and `host-bukkit` both consume the suite modules as Gradle project dependencies. Maven coordinates only appear in external dependency examples, not in the host build.
 
 ---
 
@@ -429,8 +422,8 @@ Module.initialize() called in order
 | Understand formatting | `textformatter/src/main/java/me/majhrs16/suite/textformatter/DefaultTextFormatter.java` | `TemplateRenderer.java`, `core-api/src/main/java/me/majhrs16/suite/api/channel/ChannelRegistry.java` |
 | Understand routing (VM) | `iflow-16/src/main/java/me/majhrs16/suite/iflow/vm/engine/VmPolicyEngine.java` | `VmInterpreter.java`, `SoftMMU.java`; v3 core in `iflow-32/` |
 | Understand bootstrap | `suite-runtime/src/main/java/me/majhrs16/suite/runtime/SuiteRuntime.java` | `PipelineEngine.java`, `RecipientResolver.java`, `DeliveryExecutor.java` |
-| Understand Spigot integration | `spigot-host/src/main/java/me/majhrs16/suite/spigothost/TextFormatterSuitePlugin.java` | `SpigotActorDirectory.java`, `SpigotChatDelivery.java` |
-| Understand Fabric integration | `fabric-host/src/main/java/me/majhrs16/suite/fabrichost/TextFormatterSuiteMod.java` | `FabricActorDirectory.java`, `FabricChatDelivery.java` |
+| Understand Spigot integration | `host-bukkit/src/main/java/me/majhrs16/suite/spigothost/TextFormatterSuitePlugin.java` | `SpigotActorDirectory.java`, `SpigotChatDelivery.java` |
+| Understand Fabric integration | `host-fabric/src/main/java/me/majhrs16/suite/fabrichost/TextFormatterSuiteMod.java` | `FabricActorDirectory.java`, `FabricChatDelivery.java` |
 | Understand translation | `gtranslate/src/main/java/me/majhrs16/suite/gtranslate/GTranslateProvider.java` | `core-api/src/main/java/me/majhrs16/suite/api/spi/TranslationService.java` |
 | Understand sync | `transport/src/main/java/me/majhrs16/suite/transport/Transport.java` | Any `sync-*/SyncSink.java` |
 | Understand config | `host/src/main/java/me/majhrs16/suite/host/config/ConfigLoader.java` | `HostConfig.java`, `HostPaths.java` |

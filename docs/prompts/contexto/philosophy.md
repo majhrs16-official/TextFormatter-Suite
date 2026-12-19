@@ -189,6 +189,13 @@ Una estimación de completitud o preparación para producción exige rúbrica ex
 verificable (prueba, comando, archivo/línea). Sin evidencia el estado es `desconocido`, nunca verde.
 Un porcentaje de rúbrica no sustituye el E2E real ni demuestra escala o estabilidad no probadas.
 
+## C19. Sincronización de la descripción operativa
+
+`AGENTS.md` contiene una descripción operativa resumida de las costumbres C para su aplicación en el
+punto de uso. La fuente de verdad sigue siendo este documento. Toda modificación de una costumbre C
+en `philosophy.md` obliga a actualizar en el mismo cambio la descripción correspondiente en
+`AGENTS.md`; si ambas divergen, prevalece `philosophy.md`.
+
 ---
 
 # Principios de Diseño del Proyecto

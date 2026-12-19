@@ -8,50 +8,96 @@ pluginManagement {
 
 rootProject.name = 'textformatter-suite'
 
+// Gradle project paths are module IDs; projectDir follows the /src taxonomy.
 include 'src:core-api'
+project(':src:core-api').projectDir = file('src/core/api')
 include 'src:core-render'
+project(':src:core-render').projectDir = file('src/core/render')
 include 'src:kernel'
+project(':src:kernel').projectDir = file('src/core/kernel')
 include 'src:suite-runtime'
-include 'src:logger'
-include 'src:iflow'
-include 'src:iflow-16'
-include 'src:iflow-32'
-include 'src:iflow-wasm'
-include 'src:iflow-firewall'
+project(':src:suite-runtime').projectDir = file('src/core/runtime')
 include 'src:host'
-include 'src:textformatter'
-include 'src:chattranslator'
-include 'src:coretranslator'
-include 'src:gtranslate'
-include 'src:ltranslate'
-include 'src:sync-http'
-include 'src:sync-socket'
-include 'src:sync-discord'
-include 'src:sync-discord-jdk'
-include 'src:sync-discord-jda'
-include 'src:sync-telegram'
-include 'src:sync-websocket'
-include 'src:sync-velocity-core'
-include 'src:sync-velocity'
-include 'src:sync-bus'
-include 'src:sync-common'
-include 'src:sync-bukkit'
-include 'src:sync-fabric'
-include 'src:observability'
-include 'src:extension-api'
-include 'src:example-extension'
-include 'src:manager-spi'
-include 'src:manager-core'
-include 'src:manager-apt'
-include 'src:presets'
-include 'src:inworld'
-include 'src:spigot-host'
-include 'src:fabric-host'
+project(':src:host').projectDir = file('src/core/pipeline')
+include 'src:logger'
+project(':src:logger').projectDir = file('src/core/logger')
 include 'src:transport'
+project(':src:transport').projectDir = file('src/core/transport')
+
+include 'src:manager-spi'
+project(':src:manager-spi').projectDir = file('src/manager/spi')
+include 'src:manager-core'
+project(':src:manager-core').projectDir = file('src/manager/core')
+include 'src:manager-apt'
+project(':src:manager-apt').projectDir = file('src/manager/apt')
+
+include 'src:host-bukkit'
+project(':src:host-bukkit').projectDir = file('src/host/bukkit')
+include 'src:host-fabric'
+project(':src:host-fabric').projectDir = file('src/host/fabric')
+
+include 'src:sync-bus'
+project(':src:sync-bus').projectDir = file('src/sync/bus')
+include 'src:sync-common'
+project(':src:sync-common').projectDir = file('src/sync/common')
+include 'src:sync-bukkit'
+project(':src:sync-bukkit').projectDir = file('src/sync/bukkit')
+include 'src:sync-fabric'
+project(':src:sync-fabric').projectDir = file('src/sync/fabric')
+include 'src:sync-velocity-core'
+project(':src:sync-velocity-core').projectDir = file('src/sync/velocity/core')
+include 'src:sync-discord'
+project(':src:sync-discord').projectDir = file('src/sync/discord/core')
+include 'src:sync-discord-jda'
+project(':src:sync-discord-jda').projectDir = file('src/sync/discord/jda')
+include 'src:sync-discord-jdk'
+project(':src:sync-discord-jdk').projectDir = file('src/sync/discord/jdk')
+include 'src:sync-telegram'
+project(':src:sync-telegram').projectDir = file('src/sync/telegram')
+include 'src:sync-http'
+project(':src:sync-http').projectDir = file('src/sync/http')
+include 'src:sync-websocket'
+project(':src:sync-websocket').projectDir = file('src/sync/websocket')
+include 'src:sync-socket'
+project(':src:sync-socket').projectDir = file('src/sync/socket')
+
+include 'src:textformatter'
+project(':src:textformatter').projectDir = file('src/packages/textformatter')
 include 'src:messages'
-include 'src:loadtest'
+project(':src:messages').projectDir = file('src/packages/messages')
+include 'src:chattranslator'
+project(':src:chattranslator').projectDir = file('src/packages/translation/chattranslator')
+include 'src:coretranslator'
+project(':src:coretranslator').projectDir = file('src/packages/translation/coretranslator')
+include 'src:gtranslate'
+project(':src:gtranslate').projectDir = file('src/packages/translation/gtranslate')
+include 'src:ltranslate'
+project(':src:ltranslate').projectDir = file('src/packages/translation/ltranslate')
+include 'src:iflow'
+project(':src:iflow').projectDir = file('src/packages/iflow/hub')
+include 'src:iflow-16'
+project(':src:iflow-16').projectDir = file('src/packages/iflow/16')
+include 'src:iflow-32'
+project(':src:iflow-32').projectDir = file('src/packages/iflow/32')
+include 'src:iflow-wasm'
+project(':src:iflow-wasm').projectDir = file('src/packages/iflow/wasm')
+include 'src:iflow-firewall'
+project(':src:iflow-firewall').projectDir = file('src/packages/iflow/firewall')
+include 'src:presets'
+project(':src:presets').projectDir = file('src/packages/presets')
+include 'src:observability'
+project(':src:observability').projectDir = file('src/packages/observability')
+include 'src:extension-api'
+project(':src:extension-api').projectDir = file('src/packages/extension-api')
 include 'src:tester'
+project(':src:tester').projectDir = file('src/packages/tester')
+
+include 'src:loadtest'
+project(':src:loadtest').projectDir = file('src/harness/loadtest')
 include 'src:performance'
+project(':src:performance').projectDir = file('src/harness/performance')
+include 'src:example-extension'
+project(':src:example-extension').projectDir = file('src/harness/example-extension')
 
 // Dependency Verification (SHA256/SHA512 checksums for supply chain security)
 // verification-metadata.xml should be generated and committed

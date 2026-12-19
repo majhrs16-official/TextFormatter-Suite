@@ -9,7 +9,7 @@ TextFormatter Suite follows **Hexagonal Architecture** (Ports & Adapters) with a
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Platform Adapters                        │
-│  spigot-host  │  fabric-host (compila)  │  velocity-host (futuro) │
+│  host-bukkit  │  host-fabric (compila)  │  host-velocity (futuro) │
 ├─────────────────────────────────────────────────────────────────┤
 │                        Suite Host                               │
 │  ┌──────────┬──────────┬──────────┬──────────┬──────────────┐  │
@@ -22,7 +22,7 @@ TextFormatter Suite follows **Hexagonal Architecture** (Ports & Adapters) with a
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-> **Nota**: `fabric-host` compila (Fabric 1.21 + Fabric API 0.100.5, Brigadier, ServerMessageEvents, ServerTickEvents).
+> **Nota**: `host-fabric` compila (Fabric 1.21 + Fabric API 0.100.5, Brigadier, ServerMessageEvents, ServerTickEvents).
 
 ## Module Development
 

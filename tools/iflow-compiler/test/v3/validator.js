@@ -192,7 +192,7 @@ buffer:
 
 test('accepts every iflow-32 ROM fixture', () => {
   const directory = path.resolve(
-    __dirname, '../../../../src/iflow-32/src/test/resources/rom/v3');
+    __dirname, '../../../../src/packages/iflow/32/src/test/resources/rom/v3');
   const files = fs.readdirSync(directory).filter(file => file.endsWith('.rom'));
   assert.ok(files.length > 0, 'no .rom fixtures found');
   for (const file of files) {

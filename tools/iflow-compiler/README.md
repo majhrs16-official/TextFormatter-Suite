@@ -347,7 +347,7 @@ npm run test:examples
 
 Cada ROM se ensambla dos veces para comprobar determinismo. El programa
 `programs/loader.flowasm` reproduce byte a byte el fixture
-`src/iflow-32/src/test/resources/rom/v3/program-loader.rom`. La guía completa
+`src/packages/iflow/32/src/test/resources/rom/v3/program-loader.rom`. La guía completa
 está en `examples/v3/README.md`.
 
 Pruebas y fixture de integración:
@@ -355,8 +355,8 @@ Pruebas y fixture de integración:
 ```bash
 npm run build && npm run test:v3 && npm run test:examples
 # Regenera el ROM de prueba que consume iflow-32:
-node dist/cli.js ../../src/iflow-32/src/test/resources/rom/v3/assembler-minimal.flowasm \
-  -f iflow-32 -o ../../src/iflow-32/src/test/resources/rom/v3/assembler-minimal.rom
+node dist/cli.js ../../src/packages/iflow/32/src/test/resources/rom/v3/assembler-minimal.flowasm \
+  -f iflow-32 -o ../../src/packages/iflow/32/src/test/resources/rom/v3/assembler-minimal.rom
 ```
 
 ---
@@ -623,7 +623,7 @@ pool mayor en vez de emitir una imagen que el parser de runtime descartaría.
 
 ## Referencias
 
-- [`src/iflow-16/README.md`](../../src/iflow-16/README.md) — legacy 16-bit VM architecture, ISA and services
+- [`src/packages/iflow/16/README.md`](../../src/packages/iflow/16/README.md) — legacy 16-bit VM architecture, ISA and services
 - [`docs/prompts/diseno/iflow-cpu-implement.md`](../../docs/prompts/diseno/iflow-cpu-implement.md) — Especificación técnica de referencia v3 de `iflow-32`
-- [`src/iflow-16/src/main/java/.../VmInterpreter.java`] — Reference interpreter implementation
-- [`src/iflow-16/src/test/.../VmInterpreterTest.java`] — Instruction test vectors
+- [`src/packages/iflow/16/src/main/java/.../VmInterpreter.java`] — Reference interpreter implementation
+- [`src/packages/iflow/16/src/test/.../VmInterpreterTest.java`] — Instruction test vectors

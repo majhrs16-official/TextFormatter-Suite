@@ -14,7 +14,7 @@ compone con el firmware de referencia y se valida como un `FLOWROM` v3.
 `firmware.flowasm` se extrajo del fixture probado `program-loader.flowasm`. El programa
 `programs/loader.flowasm` es el `PROGRAM` exacto de ese fixture: el script verifica que
 `build/loader.rom` sea byte a byte igual a
-`src/iflow-32/src/test/resources/rom/v3/program-loader.rom`.
+`src/packages/iflow/32/src/test/resources/rom/v3/program-loader.rom`.
 
 ## Build
 
