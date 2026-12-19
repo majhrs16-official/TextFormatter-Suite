@@ -81,7 +81,7 @@ Estado verificado:
 | **W3.5 — paridad** | Cerrado: matriz `.flow` v3 ↔ `.wasm`, tests negativos, entrega N de `Formats` y render de redirect con recipient original | Ninguno | Ninguno | ADR-031, ADR-036 |
 | **PL-2 — sync restante** | Cerrado: superficies nativas y conformidad VM/Wasm cubiertas | Ninguno; `iflow-16` conserva fuel por diseño e `iflow-32` no cobra fuel | Ninguno | ADR-036, ADR-038; docs/prompts/diseno/pipeline-sync-v1.md §16 |
 | **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `host-velocity` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Próximo paso: implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Ninguno técnico; requiere bases consolidadas | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` |
-| **CON-1 — consolidación** | Documentado: ADR-046, `consolidacion.md` y skill `consolidar`; auditoría sin ejecutar | Ejecutar `@consolidar` y ordenar fases | Gate y autorización de implementación | ADR-046; `docs/prompts/diseno/consolidacion.md` |
+| **CON-1 — consolidación** | Cerrado: auditoría agéntica completada y `AUDITORIA.md` reemplazado; rúbrica global 69/100, 0/44 módulos declarados consolidados por E2E y ADR pendientes; sin código modificado | Siguiente: EST-1 (ADR-043 y ADR-042) | Gate y autorización de implementación | ADR-046; `docs/workdir/AUDITORIA.md`; `docs/prompts/diseno/consolidacion.md` |
 | **VM-1 — bloques hardware** | Documentado ADR-040; sin implementar | Separar bloques de VM y capa suite con tests | CON-1 | ADR-040; `docs/prompts/diseno/iflow-vm-blocks.md` |
 | **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | VM-1 y CON-1 | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
 | **EST-1 — bootstrap, nombres y taxonomía** | Documentado ADR-042/ADR-043; sin implementar | Empaquetado del host, rename y movimiento mecánico | CON-1 | ADR-042/ADR-043 |
@@ -120,8 +120,9 @@ de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR
 
 ### Programa de consolidación — planes nuevos
 
-La consolidación precede a cualquier feature nueva (ADR-046). Todos los planes siguientes están en
-estado **documentado, sin implementar** y no autorizan por sí solos cambios de código:
+La consolidación precede a cualquier feature nueva (ADR-046). CON-1 quedó cerrado con la
+auditoría agéntica en `docs/workdir/AUDITORIA.md`; los planes restantes siguen **documentados, sin
+implementar** y no autorizan por sí solos cambios de código:
 
 1. **CON-1 — consolidación y auditoría:** `@consolidar` con rúbrica verificable; reemplaza
    `docs/workdir/AUDITORIA.md` por ciclo agéntico sin confundirlo con AUD-1/AUD-2. Referencia:
