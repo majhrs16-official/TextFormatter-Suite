@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { installFetch } = require('./_fetch.cjs');
+const Flow32 = require('../unit/flow32Fixture.cjs');
 
 const dir = path.join(__dirname, '..', '..');
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
@@ -183,6 +184,22 @@ setTimeout(() => {
 
   S.views.removeRom();
   ok(store.getState().roms.length === 3, 'removes the selected ROM');
+
+  const addedFlow32 = S.views.addRomBytes(Flow32.buildFlow32(), 'policy.flow');
+  ok(addedFlow32 && addedFlow32.valid, 'adds a valid FLOWROM v4 by magic');
+  ok(addedFlow32.kind === 'flow32', 'detects flow32 from the bytes');
+  ok(addedFlow32.path === 'config/iflow-32/policy.flow', 'uses the canonical flow32 path');
+  S.views.switchView('rom');
+  const flow32Index = store.getState().roms.length - 1;
+  $('#romList').querySelector('[data-rom-index="' + flow32Index + '"]').onclick();
+  const flow32Btn = $('#romDisasmBtn');
+  ok(flow32Btn !== null, 'a FLOWROM offers disassembly');
+  if (flow32Btn) {
+    flow32Btn.onclick();
+    ok($('#romDisasm') !== null && $('#romDisasm').textContent.includes('; FLOWROM v4'), 'shows the v4 listing');
+    ok(!$('#romDisasm').textContent.includes('0x80000000'), 'excludes firmware from the listing');
+    $('#romDisasmBtn').onclick();
+  }
 
   ok(errors.length === 0, 'no runtime errors during the ROM view');
   if (errors.length > 0) {

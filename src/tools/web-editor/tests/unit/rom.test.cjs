@@ -12,7 +12,9 @@ const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
   url: 'https://localhost/',
 });
 const { window } = dom;
+window.TextDecoder = globalThis.TextDecoder;
 window.eval(fs.readFileSync(path.join(dir, 'js', 'rom.js'), 'utf8'));
+const Flow32 = require('./flow32Fixture.cjs');
 const Rom = window.Suite.rom;
 
 let passed = 0;
@@ -235,6 +237,88 @@ const unterminated = buildFlow({ rawCapabilities: Buffer.from('log') });
 assert(!Rom.validateFlow(unterminated).ok, 'rechaza capacidad sin NUL');
 assert(/terminador NUL/.test(Rom.validateFlow(unterminated).error), 'explica la capacidad sin NUL');
 
+console.log('\n--- .flow v4 / FLOWROM ---');
+const flow32 = Flow32.buildFlow32();
+const flow32Result = Rom.validateFlow32(flow32);
+assert(flow32Result.ok, 'acepta un FLOWROM v4 válido — ' + flow32Result.error);
+assertEq(flow32Result.meta.formatVersion, 4, 'lee formatVersion v4');
+assertEq(flow32Result.meta.isaVersion, 32, 'lee isaVersion 32');
+assertEq(flow32Result.meta.abiVersion, 3, 'lee abiVersion 3');
+assertEq(flow32Result.meta.tocCount, 4, 'cuenta el TOC v4');
+assertEq(flow32Result.meta.programCount, 1, 'cuenta programas v4');
+assertEq(flow32Result.meta.programs[0].capabilities, ['iflow.message.id'], 'lee capacidades del PRG3');
+assertEq(flow32Result.meta.resetVector, Flow32.BIOS_BASE, 'lee resetVector');
+assertEq(flow32Result.meta.biosBytes, 3, 'lee el tamaño del BIOS');
+assert(Rom.validate('flow32', flow32).ok, 'validate despacha flow32');
+const flow32Entry = Rom.entryFromBytes('config/iflow-32/policy.flow', flow32);
+assert(flow32Entry.valid, 'entryFromBytes acepta FLOWROM en iflow-32');
+assertEq(flow32Entry.kind, 'flow32', 'detecta el tipo flow32');
+assert(flow32Entry.canonical, 'marca config/iflow-32/policy.flow como canónica');
+const multi = Flow32.buildFlow32({
+  programs: [
+    { loadAddress: Flow32.USER_BASE, code: Flow32.encodeV3(2, 6, 0) },
+    { loadAddress: Flow32.USER_BASE + 0x10000, code: Flow32.encodeV3(2, 6, 0) },
+  ],
+});
+const multiResult = Rom.validateFlow32(multi);
+assert(multiResult.ok, 'acepta varios programas — ' + multiResult.error);
+assertEq(multiResult.meta.programCount, 2, 'cuenta ambos programas');
+
+const retiredV3 = Buffer.from(flow32);
+retiredV3.writeUInt16LE(3, 8);
+assert(!Rom.validateFlow32(retiredV3).ok, 'rechaza formatVersion 3 retirado');
+assert(/retirado/.test(Rom.validateFlow32(retiredV3).error), 'explica que v3 está retirado');
+assert(!Rom.validateFlow32(flow).ok, 'rechaza un .flow v2 como FLOWROM');
+assert(/iflow-16/.test(Rom.validateFlow32(flow).error), 'explica la incompatibilidad 16/32');
+
+const badIsa = Buffer.from(flow32);
+badIsa.writeUInt16LE(31, 10);
+assert(!Rom.validateFlow32(badIsa).ok, 'rechaza ISA distinta de 32');
+const badHeaderSize = Buffer.from(flow32);
+badHeaderSize.writeUInt16LE(64, 14);
+assert(!Rom.validateFlow32(badHeaderSize).ok, 'rechaza headerSize distinto de 80');
+const badFlags = Buffer.from(flow32);
+badFlags.writeUInt32LE(2, 16);
+assert(!Rom.validateFlow32(badFlags).ok, 'rechaza flags reservados de cabecera');
+const badGlobalHash = Buffer.from(flow32);
+badGlobalHash[48] ^= 0xff;
+assert(!Rom.validateFlow32(badGlobalHash).ok, 'rechaza hash global alterado');
+assert(/SHA-256/.test(Rom.validateFlow32(badGlobalHash).error), 'explica el hash global');
+
+assert(!Rom.validateFlow32(Flow32.buildFlow32({ includeBios: false })).ok, 'exige BIOS');
+assert(!Rom.validateFlow32(Flow32.buildFlow32({ includeBoot: false })).ok, 'exige BOOT');
+assert(!Rom.validateFlow32(Flow32.buildFlow32({ includeKernel: false })).ok, 'exige KERNEL');
+
+const badBiosAddr = Flow32.buildFlow32({ biosAddress: Flow32.BIOS_BASE + 0x1000 });
+assert(!Rom.validateFlow32(badBiosAddr).ok, 'rechaza BIOS fuera de la ventana XIP');
+assert(/BIOS XIP/.test(Rom.validateFlow32(badBiosAddr).error), 'explica la ventana BIOS');
+const badBiosMem = Buffer.from(flow32);
+{
+  const toc = badBiosMem.readUInt32LE(28);
+  const memSize = badBiosMem.readUInt32LE(toc + 20);
+  badBiosMem.writeUInt32LE(memSize + 4, toc + 20);
+}
+assert(!Rom.validateFlow32(Flow32.sealFlow32(badBiosMem)).ok, 'rechaza BIOS con memSize != size');
+const badOx = Flow32.buildFlow32({ biosFlags: Flow32.R | Flow32.X | Flow32.W });
+assert(!Rom.validateFlow32(badOx).ok, 'rechaza BIOS W/X');
+assert(/W\^X/.test(Rom.validateFlow32(badOx).error), 'explica W^X');
+const badReset = Flow32.buildFlow32({ resetVector: Flow32.BIOS_END });
+assert(!Rom.validateFlow32(badReset).ok, 'rechaza resetVector fuera del BIOS');
+
+assert(!Rom.validateFlow32(Flow32.corruptSegmentHash(Buffer.from(flow32), 0)).ok, 'rechaza hash de segmento BIOS');
+const badProgramHash = Flow32.corruptSegmentHash(Buffer.from(flow32), 3);
+assert(!Rom.validateFlow32(badProgramHash).ok, 'rechaza hash de segmento PROGRAM');
+assert(/hash de segmento/.test(Rom.validateFlow32(badProgramHash).error), 'explica el hash de segmento');
+const badEntry = Flow32.buildFlow32({ programs: [{ loadAddress: Flow32.USER_BASE, entryPoint: Flow32.USER_BASE }] });
+assert(!Rom.validateFlow32(badEntry).ok, 'rechaza entryPoint fuera del código PRG3');
+const badCaps = Flow32.buildFlow32({ programs: [{ loadAddress: Flow32.USER_BASE, capabilities: ['desconocida'] }] });
+assert(!Rom.validateFlow32(badCaps).ok, 'rechaza capacidad desconocida');
+assert(/capacidad desconocida/.test(Rom.validateFlow32(badCaps).error), 'explica la capacidad desconocida');
+const badUtf8 = Flow32.buildFlow32({
+  programs: [{ loadAddress: Flow32.USER_BASE, rawCapabilities: Buffer.from([1, 0, 2, 0, 0xff, 0xfe]) }],
+});
+assert(!Rom.validateFlow32(badUtf8).ok, 'rechaza capacidad UTF-8 inválida');
+
 console.log('\n--- .wasm ---');
 const wasm = validWasm();
 const wasmResult = Rom.validateWasm(wasm);
@@ -277,11 +361,18 @@ assert(/falta el sidecar/.test(missingSidecar.error), 'explica el sidecar ausent
 console.log('\n--- rutas y clones ---');
 assert(Rom.isRomPath('config/iflow-16/policy.flow'), 'reconoce un .flow canónico');
 assert(Rom.isRomPath('config/iflow-16/policy-copy.flow'), 'reconoce un .flow clonado');
+assert(Rom.isRomPath('config/iflow-32/policy.flow'), 'reconoce un FLOWROM canónico');
+assert(Rom.isRomPath('config/iflow-32/policy-copy.flow'), 'reconoce un FLOWROM clonado');
 assert(Rom.isRomPath('config/iflow-wasm/policy.wasm'), 'reconoce un .wasm canónico');
 assert(!Rom.isRomPath('config/iflow-16/readme.txt'), 'ignora un archivo que no es ROM');
 assert(!Rom.isRomPath('config/other/policy.flow'), 'ignora un .flow fuera de iflow-16');
 assert(Rom.isSidecarPath('config/iflow-wasm/policy.sha256'), 'reconoce un sidecar');
 assertEq(Rom.kindOfPath('a.flow'), 'flow', 'kindOfPath flow');
+assertEq(Rom.kindOfPath('config/iflow-32/policy.flow'), 'flow32', 'kindOfPath flow32');
+assertEq(Rom.kindOfBytes(flow32, 'policy.flow'), 'flow32', 'kindOfBytes detecta FLOWROM');
+assertEq(Rom.kindOfBytes(flow, 'policy.flow'), 'flow', 'kindOfBytes detecta .flow v2');
+assertEq(Rom.kindOfBytes(flow32, 'policy.bin'), null, 'kindOfBytes no acepta extensión desconocida');
+assertEq(Rom.canonicalPath('flow32'), 'config/iflow-32/policy.flow', 'ruta canónica flow32');
 assertEq(Rom.kindOfPath('a.wasm'), 'wasm', 'kindOfPath wasm');
 assertEq(Rom.kindOfPath('a.txt'), null, 'kindOfPath desconocido');
 assertEq(

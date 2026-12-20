@@ -55,6 +55,16 @@
     }
   }
 
+  function kindLabel(kind) {
+    if (kind === 'wasm') {
+      return t('rom_kind_wasm');
+    }
+    if (kind === 'flow32') {
+      return t('rom_kind_flow32');
+    }
+    return t('rom_kind_flow');
+  }
+
   function renderRoms() {
     const list = $('#romList');
     const editor = $('#romEditor');
@@ -89,7 +99,7 @@
         const active = index === selected ? ' active' : '';
         const flag = item.canonical ? t('rom_canonical') : t('rom_clone');
         const status = item.valid ? t('rom_valid') : t('rom_invalid');
-        const meta = t(item.kind === 'wasm' ? 'rom_kind_wasm' : 'rom_kind_flow') + ' · ' + flag + ' · ' + status;
+        const meta = kindLabel(item.kind) + ' · ' + flag + ' · ' + status;
         return (
           '<div class="pkg-item' +
           active +
@@ -128,9 +138,9 @@
       ' />' +
       '</label>' +
       '<label>' +
-      Suite.utils.esc(t('rom_kind_flow')) +
+      Suite.utils.esc(t('rom_kind')) +
       '<input type="text" readonly value="' +
-      Suite.utils.esc(entry.kind === 'wasm' ? t('rom_kind_wasm') : t('rom_kind_flow')) +
+      Suite.utils.esc(kindLabel(entry.kind)) +
       '" />' +
       '</label>' +
       '<label>' +
@@ -152,7 +162,7 @@
       '<div class="pkg-hint">' +
       Suite.utils.esc(t('rom_add_hint')) +
       '</div>' +
-      (entry.kind === 'flow' && entry.valid
+      ((entry.kind === 'flow' || entry.kind === 'flow32') && entry.valid
         ? '<div class="rom-disasm-head"><button class="tbtn" id="romDisasmBtn">' +
           Suite.utils.esc(t(showDisasm ? 'rom_disasm_hide' : 'rom_disasm')) +
           '</button></div><div class="rom-disasm" id="romDisasm"></div>'
@@ -224,7 +234,7 @@
   }
 
   function addRomBytes(bytes, filename) {
-    const kind = Rom.kindOfPath(filename || '');
+    const kind = Rom.kindOfBytes(bytes, filename || '');
     if (!kind) {
       Suite.utils.toast(t('rom_invalid_file') + t('rom_path_invalid'), 'err');
       return null;

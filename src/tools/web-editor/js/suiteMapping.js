@@ -41,6 +41,7 @@
     'iflow',
     'iflow-firewall',
     'iflow-16',
+    'iflow-32',
     'iflow-wasm',
     'textformatter',
     'chattranslator',
@@ -306,7 +307,7 @@
       }
     }
 
-    // ROM de iFlow: .flow y .wasm bajo sus directorios canónicos. Una ROM
+    // ROM de iFlow: .flow v2 (iflow-16), FLOWROM v4 (iflow-32) y .wasm bajo sus directorios canónicos. Una ROM
     // inválida queda opaca y se preserva; nunca se hidrata a medias.
     const romModule = global.Suite.rom;
     if (romModule) {

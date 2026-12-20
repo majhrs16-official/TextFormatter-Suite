@@ -14,6 +14,7 @@ const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
 const { window } = dom;
 window.eval(fs.readFileSync(path.join(dir, 'js', 'disasm.js'), 'utf8'));
 const Disasm = window.Suite.disasm;
+const Flow32 = require('./flow32Fixture.cjs');
 
 let passed = 0;
 let failed = 0;
@@ -231,6 +232,142 @@ try {
 }
 assert(threw, 'rejects a truncated payload');
 
+console.log('\n--- ISA v3 table parity ---');
+function tsV3Opcodes() {
+  const source = fs.readFileSync(path.join(repo, 'tools', 'iflow-compiler', 'src', 'v3', 'types.ts'), 'utf8');
+  const start = source.indexOf('export const OPCODES');
+  const body = source.slice(start, source.indexOf('});', start));
+  const forms = { RR: 0, RI: 1, RD: 2, WR: 3 };
+  const table = {};
+  for (const match of body.matchAll(/^\s*([A-Z0-9_]+): op\('([^']+)', (\d+), (\d+), \[([^\]]*)\](?:,\s*(true))?\),/gm)) {
+    const formList = match[5]
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean)
+      .map(value => forms[value]);
+    table[match[3] + ':' + match[4]] = {
+      mnemonic: match[2].toUpperCase(),
+      forms: formList,
+      usesRs: Boolean(match[6]),
+    };
+  }
+  return table;
+}
+const tsV3 = tsV3Opcodes();
+const jsV3 = {};
+for (const [key, def] of Object.entries(Disasm.V3_OPCODES)) {
+  jsV3[key] = { mnemonic: def.mnemonic.toUpperCase(), forms: def.forms, usesRs: Boolean(def.usesRs) };
+}
+assert(Object.keys(tsV3).length >= 51, 'parses the TypeScript v3 opcode table');
+const jsV3Keys = Object.keys(jsV3).sort();
+const tsV3Keys = Object.keys(tsV3).sort();
+assertEq(jsV3Keys, tsV3Keys, 'the JS v3 opcode table has the same keys as types.ts');
+assert(
+  tsV3Keys.every(key => JSON.stringify(jsV3[key]) === JSON.stringify(tsV3[key])),
+  'the JS v3 opcode table matches types.ts'
+);
+
+console.log('\n--- FLOWROM v4 ---');
+const programAddress = Flow32.USER_BASE + 32;
+const flow32Code = Buffer.concat([
+  Flow32.encodeV3(0, 0, 1, { rd: 1, imm: 0x1234 }),
+  Flow32.encodeV3(1, 0, 0, { rd: 2, rs: 1 }),
+  Flow32.encodeV3(2, 1, 1, { rs: 0, imm: 3 }),
+  Flow32.encodeV3(2, 6, 0),
+  Flow32.encodeV3(2, 6, 0),
+  Flow32.encodeV3(0, 0, 3, { rd: 5, rs: 4, base: 3, indexed: true, imm: 8, sizeCode: 2 }),
+]);
+const flow32 = Flow32.buildFlow32({
+  programs: [{ loadAddress: Flow32.USER_BASE, code: flow32Code, capabilities: ['iflow.message.id'] }],
+});
+const decoded32 = Disasm.decode(flow32);
+assertEq(decoded32.formatVersion, 4, 'detects FLOWROM v4');
+assertEq(decoded32.resetVector, Flow32.BIOS_BASE, 'reports the BIOS reset vector');
+assertEq(decoded32.programs.length, 1, 'reports the PROGRAM segments');
+assertEq(decoded32.instructions.length, 6, 'decodes only the PROGRAM code');
+assertEq(decoded32.diagnostics, [], 'no diagnostics for valid v4 code');
+assert(
+  decoded32.instructions.every(
+    instruction => instruction.address >= Flow32.USER_BASE && instruction.address < 0x80000000
+  ),
+  'excludes BIOS, BOOT and KERNEL instructions'
+);
+assertEq(decoded32.instructions[0].address, programAddress, 'starts at the PRG3 code range');
+assertEq(decoded32.instructions[0].text, 'MOV R1, 0x00001234', 'decodes MOV immediate');
+assertEq(decoded32.instructions[1].text, 'ADD R2, R1', 'decodes ALU register');
+assertEq(decoded32.instructions[2].text, 'JCC EQ, 0x02000034', 'resolves the JCC target');
+assertEq(decoded32.instructions[2].target, 0x02000034, 'keeps the JCC target address');
+assertEq(decoded32.instructions[3].text, 'HALT', 'decodes HALT');
+assertEq(decoded32.instructions[5].text, 'MOV [R3 + R4 + 0x00000008], R5', 'decodes indexed STORE');
+const branchBlock = decoded32.blocks.find(block => block.start === programAddress);
+assert(
+  branchBlock &&
+    branchBlock.successors.includes(0x02000034) &&
+    branchBlock.successors.includes(0x02000031),
+  'builds the branch CFG edges'
+);
+const byteLoad = Flow32.buildFlow32({
+  programs: [
+    {
+      loadAddress: Flow32.USER_BASE,
+      code: Flow32.encodeV3(0, 0, 2, { rd: 1, base: 2, imm: 4, sizeCode: 0 }),
+    },
+  ],
+});
+assertEq(Disasm.decode(byteLoad).instructions[0].text, 'MOV.B R1, [R2 + 0x00000004]', 'decodes MOV.B load');
+const atomic = Flow32.buildFlow32({
+  programs: [
+    {
+      loadAddress: Flow32.USER_BASE,
+      code: Flow32.encodeV3(3, 12, 3, { rd: 1, rs: 2, base: 3, imm: 4 }),
+    },
+  ],
+});
+assertEq(
+  Disasm.decode(atomic).instructions[0].text,
+  'AMOADD.W R1, R2, [R3 + 0x00000004]',
+  'decodes AMOADD.W store form'
+);
+const unknown32Code = Buffer.concat([Buffer.from([0xbc]), Flow32.encodeV3(2, 6, 0)]);
+const unknown32 = Flow32.buildFlow32({ programs: [{ loadAddress: Flow32.USER_BASE, code: unknown32Code }] });
+const unknown32Result = Disasm.decode(unknown32);
+assertEq(unknown32Result.instructions[0].mnemonic, '.byte', 'emits .byte for reserved v3 opcode');
+assert(
+  unknown32Result.diagnostics.some(diagnostic => diagnostic.message.includes('opcode v3 desconocido')),
+  'reports reserved v3 opcode'
+);
+assertEq(unknown32Result.instructions[1].mnemonic, 'HALT', 'resynchronises after reserved v3 opcode');
+
+const oldFormat32 = Buffer.from(flow32);
+oldFormat32.writeUInt16LE(3, 8);
+threw = false;
+try {
+  Disasm.decode(oldFormat32);
+} catch (error) {
+  threw = error.name === 'DisasmError' && /formatVersion/.test(error.message);
+}
+assert(threw, 'rejects retired formatVersion 3 in disassembler');
+const badPrg32 = Buffer.from(flow32);
+{
+  const tocOffset = badPrg32.readUInt32LE(28);
+  const tocCount = badPrg32.readUInt16LE(32);
+  for (let i = 0; i < tocCount; i++) {
+    const base = tocOffset + i * 64;
+    if (badPrg32[base] === 4) {
+      const offset = badPrg32.readUInt32LE(base + 4);
+      badPrg32.write('XXXX', offset, 'ascii');
+      break;
+    }
+  }
+}
+threw = false;
+try {
+  Disasm.decode(badPrg32);
+} catch (error) {
+  threw = error.name === 'DisasmError' && /PRG3/.test(error.message);
+}
+assert(threw, 'rejects PROGRAM without PRG3 magic');
+
 console.log('\n--- listado ---');
 const listing = Disasm.formatListing(simple);
 assert(listing.includes('; entry 0x0202'), 'the listing reports the entry point');
@@ -239,6 +376,11 @@ assert(listing.includes('LI R0, 0x1234'), 'the listing shows the mnemonic');
 assert(listing.includes('; CFG'), 'the listing shows the CFG');
 const unknownListing = Disasm.formatListing(unknownResult);
 assert(unknownListing.includes('; diagnósticos'), 'the listing shows the diagnostics');
+const listing32 = Disasm.formatListing(decoded32);
+assert(listing32.includes('; FLOWROM v4, reset 0x00F00000'), 'the v4 listing reports the reset vector');
+assert(listing32.includes('0x02000020'), 'the v4 listing uses the PROGRAM virtual address');
+assert(!listing32.includes('0x80000000'), 'the v4 listing excludes firmware');
+assert(listing32.includes('MOV R1, 0x00001234'), 'the v4 listing shows v3 mnemonics');
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed\n');
 if (failed > 0) {

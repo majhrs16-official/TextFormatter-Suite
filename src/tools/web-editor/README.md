@@ -56,22 +56,29 @@
   con una advertencia permanente, porque el archivo es la fuente de verdad de
   instalación del Manager. La edición valida el candidato con
   `Suite.packageDb.validate` antes de mutar el estado.
-- **ROM de iFlow** (`js/rom.js`): valida el contenedor `.flow` v2 (magic,
-  versiones, longitudes de sección, punto de entrada y trailer SHA-256) y el
-  `.wasm` v1 (magic, versión y longitudes de sección). Calcula SHA-256 en
-  JavaScript síncrono y mantiene el sidecar `policy.sha256` que exige
-  `WasmPolicyRouter`. Una ROM inválida se rechaza y nunca sobrescribe los bytes
-  importados.
+- **ROM de iFlow** (`js/rom.js`): valida el contenedor `.flow` v2 de
+  `iflow-16` (magic, versiones, longitudes de sección, punto de entrada y
+  trailer SHA-256), `FLOWROM` v4 de `iflow-32` (ADR-047: cabecera, TOC, BIOS
+  XIP, PRG3, capacidades y hashes SHA-256 de cabecera y segmentos) y el `.wasm`
+  v1 (magic, versión y longitudes de sección). El formato v3 retirado se rechaza
+  explícitamente. Calcula SHA-256 en JavaScript síncrono y mantiene el sidecar
+  `policy.sha256` que exige `WasmPolicyRouter`. Una ROM inválida se rechaza y
+  nunca sobrescribe los bytes importados.
 - **Vista ROMs** (`js/roms.js`): lista, añade, reemplaza, clona y borra ROM.
-  Los clones son entradas editables con ruta propia y, en `.wasm`, su propio
-  sidecar; se exportan con la suite, pero el runtime solo carga las rutas
-  canónicas `policy.flow` y `policy.wasm`.
+  Los `.flow` se asignan por ruta o por magic (`FLOWROM` v4 → `iflow-32`), de
+  modo que `policy.flow` de ambos motores conserva su tipo. Los clones son
+  entradas editables con ruta propia y, en `.wasm`, su propio sidecar; se
+  exportan con la suite, pero el runtime solo carga las rutas canónicas
+  `config/iflow-16/policy.flow`, `config/iflow-32/policy.flow` y
+  `config/iflow-wasm/policy.wasm`.
 - **Desensamblado** (`js/disasm.js`): decodifica el rango de usuario de un
-  `.flow` v2 (`>= 0x1000`, o desde `0x0000` en binarios bare-metal) y construye
-  la CFG de bloques básicos. La vista ROM lo muestra en modo de solo lectura; no
-  reconstruye el grafo de reglas del editor. La tabla de opcodes y tamaños se
-  contrasta con `tools/iflow-compiler/src/types.ts` y `Opcode.java` en un test
-  de regresión.
+  `.flow` v2 (`>= 0x1000`, o desde `0x0000` en binarios bare-metal) y, en
+  `FLOWROM` v4, solo los segmentos `PROGRAM` (PRG3); BIOS, BOOT, KERNEL, DATA,
+  FONT y CONFIG quedan excluidos del listado. Construye la CFG de bloques
+  básicos y la vista ROM lo muestra en modo de solo lectura; no reconstruye el
+  grafo de reglas del editor. Las tablas de opcodes y tamaños se contrastan con
+  `tools/iflow-compiler/src/types.ts`, `Opcode.java` y
+  `tools/iflow-compiler/src/v3/types.ts` en tests de regresión.
 - **Validación** contra el contrato del editor
   (`docs/prompts/especificaciones/config-schema-v2.2.md`) y contra las claves
   que consume el host.

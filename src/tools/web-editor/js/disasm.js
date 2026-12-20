@@ -307,7 +307,7 @@
    * @param {Uint8Array} bytes
    * @param {{userStart?: number}} [options]
    */
-  function decode(bytes, options) {
+  function decodeFlow(bytes, options) {
     const opts = options || {};
     const { entryPoint, code } = readCode(bytes);
     const end = code.length;
@@ -474,36 +474,569 @@
     };
   }
 
+  const V3_REGISTERS = [
+    'R0',
+    'R1',
+    'R2',
+    'R3',
+    'R4',
+    'R5',
+    'R6',
+    'R7',
+    'R8',
+    'R9',
+    'R10',
+    'R11',
+    'R12',
+    'FP',
+    'SP',
+    'LR',
+  ];
+  const V3_CONDITIONS = [
+    'EQ',
+    'NE',
+    'CS',
+    'CC',
+    'MI',
+    'PL',
+    'VS',
+    'VC',
+    'HI',
+    'LS',
+    'GE',
+    'LT',
+    'GT',
+    'LE',
+    'ALWAYS',
+    'NEVER',
+  ];
+  const V3_CSRS = {
+    0x100: 'STATUS',
+    0x101: 'EPC',
+    0x102: 'CAUSE',
+    0x103: 'BADVADDR',
+    0x104: 'TVEC',
+    0x105: 'PTBR',
+    0x106: 'SCRATCH',
+    0x107: 'PIDENT',
+    0x108: 'MIDENT',
+    0x109: 'FLAGS',
+    0x10a: 'COREID',
+  };
+  const RR = 0;
+  const RI = 1;
+  const RD = 2;
+  const WR = 3;
+  const V3_OPCODES = Object.freeze({
+    '0:0': { mnemonic: 'MOV', forms: [RR, RI, RD, WR] },
+    '0:1': { mnemonic: 'LEA', forms: [RD] },
+    '0:2': { mnemonic: 'PUSH', forms: [RR] },
+    '0:3': { mnemonic: 'POP', forms: [RR] },
+    '1:0': { mnemonic: 'ADD', forms: [RR, RI] },
+    '1:1': { mnemonic: 'ADC', forms: [RR, RI] },
+    '1:2': { mnemonic: 'SUB', forms: [RR, RI] },
+    '1:3': { mnemonic: 'AND', forms: [RR, RI] },
+    '1:4': { mnemonic: 'OR', forms: [RR, RI] },
+    '1:5': { mnemonic: 'XOR', forms: [RR, RI] },
+    '1:6': { mnemonic: 'SHL', forms: [RR, RI] },
+    '1:7': { mnemonic: 'SHR', forms: [RR, RI] },
+    '1:8': { mnemonic: 'SAR', forms: [RR, RI] },
+    '1:9': { mnemonic: 'MUL', forms: [RR, RI] },
+    '1:10': { mnemonic: 'DIV', forms: [RR, RI] },
+    '1:11': { mnemonic: 'DIVU', forms: [RR, RI] },
+    '1:12': { mnemonic: 'MOD', forms: [RR, RI] },
+    '1:13': { mnemonic: 'MODU', forms: [RR, RI] },
+    '1:14': { mnemonic: 'CMP', forms: [RR, RI] },
+    '1:15': { mnemonic: 'TEST', forms: [RR, RI] },
+    '2:0': { mnemonic: 'JMP', forms: [RR, RI] },
+    '2:1': { mnemonic: 'JCC', forms: [RI] },
+    '2:2': { mnemonic: 'CALL', forms: [RR, RI] },
+    '2:3': { mnemonic: 'RET', forms: [RR] },
+    '2:4': { mnemonic: 'ECALL', forms: [RR] },
+    '2:5': { mnemonic: 'ERET', forms: [RR] },
+    '2:6': { mnemonic: 'HALT', forms: [RR] },
+    '2:7': { mnemonic: 'BREAK', forms: [RR] },
+    '2:8': { mnemonic: 'NOP', forms: [RR] },
+    '2:9': { mnemonic: 'LR.D', forms: [RD] },
+    '2:10': { mnemonic: 'SC.D', forms: [WR], usesRs: true },
+    '2:11': { mnemonic: 'AMOADD.D', forms: [WR], usesRs: true },
+    '2:12': { mnemonic: 'AMOSWAP.D', forms: [WR], usesRs: true },
+    '2:13': { mnemonic: 'AMOAND.D', forms: [WR], usesRs: true },
+    '2:14': { mnemonic: 'AMOOR.D', forms: [WR], usesRs: true },
+    '3:0': { mnemonic: 'HOST', forms: [RR] },
+    '3:1': { mnemonic: 'RDCYCLE', forms: [RR] },
+    '3:2': { mnemonic: 'RDTIME', forms: [RR] },
+    '3:3': { mnemonic: 'CSRRW', forms: [RI] },
+    '3:4': { mnemonic: 'CSRRS', forms: [RI] },
+    '3:5': { mnemonic: 'CSRRC', forms: [RI] },
+    '3:6': { mnemonic: 'CSRR', forms: [RI] },
+    '3:7': { mnemonic: 'CSRW', forms: [RI] },
+    '3:8': { mnemonic: 'SFENCE.VMA', forms: [RR] },
+    '3:9': { mnemonic: 'FENCE', forms: [RR] },
+    '3:10': { mnemonic: 'LR.W', forms: [RD] },
+    '3:11': { mnemonic: 'SC.W', forms: [WR], usesRs: true },
+    '3:12': { mnemonic: 'AMOADD.W', forms: [WR], usesRs: true },
+    '3:13': { mnemonic: 'AMOSWAP.W', forms: [WR], usesRs: true },
+    '3:14': { mnemonic: 'AMOAND.W', forms: [WR], usesRs: true },
+    '3:15': { mnemonic: 'AMOOR.W', forms: [WR], usesRs: true },
+  });
+
+  function isFlow32(bytes) {
+    if (!bytes || bytes.length < 7) {
+      return false;
+    }
+    return (
+      bytes[0] === 0x46 &&
+      bytes[1] === 0x4c &&
+      bytes[2] === 0x4f &&
+      bytes[3] === 0x57 &&
+      bytes[4] === 0x52 &&
+      bytes[5] === 0x4f &&
+      bytes[6] === 0x4d
+    );
+  }
+
+  function readFlow32(bytes) {
+    if (!isFlow32(bytes) || bytes.length < 80) {
+      throw new DisasmError('FLOWROM truncado o magic inválido');
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const formatVersion = view.getUint16(8, true);
+    if (formatVersion !== 4) {
+      throw new DisasmError('formatVersion FLOWROM no soportado: ' + formatVersion);
+    }
+    const romSize = view.getUint32(20, true);
+    const resetVector = view.getUint32(24, true);
+    const tocOffset = view.getUint32(28, true);
+    const tocCount = view.getUint16(32, true);
+    if (bytes.length < romSize || tocOffset + tocCount * 64 > romSize) {
+      throw new DisasmError('TOC FLOWROM fuera de la ROM');
+    }
+    const programs = [];
+    for (let i = 0; i < tocCount; i++) {
+      const base = tocOffset + i * 64;
+      const type = bytes[base];
+      const size = view.getUint32(base + 8, true);
+      const offset = view.getUint32(base + 4, true);
+      const loadAddress = view.getUint32(base + 12, true);
+      const entryPoint = view.getUint32(base + 16, true);
+      if (type !== 4) {
+        continue;
+      }
+      const segment = bytes.subarray(offset, offset + size);
+      if (segment.length < 32 || String.fromCharCode(segment[0], segment[1], segment[2], segment[3]) !== 'PRG3') {
+        throw new DisasmError('PROGRAM sin cabecera PRG3');
+      }
+      const pview = new DataView(segment.buffer, segment.byteOffset, segment.byteLength);
+      const codeOffset = pview.getUint32(4, true);
+      const codeEnd = pview.getUint32(8, true);
+      if (codeOffset < 32 || codeEnd <= codeOffset || codeEnd > segment.length) {
+        throw new DisasmError('rango de código PRG3 inválido');
+      }
+      programs.push({
+        entryPoint,
+        base: (loadAddress + codeOffset) >>> 0,
+        code: segment.subarray(codeOffset, codeEnd),
+      });
+    }
+    return { resetVector, romSize, programs };
+  }
+
+  function v3Register(index) {
+    if (index >= 0 && index < V3_REGISTERS.length) {
+      return V3_REGISTERS[index];
+    }
+    return 'R?(' + index + ')';
+  }
+
+  function v3MemoryOperand(base, index, indexed, disp) {
+    const parts = [v3Register(base)];
+    if (indexed) {
+      parts.push(v3Register(index));
+    }
+    const unsigned = disp >>> 0;
+    if (unsigned !== 0 || parts.length === 1) {
+      parts.push('0x' + unsigned.toString(16).toUpperCase().padStart(8, '0'));
+    }
+    return '[' + parts.join(' + ') + ']';
+  }
+
+  function decodeV3At(code, offset, pc) {
+    if (offset >= code.length) {
+      return null;
+    }
+    const b0 = code[offset];
+    const family = (b0 >>> 6) & 3;
+    const operation = (b0 >>> 2) & 15;
+    const form = b0 & 3;
+    const def = V3_OPCODES[family + ':' + operation];
+    if (!def) {
+      return { error: 'opcode v3 desconocido' };
+    }
+    if (!def.forms.includes(form)) {
+      return { error: def.mnemonic + ' no soporta la forma ' + form };
+    }
+    const size = form === RR ? 3 : 7;
+    if (offset + size > code.length) {
+      return { error: 'instrucción v3 truncada', size };
+    }
+    const descriptor = code[offset + 1] | (code[offset + 2] << 8);
+    if ((descriptor & 1) !== 0) {
+      return { error: 'bit reservado del descriptor v3 activo' };
+    }
+    const rd = (descriptor >>> 12) & 15;
+    const rs = (descriptor >>> 8) & 15;
+    const base = (descriptor >>> 4) & 15;
+    const indexed = ((descriptor >>> 3) & 1) === 1;
+    const sizeCode = (descriptor >>> 1) & 3;
+    if (sizeCode === 3) {
+      return { error: 'tamaño v3 reservado (11)' };
+    }
+    const memoryForm = form === RD || form === WR;
+    if (!memoryForm && (base !== 0 || indexed)) {
+      return { error: 'base/idx deben ser cero fuera de formas de memoria' };
+    }
+    if (memoryForm && !indexed && rs !== 0 && !def.usesRs) {
+      return { error: 'rs debe ser cero si idx=0' };
+    }
+    if (memoryForm && indexed && def.usesRs) {
+      return { error: def.mnemonic + ' no acepta registro índice' };
+    }
+    const immediate =
+      size === 7 ? code[offset + 3] | (code[offset + 4] << 8) | (code[offset + 5] << 16) | (code[offset + 6] << 24) : 0;
+    const unsignedImm = immediate >>> 0;
+    const signedImm = immediate | 0;
+    const mnemonic = def.mnemonic;
+    const operands = [];
+    let flow = 'next';
+    let target;
+    const memory = () => v3MemoryOperand(base, rs, indexed, immediate);
+    const movSuffix = mnemonic === 'MOV' ? (sizeCode === 0 ? '.B' : sizeCode === 1 ? '.H' : '') : '';
+    const branchTarget = () => (pc + size + signedImm) >>> 0;
+    const register = index => v3Register(index);
+
+    if (mnemonic === 'MOV') {
+      if (form === RI && sizeCode !== 2) {
+        return { error: 'MOV inmediato requiere size 32' };
+      }
+      if (form === RR) {
+        operands.push(register(rd), register(rs));
+      } else if (form === RI) {
+        operands.push(register(rd), '0x' + unsignedImm.toString(16).toUpperCase().padStart(8, '0'));
+      } else if (form === RD) {
+        operands.push(register(rd), memory());
+      } else {
+        operands.push(memory(), register(rd));
+      }
+    } else if (mnemonic === 'LEA') {
+      operands.push(register(rd), memory());
+    } else if (mnemonic === 'PUSH') {
+      if (sizeCode !== 2) {
+        return { error: 'PUSH requiere size 32' };
+      }
+      operands.push(register(rs));
+    } else if (mnemonic === 'POP') {
+      if (sizeCode !== 2) {
+        return { error: 'POP requiere size 32' };
+      }
+      operands.push(register(rd));
+    } else if (mnemonic === 'JMP' || mnemonic === 'CALL') {
+      if (form === RR) {
+        operands.push(register(rs));
+        flow = mnemonic === 'JMP' ? 'jump' : 'call';
+      } else {
+        target = branchTarget();
+        operands.push('0x' + target.toString(16).toUpperCase().padStart(8, '0'));
+        flow = mnemonic === 'JMP' ? 'jump' : 'call';
+      }
+    } else if (mnemonic === 'JCC') {
+      if (rd !== 0) {
+        return { error: 'JCC reserva rd' };
+      }
+      target = branchTarget();
+      const condition = V3_CONDITIONS[rs] || String(rs);
+      operands.push(condition, '0x' + target.toString(16).toUpperCase().padStart(8, '0'));
+      flow = 'branch';
+    } else if (mnemonic === 'RET' || mnemonic === 'ERET') {
+      flow = 'return';
+    } else if (mnemonic === 'HALT') {
+      flow = 'halt';
+    } else if (mnemonic === 'BREAK') {
+      flow = 'halt';
+    } else if (
+      mnemonic === 'ECALL' ||
+      mnemonic === 'NOP' ||
+      mnemonic === 'HOST' ||
+      mnemonic === 'SFENCE.VMA' ||
+      mnemonic === 'FENCE'
+    ) {
+      // sin operandos
+    } else if (mnemonic === 'RDCYCLE' || mnemonic === 'RDTIME') {
+      if (rd === rs) {
+        return { error: mnemonic + ' requiere rd != rs' };
+      }
+      operands.push(register(rd), register(rs));
+    } else if (mnemonic.startsWith('CSR')) {
+      if (unsignedImm >>> 12 !== 0) {
+        return { error: 'CSR inmediato con bits altos no nulos' };
+      }
+      const csr = unsignedImm & 0xfff;
+      if (!(csr in V3_CSRS)) {
+        return { error: 'CSR desconocido: 0x' + csr.toString(16) };
+      }
+      const csrName = V3_CSRS[csr] + ' (0x' + csr.toString(16).toUpperCase() + ')';
+      if (mnemonic === 'CSRR') {
+        operands.push(register(rd), csrName);
+      } else if (mnemonic === 'CSRW') {
+        operands.push(csrName, register(rs));
+      } else {
+        operands.push(register(rd), csrName, register(rs));
+      }
+    } else if (mnemonic.startsWith('LR.')) {
+      if (sizeCode !== 2) {
+        return { error: mnemonic + ' requiere size 32' };
+      }
+      if (mnemonic === 'LR.D' && ((rd & 1) !== 0 || rd === 15)) {
+        return { error: 'LR.D requiere par par en Rd' };
+      }
+      operands.push(register(rd), memory());
+    } else if (mnemonic.startsWith('SC.') || mnemonic.startsWith('AMO')) {
+      if (sizeCode !== 2) {
+        return { error: mnemonic + ' requiere size 32' };
+      }
+      if (mnemonic.endsWith('.D')) {
+        if (mnemonic !== 'SC.D' && ((rd & 1) !== 0 || rd === 15)) {
+          return { error: mnemonic + ' requiere par par en Rd' };
+        }
+        if ((rs & 1) !== 0 || rs === 15) {
+          return { error: mnemonic + ' requiere par par en Rs' };
+        }
+      }
+      operands.push(register(rd), register(rs), memory());
+    } else if (family === 1) {
+      if (sizeCode !== 2) {
+        return { error: mnemonic + ' requiere size 32' };
+      }
+      if (form === RI) {
+        operands.push(register(rd), '0x' + unsignedImm.toString(16).toUpperCase().padStart(8, '0'));
+      } else {
+        operands.push(register(rd), register(rs));
+      }
+    } else {
+      return { error: 'opcode v3 sin decodificador: ' + mnemonic };
+    }
+
+    const text = mnemonic + movSuffix + (operands.length > 0 ? ' ' + operands.join(', ') : '');
+    return {
+      mnemonic: mnemonic + movSuffix,
+      operands,
+      text,
+      flow,
+      target,
+      size,
+      bytes: Array.from(code.subarray(offset, offset + size)),
+    };
+  }
+
+  function buildV3Program(program, instructions) {
+    const end = program.base + program.code.length;
+    const start = program.base;
+    const byAddress = new Map();
+    for (const instruction of instructions) {
+      if (instruction.address >= start && instruction.address < end) {
+        byAddress.set(instruction.address, instruction);
+      }
+    }
+    const boundaries = new Set([end]);
+    for (const address of byAddress.keys()) {
+      boundaries.add(address);
+    }
+    const leaders = new Set();
+    if (byAddress.size > 0) {
+      leaders.add(Math.min(...byAddress.keys()));
+    }
+    for (const instruction of instructions) {
+      if (instruction.address < start || instruction.address >= end) {
+        continue;
+      }
+      if (typeof instruction.target === 'number' && instruction.target >= start && instruction.target < end) {
+        leaders.add(instruction.target);
+      }
+      const next = instruction.address + instruction.size;
+      if (
+        next < end &&
+        (instruction.flow === 'jump' ||
+          instruction.flow === 'branch' ||
+          instruction.flow === 'call' ||
+          instruction.flow === 'return' ||
+          instruction.flow === 'halt')
+      ) {
+        leaders.add(next);
+      }
+    }
+    const sorted = Array.from(leaders).sort((a, b) => a - b);
+    const blocks = [];
+    const blockStart = new Map();
+    for (let i = 0; i < sorted.length; i++) {
+      const blockBegin = sorted[i];
+      const blockEnd = i + 1 < sorted.length ? sorted[i + 1] : end;
+      const blockInstructions = [];
+      for (let address = blockBegin; address < blockEnd;) {
+        const instruction = byAddress.get(address);
+        if (!instruction) {
+          break;
+        }
+        blockInstructions.push(address);
+        address += instruction.size;
+      }
+      const block = { start: blockBegin, end: blockEnd, instructions: blockInstructions, successors: [], exits: [] };
+      blocks.push(block);
+      blockStart.set(blockBegin, block);
+    }
+    for (const block of blocks) {
+      const lastAddress = block.instructions[block.instructions.length - 1];
+      const last = lastAddress === undefined ? undefined : byAddress.get(lastAddress);
+      if (!last) {
+        continue;
+      }
+      const next = last.address + last.size;
+      const addTarget = target => {
+        if (typeof target !== 'number') {
+          return;
+        }
+        if (blockStart.has(target)) {
+          if (!block.successors.includes(target)) {
+            block.successors.push(target);
+          }
+        } else if (!block.exits.includes(target)) {
+          block.exits.push(target);
+        }
+      };
+      if (last.flow === 'jump') {
+        addTarget(last.target);
+      } else if (last.flow === 'branch' || last.flow === 'call') {
+        addTarget(last.target);
+        if (next < end) {
+          addTarget(next);
+        }
+      } else if (last.flow !== 'return' && last.flow !== 'halt' && next < end) {
+        addTarget(next);
+      }
+    }
+    return blocks;
+  }
+
+  function decodeFlow32(bytes) {
+    const { resetVector, romSize, programs } = readFlow32(bytes);
+    const diagnostics = [];
+    const instructions = [];
+    const blocks = [];
+    for (const program of programs) {
+      const end = program.base + program.code.length;
+      for (let offset = 0; offset < program.code.length;) {
+        const address = program.base + offset;
+        const decoded = decodeV3At(program.code, offset, address);
+        if (!decoded) {
+          break;
+        }
+        if (decoded.error) {
+          const opcode = program.code[offset];
+          diagnostics.push({ address, message: decoded.error });
+          instructions.push({
+            address,
+            size: 1,
+            bytes: [opcode],
+            mnemonic: '.byte',
+            operands: [hex(opcode, 2)],
+            text: '.byte ' + hex(opcode, 2),
+            flow: 'next',
+          });
+          offset += 1;
+          continue;
+        }
+        const size = decoded.size;
+        instructions.push({
+          address,
+          size,
+          bytes: decoded.bytes,
+          mnemonic: decoded.mnemonic,
+          operands: decoded.operands,
+          text: decoded.text,
+          target: decoded.target,
+          flow: decoded.flow,
+        });
+        if (typeof decoded.target === 'number' && (decoded.target < program.base || decoded.target >= end)) {
+          diagnostics.push({
+            address,
+            message: 'salto fuera del programa: ' + hex(decoded.target, 8),
+          });
+        }
+        offset += size;
+      }
+      blocks.push(...buildV3Program(program, instructions));
+    }
+    return {
+      formatVersion: 4,
+      resetVector,
+      codeLength: instructions.reduce((sum, instruction) => sum + instruction.size, 0),
+      romSize,
+      programs,
+      instructions,
+      blocks,
+      diagnostics,
+    };
+  }
+
+  function decode(bytes, options) {
+    if (isFlow32(bytes)) {
+      return decodeFlow32(bytes);
+    }
+    return decodeFlow(bytes, options);
+  }
+
   /** Listado legible equivalente al de `iflow-dis`. */
   function formatListing(result) {
+    const v4 = result.formatVersion === 4;
+    const addr = value => hex(value, v4 ? 8 : 4);
     const lines = [];
-    lines.push(
-      '; entry ' +
-        hex(result.entryPoint, 4) +
-        ', code ' +
-        result.codeLength +
-        ' bytes, user ' +
-        hex(result.userStart, 4) +
-        '..' +
-        hex(result.userEnd, 4)
-    );
+    if (v4) {
+      lines.push(
+        '; FLOWROM v4, reset ' +
+          addr(result.resetVector) +
+          ', ROM ' +
+          result.romSize +
+          ' bytes, programs ' +
+          result.programs.length
+      );
+    } else {
+      lines.push(
+        '; entry ' +
+          addr(result.entryPoint) +
+          ', code ' +
+          result.codeLength +
+          ' bytes, user ' +
+          addr(result.userStart) +
+          '..' +
+          addr(result.userEnd)
+      );
+    }
     lines.push('');
     for (const instruction of result.instructions) {
       const bytes = instruction.bytes.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-      lines.push(hex(instruction.address, 4) + '  ' + bytes.padEnd(24, ' ') + '  ' + instruction.text);
+      lines.push(addr(instruction.address) + '  ' + bytes.padEnd(24, ' ') + '  ' + instruction.text);
     }
     lines.push('');
     lines.push('; CFG');
     for (const block of result.blocks) {
-      const successors = block.successors.length > 0 ? block.successors.map(a => hex(a, 4)).join(', ') : '—';
-      const exits = block.exits.length > 0 ? ' exits ' + block.exits.map(a => hex(a, 4)).join(', ') : '';
-      lines.push(hex(block.start, 4) + '..' + hex(block.end, 4) + '  → ' + successors + exits);
+      const successors = block.successors.length > 0 ? block.successors.map(a => addr(a)).join(', ') : '—';
+      const exits = block.exits.length > 0 ? ' exits ' + block.exits.map(a => addr(a)).join(', ') : '';
+      lines.push(addr(block.start) + '..' + addr(block.end) + '  → ' + successors + exits);
     }
     if (result.diagnostics.length > 0) {
       lines.push('');
       lines.push('; diagnósticos');
       for (const diagnostic of result.diagnostics) {
-        lines.push(hex(diagnostic.address, 4) + '  ' + diagnostic.message);
+        lines.push(addr(diagnostic.address) + '  ' + diagnostic.message);
       }
     }
     return lines.join('\n') + '\n';
@@ -514,7 +1047,9 @@
     DisasmError,
     OPCODES,
     SIZES,
+    V3_OPCODES,
     decode,
+    decodeFlow32,
     formatListing,
     readCode,
   };

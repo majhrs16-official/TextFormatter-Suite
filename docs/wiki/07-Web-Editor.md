@@ -150,8 +150,12 @@ moves the selected artifacts the runtime reads, not the flat editor layout:
   clears the undo history.
 - Only `config/**` and `manager/library/status` are part of the set. The package
   database, channels, translators, sync sinks, iFlow rules and iFlow ROMs
-  (`policy.flow`, `policy.wasm` plus `policy.sha256`) are mapped to their
-  canonical paths. Unknown files under `config/` are preserved byte for byte;
+  (`config/iflow-16/policy.flow`, `config/iflow-32/policy.flow`,
+  `policy.wasm` plus `policy.sha256`) are mapped to their canonical paths.
+  The ROM view validates `.flow` v2, `FLOWROM` v4 (ADR-047) and `.wasm` v1;
+  disassembly covers user code in `.flow` v2 and only `PROGRAM` segments in
+  `FLOWROM` v4, excluding BIOS, bootloader, kernel and data. Unknown files
+  under `config/` are preserved byte for byte;
   anything outside `config/` (JARs, dependencies, cache, journal, backups,
   trash, temporaries, logs) is ignored.
 - **Suite ZIP** always exports with the `TextFormatter-Suite/` root and a

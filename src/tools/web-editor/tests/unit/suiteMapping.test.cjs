@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { JSDOM } = require('jsdom');
+const Flow32 = require('./flow32Fixture.cjs');
 
 const dir = path.join(__dirname, '..', '..');
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
@@ -363,6 +364,31 @@ assert(deleteOut.removed.includes('config/iflow-wasm/policy.wasm'), 'deletes the
 assert(deleteOut.removed.includes('config/iflow-wasm/policy.sha256'), 'deletes the removed sidecar');
 assert(!romSource.has('config/iflow-16/policy.flow'), 'the flow is gone from the archive');
 assert(!romSource.has('config/iflow-wasm/policy.wasm'), 'the wasm is gone from the archive');
+
+console.log('\n--- fromSuite/toSuite: FLOWROM v4 ---');
+const flow32Bytes = Flow32.buildFlow32();
+const flow32Source = archiveOf([entry('config/iflow-32/policy.flow', flow32Bytes)]);
+const flow32Import = Mapping.fromSuite(flow32Source);
+assertEq(flow32Import.state.roms.length, 1, 'hydrates the FLOWROM ROM');
+assertEq(flow32Import.state.roms[0].kind, 'flow32', 'hydrates FLOWROM as flow32');
+assert(flow32Import.state.roms[0].valid, 'hydrated FLOWROM is valid');
+assert(flow32Import.consumed.includes('config/iflow-32/policy.flow'), 'marks FLOWROM as consumed');
+assert(
+  !flow32Import.warnings.some(w => w.path.includes('iflow-32')),
+  'does not warn about the known iflow-32 module'
+);
+const flow32Untouched = Mapping.toSuite(flow32Import.state, flow32Source, flow32Import);
+assertEq(flow32Untouched.written, [], 'does not rewrite untouched FLOWROM');
+assert(flow32Untouched.preserved.includes('config/iflow-32/policy.flow'), 'preserves the untouched FLOWROM');
+bytesEq(flow32Source.get('config/iflow-32/policy.flow'), flow32Bytes, 'FLOWROM bytes are identical');
+const editedFlow32 = Flow32.buildFlow32({
+  programs: [{ loadAddress: Flow32.USER_BASE, code: Flow32.encodeV3(2, 8, 0) }],
+});
+const flow32Edit = Mapping.fromSuite(flow32Source);
+flow32Edit.state.roms[0].data = Rom.toBase64(editedFlow32);
+const flow32Out = Mapping.toSuite(flow32Edit.state, flow32Source, flow32Edit);
+assert(flow32Out.written.includes('config/iflow-32/policy.flow'), 'writes the edited FLOWROM');
+bytesEq(flow32Source.get('config/iflow-32/policy.flow'), editedFlow32, 'writes the new FLOWROM bytes');
 
 console.log('\n--- toSuite: untouched files preserve bytes ---');
 const originalConfig = text(source, 'config/suite/config.yml');

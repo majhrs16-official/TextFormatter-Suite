@@ -1,15 +1,20 @@
 /* rom.js — gestión de las ROM de iFlow (`policy.flow` y `policy.wasm`).
  *
- * El editor no compila ni desensambla todavía: valida el contenedor antes de
- * aceptar un archivo, calcula el SHA-256 del `.wasm` y mantiene el sidecar que
- * exige `WasmPolicyRouter`. Todo es síncrono y sin dependencias para que la
- * exportación pueda abortar antes de escribir bytes inválidos.
+ * El editor valida el contenedor antes de aceptar un archivo, calcula el
+ * SHA-256 del `.wasm` y mantiene el sidecar que exige `WasmPolicyRouter`. Todo
+ * es síncrono y sin dependencias para que la exportación pueda abortar antes de
+ * escribir bytes inválidos.
  *
- * Formato `.flow` v2 (ProgramImageParser): cabecera little-endian de 32 bytes
- * con layout ROM2, TOC de 16 bytes por entrada, segmentos tipados (BIOS,
- * PROGRAM, CONSTANTS y metadatos), payload copiado a memoria y un trailer
- * SHA-256 de 32 bytes sobre todo lo anterior. `FLOW` y `ROM2` son firmas de
- * bytes ASCII, no enteros multibyte.
+ * Formato `.flow` v2 (ProgramImageParser, `iflow-16`): cabecera little-endian de
+ * 32 bytes con layout ROM2, TOC de 16 bytes por entrada, segmentos tipados
+ * (BIOS, PROGRAM, CONSTANTS y metadatos), payload copiado a memoria y un
+ * trailer SHA-256 de 32 bytes sobre todo lo anterior. `FLOW` y `ROM2` son
+ * firmas de bytes ASCII, no enteros multibyte.
+ *
+ * Formato `.flow` v4 / `FLOWROM` (`iflow-32`, ADR-047): cabecera little-endian
+ * de 80 bytes, TOC de 64 bytes por entrada, hasta 15 MiB de ROM de programas y
+ * BIOS XIP separado; el parser Java/TS y esta validación comparten las mismas
+ * reglas y rechazan v3 sin lector dual.
  *
  * Formato `.wasm`: magic `\0asm`, versión 1 little-endian y secciones con
  * longitud varuint32. El editor no valida la semántica del módulo; solo la
@@ -19,6 +24,7 @@
 
   const PATHS = Object.freeze({
     vm: 'config/iflow-16/policy.flow',
+    vm32: 'config/iflow-32/policy.flow',
     wasm: 'config/iflow-wasm/policy.wasm',
     sidecar: 'config/iflow-wasm/policy.sha256',
   });
@@ -50,6 +56,54 @@
     SEGMENT_CAPABILITIES: 6,
     SEGMENT_DEBUG: 7,
   });
+
+  const FLOW32 = Object.freeze({
+    MAGIC: [0x46, 0x4c, 0x4f, 0x57, 0x52, 0x4f, 0x4d, 0x00],
+    HEADER_SIZE: 80,
+    TOC_ENTRY_SIZE: 64,
+    FORMAT_VERSION: 4,
+    ISA_VERSION: 32,
+    ABI_VERSION: 3,
+    HASH_SIZE: 32,
+    HASH_OFFSET: 48,
+    HASH_ALGORITHM_SHA256: 1,
+    BIOS_BASE: 0x00f00000,
+    BIOS_END: 0x01000000,
+    BIOS_WINDOW_SIZE: 0x00100000,
+    MAX_ROM_SIZE: 0x00f00000,
+    MAX_TOC_ENTRIES: 0xffff,
+    MAX_PROGRAMS: 0xffff - 3,
+    MAX_CAPABILITIES: 256,
+    MAX_CAPABILITY_BYTES: 128,
+    PAGE_SIZE: 4096,
+    PRG3_SIZE: 32,
+    ADDRESS_SPACE_END: 0x100000000,
+    USER_BASE: 0x02000000,
+    USER_END: 0x80000000,
+    KERNEL_BASE: 0x80000000,
+    SECTION_BIOS: 1,
+    SECTION_BOOT: 2,
+    SECTION_KERNEL: 3,
+    SECTION_PROGRAM: 4,
+    SECTION_DATA: 5,
+    SECTION_FONT: 6,
+    SECTION_CONFIG: 7,
+    FLAG_READ: 1,
+    FLAG_WRITE: 2,
+    FLAG_EXECUTE: 4,
+    FLAG_USER: 8,
+  });
+
+  const BASELINE_CAPABILITIES = Object.freeze([
+    'iflow.property.read',
+    'iflow.property.write',
+    'iflow.permission.check',
+    'iflow.route.decision',
+    'iflow.transform.apply',
+    'iflow.message.id',
+    'sync.surface',
+    'sync.invoke',
+  ]);
 
   const WASM = Object.freeze({
     MAGIC: [0x00, 0x61, 0x73, 0x6d],
@@ -499,6 +553,458 @@
     };
   }
 
+  /* ── validación `.flow` v4 / FLOWROM (iflow-32) ─────────────── */
+
+  function bytesEqual(a, b) {
+    if (a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function allZero(bytes) {
+    for (let i = 0; i < bytes.length; i++) {
+      if (bytes[i] !== 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function overlaps(aStart, aEnd, bStart, bEnd) {
+    if (aStart >= aEnd || bStart >= bEnd) {
+      return false;
+    }
+    return aStart < bEnd && bStart < aEnd;
+  }
+
+  function isKnownCapability32(name) {
+    if (BASELINE_CAPABILITIES.includes(name)) {
+      return true;
+    }
+    const parts = name.split('.');
+    if (parts.length < 3 || parts.some(part => part.length === 0)) {
+      return false;
+    }
+    return parts[0] === 'sync' || parts[0] === 'module';
+  }
+
+  function parseCapabilities32(data, offset, length, fail) {
+    if (length === 0) {
+      return [];
+    }
+    if (length < 2 || offset < 0 || offset + length > data.length) {
+      return fail('blob de capacidades truncado');
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const count = view.getUint16(offset, true);
+    if (count > FLOW32.MAX_CAPABILITIES) {
+      return fail('número de capacidades supera ' + FLOW32.MAX_CAPABILITIES);
+    }
+    let cursor = offset + 2;
+    const end = offset + length;
+    const capabilities = [];
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    for (let i = 0; i < count; i++) {
+      if (cursor + 2 > end) {
+        return fail('entrada de capacidad truncada');
+      }
+      const entryLength = view.getUint16(cursor, true);
+      cursor += 2;
+      if (entryLength > FLOW32.MAX_CAPABILITY_BYTES) {
+        return fail('capacidad supera ' + FLOW32.MAX_CAPABILITY_BYTES + ' bytes');
+      }
+      if (cursor + entryLength > end) {
+        return fail('entrada de capacidad excede su blob');
+      }
+      let value;
+      try {
+        value = decoder.decode(data.subarray(cursor, cursor + entryLength));
+      } catch (error) {
+        return fail('capacidad con UTF-8 inválido');
+      }
+      if (value.length === 0 || value.includes('\0')) {
+        return fail('nombre de capacidad vacío o con NUL');
+      }
+      if (!isKnownCapability32(value)) {
+        return fail('capacidad desconocida: ' + value);
+      }
+      capabilities.push(value);
+      cursor += entryLength;
+    }
+    if (cursor !== end) {
+      return fail('blob de capacidades con bytes extra');
+    }
+    return capabilities;
+  }
+
+  function validateFlow32(bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const fail = message => ({ ok: false, error: message, meta: null });
+    if (data.length < FLOW32.MAGIC.length) {
+      return fail('datos demasiado cortos para el magic FLOWROM');
+    }
+    for (let i = 0; i < FLOW32.MAGIC.length; i++) {
+      if (data[i] !== FLOW32.MAGIC[i]) {
+        if (data[0] === 0x46 && data[1] === 0x4c && data[2] === 0x4f && data[3] === 0x57) {
+          return fail('iflow-16 .flow no es compatible con iflow-32; recompilar como FLOWROM v4');
+        }
+        return fail('no es un FLOWROM (magic inválido)');
+      }
+    }
+    if (data.length < FLOW32.HEADER_SIZE) {
+      return fail('cabecera FLOWROM truncada');
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const formatVersion = view.getUint16(8, true);
+    const isaVersion = view.getUint16(10, true);
+    const abiVersion = view.getUint16(12, true);
+    const headerSize = view.getUint16(14, true);
+    const flags = view.getUint32(16, true);
+    const romSize = view.getUint32(20, true);
+    const resetVector = view.getUint32(24, true);
+    const tocOffset = view.getUint32(28, true);
+    const tocCount = view.getUint16(32, true);
+    const tocEntrySize = view.getUint16(34, true);
+    const hashAlgorithm = view.getUint32(36, true);
+    const signatureOffset = view.getUint32(40, true);
+    const signatureSize = view.getUint32(44, true);
+
+    if (formatVersion !== FLOW32.FORMAT_VERSION) {
+      if (formatVersion === 3) {
+        return fail('formatVersion 3 está retirado; recompilar como formatVersion 4');
+      }
+      return fail('versión de formato FLOWROM no soportada: ' + formatVersion);
+    }
+    if (isaVersion !== FLOW32.ISA_VERSION || abiVersion !== FLOW32.ABI_VERSION) {
+      return fail('ISA/ABI FLOWROM no soportadas: ISA ' + isaVersion + ', ABI ' + abiVersion);
+    }
+    if (headerSize !== FLOW32.HEADER_SIZE) {
+      return fail('headerSize FLOWROM no soportado: ' + headerSize);
+    }
+    if ((flags & 0xfffffffe) !== 0) {
+      return fail('flags de cabecera con bits reservados');
+    }
+    if (romSize > FLOW32.MAX_ROM_SIZE) {
+      return fail('romSize excede la ventana de 15 MiB de ROM de programas');
+    }
+    if (romSize < FLOW32.HEADER_SIZE) {
+      return fail('romSize es menor que la cabecera');
+    }
+    if (data.length < romSize) {
+      return fail('datos FLOWROM más cortos que romSize');
+    }
+    if (tocOffset < FLOW32.HEADER_SIZE || tocOffset % 8 !== 0) {
+      return fail('tocOffset debe ser al menos 80 y estar alineado a 8 bytes');
+    }
+    if (tocCount > FLOW32.MAX_TOC_ENTRIES) {
+      return fail('tocCount excede ' + FLOW32.MAX_TOC_ENTRIES);
+    }
+    const tocEnd = tocOffset + tocCount * FLOW32.TOC_ENTRY_SIZE;
+    if (tocOffset > romSize || tocEnd > romSize) {
+      return fail('el TOC no cabe en la ROM');
+    }
+    if (tocEntrySize !== FLOW32.TOC_ENTRY_SIZE) {
+      return fail('tocEntrySize FLOWROM no soportado: ' + tocEntrySize);
+    }
+    if (hashAlgorithm !== FLOW32.HASH_ALGORITHM_SHA256) {
+      return fail('hashAlgorithm FLOWROM no soportado: ' + hashAlgorithm);
+    }
+
+    const signed = (flags & 1) !== 0;
+    if (signed) {
+      if (signatureSize === 0) {
+        return fail('ROM firmada sin firma');
+      }
+      if (signatureOffset < FLOW32.HEADER_SIZE || signatureOffset + signatureSize > romSize) {
+        return fail('la firma no cabe en la ROM');
+      }
+    } else if (signatureOffset !== 0 || signatureSize !== 0) {
+      return fail('ROM sin firmar con campos de firma');
+    }
+
+    const headerHash = data.slice(FLOW32.HASH_OFFSET, FLOW32.HASH_OFFSET + FLOW32.HASH_SIZE);
+    if (allZero(headerHash)) {
+      return fail('hash de cabecera FLOWROM todo a cero');
+    }
+    const hashInput = new Uint8Array(romSize);
+    hashInput.set(data.subarray(0, FLOW32.HASH_OFFSET));
+    hashInput.set(data.subarray(FLOW32.HEADER_SIZE, romSize), FLOW32.HEADER_SIZE);
+    if (!bytesEqual(headerHash, sha256(hashInput))) {
+      return fail('el SHA-256 de FLOWROM no coincide');
+    }
+
+    const minimumSegmentOffset = FLOW32.HEADER_SIZE + tocCount * FLOW32.TOC_ENTRY_SIZE;
+    const entries = [];
+    for (let i = 0; i < tocCount; i++) {
+      const base = tocOffset + i * FLOW32.TOC_ENTRY_SIZE;
+      const type = data[base];
+      if (type < 1 || type > 7) {
+        return fail('tipo de segmento FLOWROM desconocido en TOC[' + i + ']: ' + type);
+      }
+      const segmentFlags = data[base + 1];
+      if ((segmentFlags & 0xf0) !== 0) {
+        return fail('flags de TOC con bits reservados en TOC[' + i + ']');
+      }
+      if (view.getUint16(base + 2, true) !== 0) {
+        return fail('campo reservado de TOC no nulo en TOC[' + i + ']');
+      }
+      const offset = view.getUint32(base + 4, true);
+      const size = view.getUint32(base + 8, true);
+      const loadAddress = view.getUint32(base + 12, true);
+      const entryPoint = view.getUint32(base + 16, true);
+      const memSize = view.getUint32(base + 20, true);
+      if (size === 0) {
+        return fail('segmento TOC con size 0 en TOC[' + i + ']');
+      }
+      if (offset < minimumSegmentOffset || offset + size > romSize) {
+        return fail('segmento TOC fuera de la ROM en TOC[' + i + ']');
+      }
+      if (overlaps(offset, offset + size, tocOffset, tocEnd)) {
+        return fail('segmento TOC solapa el TOC en TOC[' + i + ']');
+      }
+      if (memSize < size) {
+        return fail('memSize menor que size en TOC[' + i + ']');
+      }
+      if (loadAddress % FLOW32.PAGE_SIZE !== 0) {
+        return fail('loadAddress no alineado a 4 KiB en TOC[' + i + ']');
+      }
+      if (loadAddress + memSize > FLOW32.ADDRESS_SPACE_END) {
+        return fail('loadAddress + memSize desborda 32 bits en TOC[' + i + ']');
+      }
+      const segmentHash = data.slice(base + 24, base + 24 + FLOW32.HASH_SIZE);
+      if (allZero(segmentHash)) {
+        return fail('hash de segmento todo a cero en TOC[' + i + ']');
+      }
+      if (!allZero(data.subarray(base + 56, base + 64))) {
+        return fail('campo reservado final de TOC no nulo en TOC[' + i + ']');
+      }
+      entries.push({ type, flags: segmentFlags, offset, size, loadAddress, entryPoint, memSize, hash: segmentHash });
+    }
+
+    let biosCount = 0;
+    let bootCount = 0;
+    let kernelCount = 0;
+    let programCount = 0;
+    for (const entry of entries) {
+      if (entry.type === FLOW32.SECTION_BIOS) biosCount++;
+      if (entry.type === FLOW32.SECTION_BOOT) bootCount++;
+      if (entry.type === FLOW32.SECTION_KERNEL) kernelCount++;
+      if (entry.type === FLOW32.SECTION_PROGRAM) programCount++;
+    }
+    if (biosCount !== 1 || bootCount !== 1 || kernelCount !== 1) {
+      return fail('FLOWROM debe tener exactamente un BIOS, BOOT y KERNEL');
+    }
+    if (programCount > FLOW32.MAX_PROGRAMS) {
+      return fail('FLOWROM contiene más de ' + FLOW32.MAX_PROGRAMS + ' programas');
+    }
+
+    const withinRom = (load, end) => load >= 0 && end <= FLOW32.BIOS_BASE;
+    const withinUser = (load, end) => load >= FLOW32.USER_BASE && end <= FLOW32.USER_END;
+    const withinKernel = (load, end) => load >= FLOW32.KERNEL_BASE && end <= FLOW32.ADDRESS_SPACE_END;
+    for (const entry of entries) {
+      const load = entry.loadAddress;
+      const end = load + entry.memSize;
+      const readable = (entry.flags & FLOW32.FLAG_READ) !== 0;
+      const writable = (entry.flags & FLOW32.FLAG_WRITE) !== 0;
+      const executable = (entry.flags & FLOW32.FLAG_EXECUTE) !== 0;
+      const user = (entry.flags & FLOW32.FLAG_USER) !== 0;
+      if (writable && executable) {
+        return fail('violación W^X en segmento ' + entry.type);
+      }
+      if (entry.type === FLOW32.SECTION_BIOS) {
+        if (
+          load !== FLOW32.BIOS_BASE ||
+          end > FLOW32.BIOS_END ||
+          entry.memSize !== entry.size ||
+          !readable ||
+          !executable ||
+          writable ||
+          user
+        ) {
+          return fail('BIOS XIP debe estar en 0x00F00000, R/X, supervisor y memSize == size');
+        }
+      } else if (entry.type === FLOW32.SECTION_BOOT || entry.type === FLOW32.SECTION_KERNEL) {
+        if (
+          load < FLOW32.KERNEL_BASE ||
+          end > FLOW32.ADDRESS_SPACE_END ||
+          !readable ||
+          executable === writable ||
+          user
+        ) {
+          return fail('BOOT/KERNEL debe estar en espacio kernel, R/X o R/W y solo supervisor');
+        }
+      } else if (entry.type === FLOW32.SECTION_PROGRAM) {
+        if (
+          load < FLOW32.USER_BASE ||
+          load >= FLOW32.USER_END ||
+          end > FLOW32.USER_END ||
+          !user ||
+          !readable ||
+          !executable ||
+          writable
+        ) {
+          return fail('PROGRAM debe estar en espacio usuario, U=1, R/X y W=0');
+        }
+      } else if (entry.type === FLOW32.SECTION_DATA) {
+        if (!readable || executable || user || (!withinRom(load, end) && !withinKernel(load, end))) {
+          return fail('DATA debe ser dato supervisor en ROM o kernel');
+        }
+      } else if (
+        !readable ||
+        executable ||
+        (!withinRom(load, end) && !withinUser(load, end) && !withinKernel(load, end))
+      ) {
+        return fail('FONT/CONFIG debe ser dato en ROM, usuario o kernel');
+      }
+      if (executable) {
+        if (entry.entryPoint < load || entry.entryPoint >= load + entry.size) {
+          return fail('entryPoint fuera del segmento ' + entry.type);
+        }
+      } else if (entry.entryPoint !== 0) {
+        return fail('segmento no ejecutable con entryPoint no nulo');
+      }
+    }
+
+    for (let i = 0; i < entries.length; i++) {
+      for (let j = i + 1; j < entries.length; j++) {
+        const a = entries[i];
+        const b = entries[j];
+        if (overlaps(a.offset, a.offset + a.size, b.offset, b.offset + b.size)) {
+          return fail('segmentos FLOWROM solapados en archivo');
+        }
+        if (overlaps(a.loadAddress, a.loadAddress + a.memSize, b.loadAddress, b.loadAddress + b.memSize)) {
+          return fail('segmentos FLOWROM solapados en memoria virtual');
+        }
+      }
+    }
+
+    if (signed) {
+      const sigStart = signatureOffset;
+      const sigEnd = sigStart + signatureSize;
+      if (overlaps(sigStart, sigEnd, 0, FLOW32.HEADER_SIZE) || overlaps(sigStart, sigEnd, tocOffset, tocEnd)) {
+        return fail('la firma solapa cabecera o TOC');
+      }
+      for (const entry of entries) {
+        if (overlaps(sigStart, sigEnd, entry.offset, entry.offset + entry.size)) {
+          return fail('la firma solapa un segmento');
+        }
+      }
+    }
+
+    let bios = null;
+    const programs = [];
+    for (const entry of entries) {
+      const segmentData = data.subarray(entry.offset, entry.offset + entry.size);
+      if (!bytesEqual(entry.hash, sha256(segmentData))) {
+        return fail('hash de segmento no coincide en TOC tipo ' + entry.type);
+      }
+      entry.data = segmentData;
+      if (entry.type === FLOW32.SECTION_BIOS) {
+        bios = entry;
+      }
+      if (entry.type === FLOW32.SECTION_PROGRAM) {
+        if (segmentData.length < FLOW32.PRG3_SIZE) {
+          return fail('PROGRAM más pequeño que PRG3');
+        }
+        if (!bytesEqual(segmentData.subarray(0, 4), new Uint8Array([0x50, 0x52, 0x47, 0x33]))) {
+          return fail('PROGRAM no comienza con PRG3');
+        }
+        const pview = new DataView(segmentData.buffer, segmentData.byteOffset, segmentData.byteLength);
+        if (pview.getUint32(28, true) !== 0) {
+          return fail('PRG3 con campo reservado no nulo');
+        }
+        const codeOffset = pview.getUint32(4, true);
+        const codeEnd = pview.getUint32(8, true);
+        const dataOffset = pview.getUint32(12, true);
+        const dataEnd = pview.getUint32(16, true);
+        const capOffset = pview.getUint32(20, true);
+        const capLength = pview.getUint32(24, true);
+        const size = segmentData.length;
+        if (codeOffset < FLOW32.PRG3_SIZE || codeEnd <= codeOffset || codeEnd > size) {
+          return fail('rango de código PRG3 inválido');
+        }
+        const hasData = dataOffset !== 0 || dataEnd !== 0;
+        if (dataEnd < dataOffset) {
+          return fail('dataEnd de PRG3 menor que dataOffset');
+        }
+        if (hasData) {
+          if (dataOffset < FLOW32.PRG3_SIZE || dataEnd > size) {
+            return fail('rango de datos PRG3 fuera del segmento');
+          }
+        } else if (dataOffset !== 0 || dataEnd !== 0) {
+          return fail('rango de datos PRG3 vacío debe ser 0/0');
+        }
+        if (capLength === 0) {
+          if (capOffset > size) {
+            return fail('offset de capacidades PRG3 fuera del segmento');
+          }
+        } else if (capOffset < FLOW32.PRG3_SIZE || capOffset + capLength > size) {
+          return fail('rango de capacidades PRG3 fuera del segmento');
+        }
+        if (hasData && overlaps(codeOffset, codeEnd, dataOffset, dataEnd)) {
+          return fail('código y datos PRG3 solapados');
+        }
+        if (capLength > 0) {
+          if (overlaps(codeOffset, codeEnd, capOffset, capOffset + capLength)) {
+            return fail('código y capacidades PRG3 solapados');
+          }
+          if (hasData && overlaps(dataOffset, dataEnd, capOffset, capOffset + capLength)) {
+            return fail('datos y capacidades PRG3 solapados');
+          }
+        }
+        const entryOffset = entry.entryPoint - entry.loadAddress;
+        if (entryOffset < codeOffset || entryOffset >= codeEnd) {
+          return fail('entryPoint de PROGRAM fuera del código PRG3');
+        }
+        if (entry.memSize < dataEnd) {
+          return fail('memSize de PROGRAM menor que dataEnd');
+        }
+        const capabilities = parseCapabilities32(segmentData, capOffset, capLength, fail);
+        if (!Array.isArray(capabilities)) {
+          return capabilities;
+        }
+        programs.push({
+          loadAddress: entry.loadAddress,
+          entryPoint: entry.entryPoint,
+          codeOffset,
+          codeEnd,
+          capabilities,
+        });
+      }
+    }
+    if (!bios || (bios.flags & FLOW32.FLAG_EXECUTE) === 0) {
+      return fail('segmento BIOS no ejecutable');
+    }
+    if (resetVector < bios.loadAddress || resetVector >= bios.loadAddress + bios.size) {
+      return fail('resetVector fuera del segmento BIOS');
+    }
+
+    return {
+      ok: true,
+      error: null,
+      meta: {
+        formatVersion,
+        isaVersion,
+        abiVersion,
+        romSize,
+        resetVector,
+        tocCount,
+        segmentCount: entries.length,
+        programCount: programs.length,
+        programs,
+        biosBytes: bios.size,
+        signed,
+        hash: hexOf(headerHash),
+      },
+    };
+  }
+
   /* ── validación `.wasm` ────────────────────────────────────── */
 
   function readVarUint(data, offset) {
@@ -565,6 +1071,9 @@
     if (kind === 'flow') {
       return validateFlow(bytes);
     }
+    if (kind === 'flow32') {
+      return validateFlow32(bytes);
+    }
     if (kind === 'wasm') {
       return validateWasm(bytes);
     }
@@ -575,7 +1084,7 @@
 
   function kindOfPath(path) {
     if (/\.flow$/i.test(path)) {
-      return 'flow';
+      return path.startsWith('config/iflow-32/') ? 'flow32' : 'flow';
     }
     if (/\.wasm$/i.test(path)) {
       return 'wasm';
@@ -583,9 +1092,23 @@
     return null;
   }
 
+  function kindOfBytes(bytes, pathOrName) {
+    const kind = kindOfPath(pathOrName || '');
+    if (kind === 'flow') {
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+      const isFlow32 =
+        data.length >= FLOW32.MAGIC.length && FLOW32.MAGIC.every((value, index) => data[index] === value);
+      if (isFlow32) {
+        return 'flow32';
+      }
+    }
+    return kind;
+  }
+
   function isRomPath(path) {
     return (
       (path.startsWith('config/iflow-16/') && kindOfPath(path) === 'flow') ||
+      (path.startsWith('config/iflow-32/') && kindOfPath(path) === 'flow32') ||
       (path.startsWith('config/iflow-wasm/') && kindOfPath(path) === 'wasm')
     );
   }
@@ -595,7 +1118,7 @@
   }
 
   function canonicalPath(kind) {
-    return kind === 'flow' ? PATHS.vm : kind === 'wasm' ? PATHS.wasm : null;
+    return kind === 'flow' ? PATHS.vm : kind === 'flow32' ? PATHS.vm32 : kind === 'wasm' ? PATHS.wasm : null;
   }
 
   function basename(path) {
@@ -663,6 +1186,7 @@
     RomError,
     PATHS,
     FLOW,
+    FLOW32,
     WASM,
     sha256,
     sha256Hex,
@@ -672,9 +1196,11 @@
     formatSidecar,
     sidecarPathFor,
     validateFlow,
+    validateFlow32,
     validateWasm,
     validate,
     kindOfPath,
+    kindOfBytes,
     isRomPath,
     isSidecarPath,
     canonicalPath,

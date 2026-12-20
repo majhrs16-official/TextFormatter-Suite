@@ -119,15 +119,14 @@ embebida permanecen como planes futuros y no se inician sin contrato nuevo.
 ## PL-4 — decisiones abiertas del editor
 
 El editor web importa/exporta la suite completa, gestiona ROM, valida YAML y conserva archivos
-opacos. Quedan dos decisiones:
+opacos. Soporta `.flow` v2 de `iflow-16`, `FLOWROM` v4 de `iflow-32` (ADR-047) y `.wasm` v1;
+detecta el tipo de `.flow` por ruta o magic, y desensambla solo el código de usuario en v2 y los
+segmentos `PROGRAM` en v4, excluyendo firmware, BIOS, bootloader, kernel y datos del listado.
+Queda una decisión:
 
 - **Límites anti-bomba:** baseline provisional de 100.000 entradas, 1 GiB total, 256 MiB por archivo
   y ratio 500:1 solo por encima de 1 MiB. Se recalibra con carpetas reales antes de congelarlo. Los
   límites viven en código, no en YAML.
-- **Secciones de exclusión:** la exclusión completa de firmware, BIOS, bootloader, kernel y stdlib
-  pertenece a v3; en `.flow` v2 solo existe el corte de usuario (`>= 0x1000`). El contrato v3 para
-  `iflow-32` ya está implementado en ADR-047 (`FLOWROM` v4 con BIOS/XIP); la revisión de alcance y
-  exclusiones del editor sigue pendiente de decisión.
 
 Los grafos desde ROM están resueltos: el proceso inverso usa desensamblado y CFG, no metadatos de
 grafo dentro de la ROM.
