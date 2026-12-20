@@ -1,6 +1,6 @@
 # ADR — TextFormatter Suite v1.0 (pre-release)
 
-Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-11-27
+Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-12-20
 
 > **Documento vivo:** se actualiza en el mismo cambio que introduce una decisión de arquitectura.
 > Solo conserva decisiones vigentes; el historial cerrado, las fases y el estado operativo viven en
@@ -2099,8 +2099,9 @@ el runtime.
 
 ## ADR-041 — BIOS separado de ROM y XIP en iFlow
 
-**Estado:** Aceptada como diseño (2026-12-19), sin implementar. No modifica el contrato vigente
-ADR-037/ADR-038 hasta la fase que fije el formato nuevo.
+**Estado:** Aceptada como diseño (2026-12-19); implementada en `iflow-32` por ADR-047
+(2026-12-20). El contrato congelado vive en ADR-047; no se modifica ADR-037/ADR-038 por inercia
+ni se migra una ROM vieja en runtime.
 
 **Decisión.** Evaluar y diseñar la separación física/lógica de BIOS y ROM de programas para evitar
 direccionamiento indirecto no autorizado y habilitar XIP. Un ADR/contrato de implementación congelará:
@@ -2110,7 +2111,7 @@ nuevos que rechacen el anterior sin lector doble y divergencia explícita entre 
 separación no se acepta como garantía de seguridad hasta probarla.
 
 **Consecuencias.** No se toca ADR-037 por inercia ni se migra una ROM vieja en runtime. Detalle y
-criterios: `docs/prompts/diseno/iflow-vm-blocks.md`.
+criterios: `docs/prompts/diseno/iflow-vm-blocks.md`; contrato aplicado en ADR-047.
 
 ---
 
@@ -2214,5 +2215,93 @@ agéntica se registra reemplazando `docs/workdir/AUDITORIA.md` y no se mezcla co
 cambios mecánicos y semánticos se separan. Las ideas futuras se documentan como planes, no como
 implementación implícita. La definición de consolidado y la rúbrica de completitud viven en la
 especificación; el porcentaje nunca sustituye E2E real ni prueba de producción.
+
+---
+
+## ADR-047 — Contrato congelado de BIOS/XIP y FLOWROM v4 en `iflow-32`
+
+**Estado:** Aceptada e implementada (2026-12-20). Enmienda ADR-041 y fija el contrato de
+implementación de BIOS/XIP para `iflow-32`; sustituye en esa línea las reglas de BIOS/ROM de
+ADR-037 §5, §8 y §9. No modifica `iflow-16` ni ADR-038.
+
+**Modelo de amenaza.** Activos: integridad del BIOS privilegiado y del firmware/contenedor de
+programas, y garantía de que datos de ROM no se ejecutan. Adversario: código guest sin privilegios
+o supervisor (incluidos programas, políticas y un BIOS con un fallo de lógica) que puede emitir
+cualquier instrucción, acceso de memoria, atómica, CSR o configuración de MMU permitida por la ISA.
+No se asume que el guest coopere. El host y el hardware son confianza base; la firma de la ROM y
+las allowlists siguen siendo verificación opcional del host fuera del parser. Garantías: el BIOS y
+la ROM de programas son inmutables durante la vida de la máquina, no existe alias escribible en
+RAM/MMIO, el BIOS es solo supervisor y solo se ejecuta desde su ventana XIP, y la ROM de programas
+es solo datos supervisores (nunca ejecutable). Límites explícitos: el BIOS es código privilegiado
+confiable una vez arrancado (no hay CFI ni sandbox intra-BIOS); la lectura de firmware por un
+supervisor sigue permitida; no hay garantías de canales laterales ni de confidencialidad frente al
+host.
+
+**Mapa físico y separación.** La ventana física de firmware sigue siendo de 16 MiB, dividida en
+dos regiones sin solapamiento:
+
+- `0x0000_0000–0x00EF_FFFF` (15 MiB): ROM de programas (cabecera, TOC, BOOT, KERNEL, PROGRAM,
+  DATA, FONT, CONFIG y firma). Solo lectura y no ejecutable. El host mapea los bytes del
+  contenedor hasta `romSize` redondeados a página; la última página se rellena con cero y las
+  páginas no respaldadas por la imagen quedan fuera de `isMapped` (`BUS_ERROR`). Los bytes del
+  payload BIOS en su `offset` de contenedor se rellenan con cero en esta imagen: el payload BIOS
+  solo existe direccionado en su ventana XIP.
+- `0x00F0_0000–0x00FF_FFFF` (1 MiB): ventana XIP del BIOS. Solo se mapean los bytes del segmento
+  BIOS hasta su tamaño redondeado a página (cero en la última página; páginas no respaldadas son
+  `BUS_ERROR`). Es solo lectura, ejecutable y supervisora.
+
+`RomImage` expone por separado `programRomBytes()` y `biosBytes()`; `PhysicalMemory` almacena
+`programRom` y `bios` en arrays distintos; `MachineMemory.fromRom()` entrega ambos al construir la
+máquina. Un store, atómica o escritura física a cualquiera de las dos regiones produce
+`STORE_FAULT`; no hay ruta de escritura ni fallback a RAM.
+
+**Reglas de MMU y ejecución.** Además de las reglas generales de ADR-037 §5, el MMU comprueba la
+región del frame en aciertos y fallos de TLB, antes de aplicar permisos de página:
+
+- Frame de ROM de programas: `PTE_U` o `PTE_W` producen falta (`LOAD_FAULT`/`STORE_FAULT` según
+  acceso). Cualquier fetch produce `INSTRUCTION_FAULT` aunque el PTE tenga `X=1`: el bit `X` no
+  concede ejecución sobre esta región. Las lecturas de datos supervisoras siguen permitidas.
+- Frame de BIOS: `PTE_U` o `PTE_W` producen falta; el PTE debe incluir `X=1` para cualquier acceso
+  a la ventana XIP (si falta, la falta es de la operación solicitada). Con `R`/`X` y sin `W`/`U`,
+  el fetch XIP y la lectura supervisora funcionan; el store falla siempre con `STORE_FAULT`.
+- Con MMU apagada, el fetch de instrucción sobre `programRom` falla con `INSTRUCTION_FAULT`; el
+  fetch sobre `bios` funciona; el acceso de usuario sin MMU sigue siendo `PRIVILEGE`; los stores
+  físicos a ROM/BIOS fallan con `STORE_FAULT`.
+
+**XIP, alineación, coherencia y limpieza.** El arranque usa `resetVector` dentro del rango
+`[bios.loadAddress, bios.loadAddress + bios.size)` y ejecuta directamente desde
+`0x00F0_0000`; no se copia el BIOS a RAM. `bios.loadAddress` es siempre `0x00F0_0000`, 4 KiB
+alineado; el payload y `memSize` son iguales y caben en 1 MiB. El fetch XIP usa las mismas reglas
+de dirección de byte y decodificación de la ISA v3, sin cache de instrucciones ni alineación
+adicional inventada. La coherencia es la ya existente de TLB: se vacía al cambiar `PTBR`, con
+`SFENCE.VMA` y al escribir un frame vivo de page table; las comprobaciones de región se repiten en
+cada acierto de TLB. Al cambiar de política o unidad, el kernel guest recopia el programa en RAM y
+limpia su pila sin tocar el BIOS; no hay copia del BIOS por unidad ni caché escribible que limpiar.
+Cambiar la ROM del host exige una máquina nueva/reinicio, como fija ADR-037 §9.
+
+**Formato FLOWROM v4.** La cabecera mantiene 80 bytes, TOC de 64 bytes, SHA-256 global y por
+segmento, `isaVersion = 32`, `abiVersion = 3`, `headerSize = 80`, `tocEntrySize = 64` y
+`hashAlgorithm = 1`; cambia `formatVersion = 4`. Límites nuevos: `romSize <= 15 MiB`
+(`0x00F0_0000`), todos los offsets de payload/signatura caben en `romSize`, y BIOS tiene
+`loadAddress = 0x00F0_0000`, `flags = R|X` sin `W`/`U`, `memSize == size`, `loadAddress + memSize
+<= 0x0100_0000`; el `offset` de BIOS en el contenedor es su offset compacto (puede ser distinto de
+su dirección) y `resetVector` cae dentro del payload BIOS. Segmentos BOOT/KERNEL/PROGRAM/DATA/FONT/
+CONFIG conservan sus reglas de espacio virtual y no pueden cargar datos en la ventana BIOS. Una ROM
+con `formatVersion = 3` o cualquier versión distinta de 4 se rechaza con
+`UnsupportedFormatException`; no existe lector doble ni migración en runtime. El compilador
+`tools/iflow-compiler` emite v4, exige `.section .bios` en `0x00F00000`, emite `memSize == size` y
+migra todos los `.flowasm` y `.rom` de fixtures.
+
+**Divergencia `iflow-16` / `iflow-32`.** `iflow-16` no cambia: conserva `.flow` v2/ROM2 y su
+layout propio sin BIOS/XIP separado; ambas líneas siguen independientes (ADR-038), sin formato,
+loader ni parser compartido. Este contrato aplica solo a `iflow-32`.
+
+**Evidencia de aceptación.** `RomParserTest` cubre v4, rechazo explícito de v3, BIOS fuera de
+`0x00F00000`, BIOS mayor de 1 MiB, `memSize` no nulo y datos en ventana BIOS; `PhysicalMemoryV3Test`
+cubre regiones separadas, inmutabilidad, snapshot y límites de tamaño; `MmuTest` cubre fetch XIP,
+store faults, fetch denegado de ROM de programa, MMU apagada, `PTE_U`/`PTE_W` inválidos y PTE de
+BIOS sin `X`; `AssemblerRomIntegrationTest` parsea y decodifica el `.rom` v4 real;
+`GuestBootTest` arranca la cadena guest desde el vector BIOS XIP; los tests del compilador cubren
+v4, rechazo de v3, validación de BIOS y regeneración determinista de fixtures.
 
 ---

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `iflow-val`: validates a v3 FLOWROM artifact against ADR-037 §8.
+ * `iflow-val`: validates a v4 FLOWROM artifact against ADR-047.
  *
  * The validator is intentionally independent from the VM loader. It checks the
  * header, TOC, hashes, per-type permissions, PRG3 subheaders and capability
@@ -19,9 +19,9 @@ interface CliOptions {
 
 program
   .name('iflow-val')
-  .description('Validate a v3 FLOWROM artifact (.rom)')
+  .description('Validate a v4 FLOWROM artifact (.rom)')
   .version('1.0.0')
-  .argument('<rom>', 'FLOWROM v3 artifact')
+  .argument('<rom>', 'FLOWROM v4 artifact')
   .option('-j, --json', 'print the validated image as JSON')
   .option('-v, --verbose', 'print every TOC segment')
   .parse(process.argv);
@@ -63,7 +63,7 @@ async function main(file: string, cli: CliOptions): Promise<number> {
   }
 
   console.log(
-    `✓ Valid FLOWROM v3: ${file} (${image.header.romSize} bytes, `
+    `✓ Valid FLOWROM v4: ${file} (${image.header.romSize} bytes, `
     + `${image.segments.length} segments, ${image.programs.length} programs)`);
   console.log(
     `  reset=0x${hex(image.header.resetVector, 8)} `

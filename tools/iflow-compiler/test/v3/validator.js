@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * v3 FLOWROM validator tests.
+ * v4 FLOWROM validator tests.
  *
  * Scope: header, TOC, hashes, per-type permissions, PRG3 subheader,
  * capability blob, CLI behavior and parity with the iflow-32 fixtures.
@@ -41,7 +41,7 @@ function test(name, fn) {
 function source(extra = '') {
   return `
 .section .bios
-.org 0x00001000
+.org 0x00F00000
 .entry start
 start:
   MOV R0, 0
@@ -155,9 +155,9 @@ function expectUnsupported(bytes, pattern) {
   });
 }
 
-test('accepts a minimal FLOWROM v3', () => {
+test('accepts a minimal FLOWROM v4', () => {
   const image = validateRom(rom());
-  assert.strictEqual(image.header.formatVersion, 3);
+  assert.strictEqual(image.header.formatVersion, 4);
   assert.strictEqual(image.header.isaVersion, 32);
   assert.strictEqual(image.header.abiVersion, 3);
   assert.strictEqual(image.header.headerSize, 80);
@@ -197,7 +197,7 @@ test('accepts every iflow-32 ROM fixture', () => {
   assert.ok(files.length > 0, 'no .rom fixtures found');
   for (const file of files) {
     const image = validateRom(fs.readFileSync(path.join(directory, file)));
-    assert.strictEqual(image.header.formatVersion, 3, file);
+    assert.strictEqual(image.header.formatVersion, 4, file);
     assert.strictEqual(image.bytes.length, image.header.romSize, file);
   }
 });
@@ -218,8 +218,12 @@ test('rejects truncated headers and unsupported versions', () => {
   expectInvalid(header, /header is truncated/);
 
   let bytes = rom();
-  putU16(bytes, 8, 4);
-  expectUnsupported(bytes, /formatVersion 4/);
+  putU16(bytes, 8, 3);
+  expectUnsupported(bytes, /formatVersion 3 is retired/);
+
+  bytes = rom();
+  putU16(bytes, 8, 5);
+  expectUnsupported(bytes, /formatVersion 5/);
 
   bytes = rom();
   putU16(bytes, 10, 16);
@@ -249,7 +253,7 @@ test('rejects invalid header sizes, flags and TOC offsets', () => {
 
   bytes = rom();
   putU32(bytes, 20, 16 * 1024 * 1024 + 1);
-  expectInvalid(bytes, /romSize exceeds 16 MiB/);
+  expectInvalid(bytes, /romSize exceeds 15 MiB program ROM window/);
 
   bytes = rom();
   putU32(bytes, 20, 64);
@@ -278,11 +282,11 @@ test('rejects invalid global and segment hashes', () => {
   expectInvalid(bytes, /header hash is all zero/);
 
   bytes = rom();
-  bytes[0x1000] ^= 1;
+  bytes[48] ^= 1;
   expectInvalid(bytes, /header hash mismatch/);
 
   bytes = rom();
-  bytes[0x1000] ^= 1;
+  bytes[u32(bytes, tocEntry(bytes, SectionType.BIOS) + 4)] ^= 1;
   fixGlobalHash(bytes);
   expectInvalid(bytes, /segment hash mismatch for BIOS/);
 });
@@ -395,9 +399,15 @@ test('requires exactly one BIOS, BOOT and KERNEL', () => {
 test('applies per-type permissions and addresses', () => {
   let bytes = rom();
   let entry = tocEntry(bytes, SectionType.BIOS);
-  putU32(bytes, entry + 12, u32(bytes, entry + 4) + 0x1000);
+  putU32(bytes, entry + 12, 0x00100000);
   fixAllHashes(bytes);
-  expectInvalid(bytes, /BIOS must be mapped at its ROM offset/);
+  expectInvalid(bytes, /BIOS XIP must be mapped at 0x00f00000/);
+
+  bytes = rom();
+  entry = tocEntry(bytes, SectionType.BIOS);
+  putU32(bytes, entry + 20, u32(bytes, entry + 8) + 4096);
+  fixAllHashes(bytes);
+  expectInvalid(bytes, /BIOS XIP.*memSize == size/);
 
   bytes = rom();
   entry = tocEntry(bytes, SectionType.BIOS);
@@ -409,7 +419,7 @@ test('applies per-type permissions and addresses', () => {
   entry = tocEntry(bytes, SectionType.BIOS);
   bytes[entry + 1] = 0x0D;
   fixAllHashes(bytes);
-  expectInvalid(bytes, /BIOS must be mapped at its ROM offset/);
+  expectInvalid(bytes, /BIOS XIP must be mapped at 0x00f00000/);
 
   bytes = rom();
   entry = tocEntry(bytes, SectionType.BOOT);
@@ -556,7 +566,7 @@ test('CLI validates artifacts and returns a non-zero exit on failure', () => {
     const ok = spawnSync(process.execPath, [cli, valid, '--json'], { encoding: 'utf8' });
     assert.strictEqual(ok.status, 0, ok.stderr);
     const parsed = JSON.parse(ok.stdout);
-    assert.strictEqual(parsed.header.formatVersion, 3);
+    assert.strictEqual(parsed.header.formatVersion, 4);
 
     const invalid = path.join(directory, 'invalid.rom');
     fs.writeFileSync(invalid, Buffer.from('nope'));

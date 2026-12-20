@@ -14,7 +14,7 @@ const root = path.resolve(__dirname, '..', '..');
 const cli = path.join(root, 'dist', 'cli.js');
 const iflow16Fixture = path.join(root, 'test', 'main_only.flowasm');
 const iflow32Fixture = path.resolve(
-  root, '..', '..', 'src', 'iflow-32', 'src', 'test', 'resources', 'rom', 'v3',
+  root, '..', '..', 'src', 'packages', 'iflow', '32', 'src', 'test', 'resources', 'rom', 'v3',
   'assembler-minimal.flowasm');
 
 if (!fs.existsSync(cli)) {
@@ -70,7 +70,7 @@ test('selects iflow-32 with -f iflow-32', () => {
   assert.strictEqual(result.status, 0, result.stderr);
   const bytes = fs.readFileSync(output);
   assert.strictEqual(bytes.subarray(0, 8).toString('ascii'), 'FLOWROM\0');
-  assert.strictEqual(bytes.readUInt16LE(8), 3);
+  assert.strictEqual(bytes.readUInt16LE(8), 4);
   assert.ok(result.stdout.includes('start'), 'symbol table must be printed');
 });
 
@@ -116,10 +116,10 @@ test('rejects unknown formats and out-of-range iflow-32 numbers', () => {
   assert.ok(reset.stderr.includes('between 0 and 4294967295'), reset.stderr);
 
   const maxRom = run([
-    iflow32Fixture, '-f', 'iflow-32', '--max-rom', '20000000', '-o', path.join(outDir, 'bad6.flow'),
+    iflow32Fixture, '-f', 'iflow-32', '--max-rom', '15728641', '-o', path.join(outDir, 'bad6.flow'),
   ]);
   assert.strictEqual(maxRom.status, 2);
-  assert.ok(maxRom.stderr.includes('between 1 and 16777216'), maxRom.stderr);
+  assert.ok(maxRom.stderr.includes('between 1 and 15728640'), maxRom.stderr);
 });
 
 fs.rmSync(outDir, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-/** Two-pass assembler and ROM v3 emitter. */
+/** Two-pass assembler and ROM v4 emitter (ADR-047). */
 
 import { createHash } from 'crypto';
 import type {
@@ -32,19 +32,23 @@ import {
 const HEADER_SIZE = 80;
 const TOC_OFFSET = 80;
 const TOC_ENTRY_SIZE = 64;
-const MAX_ROM_SIZE = 16 * 1024 * 1024;
+const FORMAT_VERSION = 4;
+const BIOS_BASE = 0x00F0_0000;
+const BIOS_END = 0x0100_0000;
+const BIOS_WINDOW_SIZE = BIOS_END - BIOS_BASE;
+const MAX_ROM_SIZE = BIOS_BASE;
 const MAX_TOC_ENTRIES = 0xFFFF;
 const MAX_PROGRAMS = MAX_TOC_ENTRIES - 3;
 const PAGE_SIZE = 4096;
 const PRG3_SIZE = 32;
 const ADDRESS_SPACE_END = 0x1_0000_0000;
-const ROM_END = 0x0100_0000;
+const ROM_END = BIOS_END;
 const USER_BASE = 0x0200_0000;
 const USER_END = 0x8000_0000;
 const KERNEL_BASE = 0x8000_0000;
 
 const DEFAULT_ORG: Readonly<Record<SectionType, number>> = {
-  [SectionType.BIOS]: 0x0000_0000,
+  [SectionType.BIOS]: BIOS_BASE,
   [SectionType.BOOT]: 0x8000_0000,
   [SectionType.KERNEL]: 0x8000_1000,
   [SectionType.PROGRAM]: 0x0200_0000,
@@ -99,7 +103,6 @@ export class AssemblerV3 {
   private readonly capabilityLengths = new Map<string, number>();
   private resetName?: string;
   private resetVector = 0;
-  private defaultBiosOrg = PAGE_SIZE;
   private sourceStatements: readonly Statement[] = [];
   private sourceFile = 'flowasm';
 
@@ -110,20 +113,21 @@ export class AssemblerV3 {
     this.capabilityLengths.clear();
     this.resetName = undefined;
     this.resetVector = 0;
-    this.defaultBiosOrg = PAGE_SIZE;
     const parsed = parseSource(source, file, this.diagnostics);
     this.sourceFile = file;
     this.sourceStatements = parsed.statements;
     this.collectCapabilityLengths(parsed.statements);
-    const sectionCount = parsed.statements.filter(statement => statement.kind === 'directive'
-      && statement.name === 'section').length;
-    this.defaultBiosOrg = align(HEADER_SIZE + sectionCount * TOC_ENTRY_SIZE, PAGE_SIZE);
     this.layout(parsed);
     this.validateSections();
     this.resetVector = this.resolveReset(options);
     const segments = this.buildSegments();
     this.validateEntries(segments);
-    const bytes = this.writeRom(segments, options.maxRomSize ?? MAX_ROM_SIZE);
+    const requestedMax = options.maxRomSize ?? MAX_ROM_SIZE;
+    if (requestedMax < 1 || requestedMax > MAX_ROM_SIZE) {
+      this.errorAt(
+        `--max-rom must be 1..${MAX_ROM_SIZE} bytes for FLOWROM v4`, 1, 1);
+    }
+    const bytes = this.writeRom(segments, Math.min(requestedMax, MAX_ROM_SIZE));
 
     if (this.hasErrors()) {
       throw new AssemblyError(this.diagnostics);
@@ -283,7 +287,7 @@ export class AssemblerV3 {
       this.error(statement, `duplicate section '${rawName}'`);
       return undefined;
     }
-    const org = type === SectionType.BIOS ? this.defaultBiosOrg : DEFAULT_ORG[type];
+    const org = DEFAULT_ORG[type];
     const section: SectionBuilder = {
       name: rawName,
       type,
@@ -658,22 +662,9 @@ export class AssemblerV3 {
   private writeRom(segments: readonly SegmentLayout[], maxRomSize: number): Uint8Array {
     const tocCount = segments.length;
     const firstFree = align(HEADER_SIZE + tocCount * TOC_ENTRY_SIZE, 16);
-    const biosIndex = segments.findIndex(
-      segment => segment.section.type === SectionType.BIOS);
     const offsets = new Array<number>(segments.length).fill(0);
     let offset = firstFree;
-
-    // The BIOS is mapped directly from the container, so its ROM offset must be
-    // its execution address. Every other segment is placed after it.
-    if (biosIndex >= 0) {
-      const bios = segments[biosIndex];
-      offsets[biosIndex] = bios.section.org;
-      offset = Math.max(offset, bios.section.org + bios.bytes.length);
-    }
     segments.forEach((segment, index) => {
-      if (index === biosIndex) {
-        return;
-      }
       offset = align(offset, 16);
       offsets[index] = offset;
       offset += segment.bytes.length;
@@ -685,7 +676,7 @@ export class AssemblerV3 {
 
     const rom = new Uint8Array(romSize);
     rom.set(Buffer.from('FLOWROM\0', 'ascii'), 0);
-    writeU16(rom, 8, 3);
+    writeU16(rom, 8, FORMAT_VERSION);
     writeU16(rom, 10, 32);
     writeU16(rom, 12, 3);
     writeU16(rom, 14, HEADER_SIZE);
@@ -738,9 +729,9 @@ export class AssemblerV3 {
       if ((section.flags & ~0x0f) !== 0) {
         this.errorAt(`section '${section.name}' has reserved flags`, 1, 1);
       }
-      if (section.type === SectionType.BIOS && section.org < this.defaultBiosOrg) {
+      if (section.type === SectionType.BIOS && section.org !== BIOS_BASE) {
         this.errorAt(
-          `BIOS must load at or above 0x${this.defaultBiosOrg.toString(16).padStart(8, '0')}`,
+          `BIOS must load at 0x${BIOS_BASE.toString(16).padStart(8, '0')}`,
           1,
           1);
       }
@@ -797,8 +788,11 @@ export class AssemblerV3 {
         if (!readable || !executable || writable || user) {
           this.errorAt('BIOS must be R/X and supervisor-only', 1, 1);
         }
-        if (end > ROM_END) {
-          this.errorAt('BIOS must fit in the 16 MiB firmware window', 1, 1);
+        if (start !== BIOS_BASE || end > BIOS_END || section.size !== section.memSize) {
+          this.errorAt(
+            'BIOS must fit in the 1 MiB XIP window at 0x00f00000 with memSize == size',
+            1,
+            1);
         }
         break;
       case SectionType.BOOT:
@@ -1027,7 +1021,7 @@ function isExecutable(flags: number): boolean {
 }
 
 function withinRom(start: number, end: number): boolean {
-  return start >= 0 && end <= ROM_END;
+  return start >= 0 && end <= BIOS_BASE;
 }
 
 function withinUser(start: number, end: number): boolean {

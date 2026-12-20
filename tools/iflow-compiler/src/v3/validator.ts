@@ -1,9 +1,7 @@
 /**
- * Validator for the v3 {@code FLOWROM} container of ADR-037 §8.
+ * Validator for the v4 {@code FLOWROM} container of ADR-047.
  *
- * This module mirrors the Java {@code RomParser} of {@code iflow-32}. It only
- * validates and exposes the artifact; it does not map memory, create
- * processes, or read an iflow-16 {@code .flow}.
+ * The old v3 layout is rejected explicitly; validation mirrors Java RomParser.
  */
 
 import { createHash } from 'crypto';
@@ -13,11 +11,13 @@ import { isKnownCapability, SectionType } from './types';
 const HASH_SIZE = 32;
 const HEADER_SIZE = 80;
 const TOC_ENTRY_SIZE = 64;
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 const ISA_VERSION = 32;
 const ABI_VERSION = 3;
 const HASH_ALGORITHM_SHA256 = 1;
-const MAX_ROM_SIZE = 16 * 1024 * 1024;
+const BIOS_BASE = 0x00F0_0000;
+const BIOS_END = 0x0100_0000;
+const MAX_ROM_SIZE = BIOS_BASE;
 const MAX_TOC_ENTRIES = 0xFFFF;
 const MAX_PROGRAMS = MAX_TOC_ENTRIES - 3;
 const PAGE_SIZE = 4096;
@@ -26,7 +26,7 @@ const MAX_CAPABILITIES = 256;
 const MAX_CAPABILITY_BYTES = 128;
 
 const ADDRESS_SPACE_END = 0x1_0000_0000;
-const ROM_END = 0x0100_0000;
+const ROM_END = BIOS_END;
 const USER_BASE = 0x0200_0000;
 const USER_END = 0x8000_0000;
 const KERNEL_BASE = 0x8000_0000;
@@ -115,7 +115,7 @@ interface TocEntry {
 }
 
 /**
- * Validates a complete v3 FLOWROM image.
+ * Validates a complete v4 FLOWROM image.
  *
  * @throws {RomValidationError} when the artifact is malformed or unsupported.
  */
@@ -150,6 +150,9 @@ export function validateRom(data: Uint8Array): ValidatedRom {
   const signatureSizeLong = u32(data, 44);
 
   if (formatVersion !== FORMAT_VERSION) {
+    if (formatVersion === 3) {
+      unsupported('formatVersion 3 is retired; rebuild as formatVersion 4', 'FORMAT_VERSION');
+    }
     unsupported(`unsupported formatVersion ${formatVersion}`, 'FORMAT_VERSION');
   }
   if (isaVersion !== ISA_VERSION) {
@@ -165,7 +168,7 @@ export function validateRom(data: Uint8Array): ValidatedRom {
     invalid('header flags contain reserved bits');
   }
   if (romSizeLong > MAX_ROM_SIZE) {
-    invalid('romSize exceeds 16 MiB');
+    invalid('romSize exceeds 15 MiB program ROM window');
   }
   if (romSizeLong < HEADER_SIZE) {
     invalid('romSize is smaller than the header');
@@ -536,13 +539,14 @@ function validateTocEntry(entry: TocEntry): void {
 
   switch (entry.type) {
     case SectionType.BIOS:
-      if (load !== entry.offset
-          || end > ROM_END
+      if (load !== BIOS_BASE
+          || end > BIOS_END
+          || entry.memSize !== entry.size
           || !readable
           || !executable
           || writable
           || user) {
-        invalid('BIOS must be mapped at its ROM offset, R/X and supervisor-only');
+        invalid('BIOS XIP must be mapped at 0x00f00000, R/X, supervisor-only and memSize == size');
       }
       break;
     case SectionType.BOOT:
@@ -594,7 +598,7 @@ function validateTocEntry(entry: TocEntry): void {
 }
 
 function withinRom(load: number, end: number): boolean {
-  return load >= 0 && end <= ROM_END;
+  return load >= 0 && end <= BIOS_BASE;
 }
 
 function withinUser(load: number, end: number): boolean {

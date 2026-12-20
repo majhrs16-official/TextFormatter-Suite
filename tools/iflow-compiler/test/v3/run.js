@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * v3 assembler tests.
+ * v4 assembler tests.
  *
- * Scope: instruction encoding, symbols and relative relocations, ROM v3
+ * Scope: instruction encoding, symbols and relative relocations, ROM v4
  * header/TOC/hash layout, PRG3 segment and explicit rejection paths.
  */
 'use strict';
@@ -75,7 +75,7 @@ function bytesOf(source, options = {}) {
   return new AssemblerV3().assemble(source, 'test.flowasm', options);
 }
 
-function minimalRom(extra = '', biosOrg = 0x1000) {
+function minimalRom(extra = '', biosOrg = 0x00F00000) {
   return `
 .section .bios
 .org 0x${biosOrg.toString(16).padStart(8, '0')}
@@ -181,12 +181,12 @@ test('builds a valid three-segment ROM with hashes and reset vector', () => {
   const result = bytesOf(minimalRom());
   const rom = Buffer.from(result.bytes);
   assert.strictEqual(rom.subarray(0, 8).toString('ascii'), 'FLOWROM\0');
-  assert.strictEqual(u16(rom, 8), 3);
+  assert.strictEqual(u16(rom, 8), 4);
   assert.strictEqual(u16(rom, 10), 32);
   assert.strictEqual(u16(rom, 12), 3);
   assert.strictEqual(u16(rom, 14), 80);
   assert.strictEqual(u32(rom, 20), rom.length);
-  assert.strictEqual(u32(rom, 24), 0x1000);
+  assert.strictEqual(u32(rom, 24), 0x00F00000);
   assert.strictEqual(u32(rom, 28), 80);
   assert.strictEqual(u16(rom, 32), 3);
   assert.strictEqual(u16(rom, 34), 64);
@@ -209,8 +209,10 @@ test('builds a valid three-segment ROM with hashes and reset vector', () => {
     assert.ok(offset >= previousOffset);
     assert.strictEqual(offset % 16, 0);
     if (segment.type === 1) {
-      assert.strictEqual(offset, segment.loadAddress,
-        'BIOS must be mapped at its execution address');
+      assert.strictEqual(segment.loadAddress, 0x00F00000,
+        'BIOS must load in the separate XIP window');
+      assert.notStrictEqual(offset, segment.loadAddress,
+        'BIOS file offset must not alias its XIP address');
     }
     previousOffset = offset + segment.bytes.length;
     assert.strictEqual(u32(rom, toc + 8), segment.bytes.length);
@@ -231,7 +233,7 @@ test('assembles more than the legacy 256-entry TOC limit', () => {
     const org = 0x02000000 + i * 0x1000;
     extra += `\n.section .program.p${i}\n.org 0x${org.toString(16)}\n.entry p${i}\np${i}:\n  NOP\n`;
   }
-  const result = bytesOf(minimalRom(extra, 0x5000));
+  const result = bytesOf(minimalRom(extra));
   const rom = Buffer.from(result.bytes);
   assert.strictEqual(u16(rom, 32), 260);
   assert.strictEqual(result.segments.filter(segment => segment.type === 4).length, 257);
@@ -240,7 +242,7 @@ test('assembles more than the legacy 256-entry TOC limit', () => {
 test('resolves labels, data words and align in the emitted bytes', () => {
   const source = `
 .section .bios
-.org 0x00001000
+.org 0x00F00000
 .entry start
 start:
   JMP done
@@ -267,7 +269,7 @@ kmain:
   assert.strictEqual(bios[3], 1);
   assert.strictEqual(bios[7], 0xaa);
   const target = result.symbols.find(s => s.name === 'target').address;
-  assert.strictEqual(target, 0x1011);
+  assert.strictEqual(target, 0x00F00011);
   assert.strictEqual(u32(Buffer.from(bios), 8), target);
   assert.strictEqual(u16(Buffer.from(bios), 12), 0x1234);
   assert.strictEqual(Buffer.from(bios).subarray(14, 17).toString('ascii'), 'ok\0');
@@ -358,7 +360,7 @@ ${body}`;
 test('rejects a ROM without the required KERNEL segment', () => {
   assert.throws(() => bytesOf(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 start: NOP
 .section .boot
 .org 0x80000000
@@ -396,7 +398,7 @@ kmain: NOP
 `), error => error instanceof AssemblyError && /4 KiB aligned/.test(error.message));
 });
 
-test('requires the BIOS at its aligned ROM offset', () => {
+test('requires the BIOS at the fixed XIP window', () => {
   assert.throws(() => bytesOf(`
 .section .bios
 .org 0x00000000
@@ -407,13 +409,13 @@ boot: NOP
 .section .kernel
 .org 0x80001000
 kmain: NOP
-`), error => error instanceof AssemblyError && /BIOS must load at or above/.test(error.message));
+`), error => error instanceof AssemblyError && /BIOS must load at 0x00f00000/.test(error.message));
 });
 
 test('rejects W+X sections', () => {
   assert.throws(() => bytesOf(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 .flags R|W|X
 start: NOP
 .section .boot
@@ -558,7 +560,7 @@ payload:
 
   assert.throws(() => bytesOf(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 .flags R|W
 start: NOP
 .section .boot
@@ -571,7 +573,7 @@ kmain: NOP
 
   assert.throws(() => bytesOf(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 start: NOP
 .section .boot
 .org 0x1000
@@ -583,7 +585,7 @@ kmain: NOP
 
   assert.throws(() => bytesOf(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 start: NOP
 .section .boot
 .org 0x80000000
@@ -625,7 +627,7 @@ test('rejects invalid directives and section placement', () => {
 test('applies .space, .align padding and UTF-8 strings', () => {
   const source = `
 .section .bios
-.org 0x1000
+.org 0x00F00000
 .entry start
 start:
   .byte 0xaa
@@ -677,7 +679,7 @@ test('reuses the assembler instance and honors .reset', () => {
 
   const reset = assembler.assemble(`
 .section .bios
-.org 0x1000
+.org 0x00F00000
 .entry start
 start: NOP
 alt: NOP
@@ -689,7 +691,7 @@ boot: NOP
 kmain: NOP
 .reset alt
 `, 'reset.flowasm');
-  assert.strictEqual(reset.resetVector, 0x1003);
+  assert.strictEqual(reset.resetVector, 0x00F00003);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -14,7 +14,7 @@ class RomParserTest {
     void parsesMinimalRom() {
         RomImage image = RomParser.parse(RomFixture.minimal());
 
-        assertEquals(3, image.header().formatVersion());
+        assertEquals(4, image.header().formatVersion());
         assertEquals(32, image.header().isaVersion());
         assertEquals(3, image.header().abiVersion());
         assertEquals(4, image.segments().size());
@@ -25,6 +25,56 @@ class RomParserTest {
         assertEquals(Prg3Header.HEADER_SIZE, image.programs().get(0).header().codeOffset());
         assertTrue(image.programs().get(0).capabilities().isEmpty());
         assertEquals(image.header().romSize(), image.bytes().length);
+        assertArrayEquals(new byte[]{0x5A, 0x5B, 0x5C, 0x5D}, image.biosBytes());
+        byte[] programRom = image.programRomBytes();
+        int biosOffset = image.segment(RomSegmentType.BIOS).orElseThrow().entry().offset();
+        assertArrayEquals(new byte[]{0x5A, 0x5B, 0x5C, 0x5D},
+                Arrays.copyOfRange(image.bytes(), biosOffset, biosOffset + 4));
+        for (int i = biosOffset; i < biosOffset + 4; i++) {
+            assertEquals(0, programRom[i]);
+        }
+    }
+
+    @Test
+    void rejectsRetiredV3WithExplicitMessage() {
+        byte[] rom = RomFixture.minimal();
+        RomFixture.putU16(rom, 8, 3);
+
+        UnsupportedFormatException exception = assertThrows(
+                UnsupportedFormatException.class,
+                () -> RomParser.parse(rom)
+        );
+        assertTrue(exception.getMessage().contains("formatVersion 3 is retired"));
+    }
+
+    @Test
+    void rejectsBiosExceedingTheXipWindow() {
+        byte[] oversized = new byte[RomParser.BIOS_WINDOW_SIZE + 1];
+        byte[] rom = new RomFixture.Builder()
+                .bios(oversized, oversized.length)
+                .boot(new byte[]{0, 0, 0, 0}, RomFixture.KERNEL_BASE, RomFixture.PAGE)
+                .kernel(new byte[]{0, 0, 0, 0}, RomFixture.KERNEL_LOAD, RomFixture.PAGE)
+                .program(new byte[]{0, 0, 0, 0}, RomFixture.USER_BASE, RomFixture.PAGE)
+                .build();
+        assertInvalid(rom);
+    }
+
+    @Test
+    void rejectsBiosWithNonZeroFillMemSize() {
+        byte[] rom = RomFixture.minimal();
+        int entry = RomFixture.tocEntryOffset(rom, RomFixture.tocIndex(rom, RomSegmentType.BIOS));
+        RomFixture.putU32(rom, entry + 20, RomFixture.PAGE);
+        RomFixture.fixAllHashes(rom);
+        assertInvalid(rom);
+    }
+
+    @Test
+    void rejectsRomDataLoadedInTheBiosWindow() {
+        byte[] rom = RomFixture.standard()
+                .segment(RomSegmentType.DATA.code(), RomFixture.R,
+                        RomFixture.BIOS_BASE, 0, 4, new byte[]{1, 2, 3, 4})
+                .build();
+        assertInvalid(rom);
     }
 
     @Test
@@ -55,6 +105,7 @@ class RomParserTest {
 
     @Test
     void rejectsUnsupportedVersionAndSizeFields() {
+        assertUnsupported(rom -> RomFixture.putU16(rom, 8, 3));
         assertUnsupported(rom -> RomFixture.putU16(rom, 8, 2));
         assertUnsupported(rom -> RomFixture.putU16(rom, 10, 16));
         assertUnsupported(rom -> RomFixture.putU16(rom, 12, 2));
@@ -136,7 +187,7 @@ class RomParserTest {
     @Test
     void rejectsDuplicateBios() {
         assertInvalid(RomFixture.standard()
-                .bios(new byte[]{1, 2, 3, 4}, RomFixture.PAGE)
+                .bios(new byte[]{1, 2, 3, 4}, 4)
                 .build());
     }
 
@@ -300,7 +351,7 @@ class RomParserTest {
     }
 
     @Test
-    void rejectsBiosNotMappedAtItsRomOffset() {
+    void rejectsBiosNotMappedInTheFixedXipWindow() {
         byte[] rom = RomFixture.minimal();
         int entry = RomFixture.tocEntryOffset(rom, RomFixture.tocIndex(rom, RomSegmentType.BIOS));
         RomFixture.putU32(rom, entry + 12, 0x2000);

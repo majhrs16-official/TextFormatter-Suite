@@ -34,6 +34,12 @@ public final class MachineFixture {
         memory = new MachineMemory(csrs, rom, RAM_SIZE, clock::get);
     }
 
+    public MachineFixture(byte[] programRom, byte[] bios) {
+        memory = new MachineMemory(csrs, programRom, bios, RAM_SIZE, clock::get,
+                new Nvram(new byte[Nvram.BYTES]), 80, 0,
+                MachineMemory.ABI_VERSION, MachineMemory.DEFAULT_FEATURES, 1);
+    }
+
     public MachineFixture(byte[] rom, TimeSource timeSource) {
         memory = new MachineMemory(csrs, rom, RAM_SIZE, timeSource);
     }

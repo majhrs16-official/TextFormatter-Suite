@@ -22,7 +22,9 @@ const outDir = path.join(__dirname, 'build');
 const fixturePath = path.join(
   root,
   'src',
-  'iflow-32',
+  'packages',
+  'iflow',
+  '32',
   'src',
   'test',
   'resources',

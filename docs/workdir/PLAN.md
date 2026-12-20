@@ -77,6 +77,15 @@ Estado verificado:
   configuraciones de watchdog y cores de 32 validan su versión sin depender de `core-api`.
   Existen tests de bloque, de integración raw de hardware y de la línea 32 sin runtime de suite;
   ROM/loader y dispositivos conservan sus contratos y pruebas propias.
+- **BIOS/XIP (VM-2, ADR-047):** `iflow-32` implementa `FLOWROM` v4 con ROM de programas y BIOS
+  separados: programa en `0x0000_0000–0x00EF_FFFF` (solo lectura, datos supervisores, sin fetch) y
+  BIOS XIP en `0x00F0_0000–0x00FF_FFFF` (R/X, supervisor, inmutable). `RomParser` rechaza v3 y
+  expone `programRomBytes()`/`biosBytes()`; `PhysicalMemory`/`MachineMemory`/`Mmu`/`CoreMemory`
+  imponen la separación con MMU encendida y apagada, stores/atómicas fallan y la TLB conserva la
+  coherencia. El compilador emite v4, exige BIOS en `0x00F00000`, migra fixtures `.flowasm`/`.rom`
+  y `iflow-16` permanece sin cambios. Tests de parser, memoria, MMU, integración del ensamblador,
+  arranque guest y validador TypeScript cubren el contrato y el rechazo explícito del layout
+  anterior.
 - **Ingreso sync (SYN-1, ADR-045):** `MessageOrigin(sinkBackend, remoteMessageId, sourceServer)`
   vive en `core-api` y se propaga inmutable; `SyncListener.onMessage` devuelve `SyncResult` y los
   conectores reconstruyen el origen y propagan ACK/NACK. El ingreso despacha por el pipeline
@@ -94,7 +103,6 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | Ninguno | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -104,16 +112,9 @@ Estado verificado:
 
 ### Programa de consolidación — planes activos
 
-La consolidación precede a cualquier feature nueva (ADR-046). El plan siguiente sigue
-**documentado, sin implementar** y no autoriza por sí solo cambios de código:
-
-1. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
-   pruebas; no altera ADR-037/ADR-038 antes de su fase. Referencia: ADR-041 y
-   `docs/prompts/diseno/iflow-vm-blocks.md`.
-
-Cada plan requiere actualizar código, tests, documentación y gate en su fase; las ideas de sync
-social/Minecraft ampliado, backends de traducción y UI embebida permanecen como planes futuros y no
-se inician antes de cerrar esta consolidación.
+No hay planes activos de consolidación pendientes. Cualquier feature nueva sigue requiriendo ADR y
+plan aprobados (ADR-046); las ideas de sync social/Minecraft ampliado, backends de traducción y UI
+embebida permanecen como planes futuros y no se inician sin contrato nuevo.
 
 ## PL-4 — decisiones abiertas del editor
 

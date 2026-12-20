@@ -1,7 +1,7 @@
 # Ejemplos v3 (`iflow-32`)
 
 Corpus de referencia para el ensamblador v3. Cada ejemplo es un `PROGRAM` completo que se
-compone con el firmware de referencia y se valida como un `FLOWROM` v3.
+compone con el firmware de referencia y se valida como un `FLOWROM` v4.
 
 ## Estructura
 

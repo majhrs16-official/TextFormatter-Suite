@@ -16,6 +16,7 @@ import java.util.List;
 final class RomFixture {
 
     static final int PAGE = 4096;
+    static final int BIOS_BASE = 0x00F0_0000;
     static final int USER_BASE = 0x0200_0000;
     static final int KERNEL_BASE = 0x8000_0000;
     static final int KERNEL_LOAD = 0x8000_1000;
@@ -33,17 +34,15 @@ final class RomFixture {
 
     static Builder standard() {
         return new Builder()
-                .bios(new byte[]{0, 0, 0, 0}, PAGE)
+                .bios(new byte[]{0x5A, 0x5B, 0x5C, 0x5D}, 4)
                 .boot(new byte[]{0, 0, 0, 0}, KERNEL_BASE, PAGE)
                 .kernel(new byte[]{0, 0, 0, 0}, KERNEL_LOAD, PAGE)
                 .program(new byte[]{0, 0, 0, 0}, USER_BASE, PAGE);
     }
 
     static byte[] manyPrograms(int count) {
-        int tocBytes = 80 + (count + 3) * 64;
-        int biosLoad = (tocBytes + PAGE - 1) & ~(PAGE - 1);
         Builder builder = new Builder()
-                .segment(RomSegmentType.BIOS.code(), R | X, biosLoad, biosLoad, PAGE,
+                .segment(RomSegmentType.BIOS.code(), R | X, BIOS_BASE, BIOS_BASE, 4,
                         new byte[]{0, 0, 0, 0})
                 .boot(new byte[]{0, 0, 0, 0}, KERNEL_BASE, PAGE)
                 .kernel(new byte[]{0, 0, 0, 0}, KERNEL_LOAD, PAGE);
@@ -194,8 +193,8 @@ final class RomFixture {
         private boolean resetExplicit;
 
         Builder bios(byte[] data, int memSize) {
-            int load = alignPage(80 + (segments.size() + 1) * 64);
-            return segment(RomSegmentType.BIOS.code(), R | X, load, load, memSize, data);
+            return segment(RomSegmentType.BIOS.code(), R | X,
+                    BIOS_BASE, BIOS_BASE, memSize, data);
         }
 
         Builder boot(byte[] data, int loadAddress, int memSize) {
@@ -263,9 +262,7 @@ final class RomFixture {
             int dataEnd = cursor;
             for (int i = 0; i < segments.size(); i++) {
                 Spec spec = segments.get(i);
-                if (spec.type == RomSegmentType.BIOS.code()) {
-                    cursor = spec.loadAddress;
-                }
+                cursor = (cursor + 15) & ~15;
                 offsets[i] = cursor;
                 cursor += spec.data.length;
                 dataEnd = Math.max(dataEnd, cursor);
@@ -282,7 +279,7 @@ final class RomFixture {
             rom[5] = 'O';
             rom[6] = 'M';
             rom[7] = 0;
-            putU16(rom, 8, 3);
+            putU16(rom, 8, 4);
             putU16(rom, 10, 32);
             putU16(rom, 12, 3);
             putU16(rom, 14, 80);

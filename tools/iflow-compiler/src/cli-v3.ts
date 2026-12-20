@@ -29,7 +29,7 @@ export function runV3Cli(options: V3CliOptions): number {
     return 2;
   }
   const maxRomSize = parseNumberOption(
-    options.maxRom, '--max-rom', 1, 16 * 1024 * 1024, 16 * 1024 * 1024);
+    options.maxRom, '--max-rom', 1, 15 * 1024 * 1024, 15 * 1024 * 1024);
   if (maxRomSize.error) {
     console.error(maxRomSize.error);
     return 2;

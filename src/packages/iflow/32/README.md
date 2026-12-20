@@ -3,7 +3,7 @@
 > **Estado:** motor v3 integrado en el hub. V3-1 (tiempo, quantum y watchdog configurable)
 > implementado; V3-2 completado (`CORE_COUNT` 1..64, `COREID`, `SYSINFO`, atómicas, PIC por core,
 > IPI, `TARGET`, vista `CoreMemory` por core, `MachineRuntime` por core, journal concurrente por
-> mensaje, backend `.flowasm` v3 `iflow-as -f iflow-32` con ROM `FLOWROM` v3/`PRG3`); V3-3
+> mensaje, backend `.flowasm` v3 `iflow-as -f iflow-32` con ROM `FLOWROM` v4/`PRG3` y BIOS/XIP separado por ADR-047); V3-3
 > completado (snapshot COW, apagado y reinicio en frío con NVRAM persistente); V4 completo: loader,
 > hub/Router, kernel persistente, datos/bss, load addresses arbitrarias, aislamiento por unidad,
 > bus de eventos V4-2, V4-3a.1 (`PIDENT` de 32 bits y capacidad dinámica), V4-3b (trabajadores de
@@ -18,7 +18,7 @@
 
 ## Contenido
 
-- `rom`: parser de la ROM v3 (`FLOWROM`), cabecera/TOC, `PRG3`, hashes y capacidades.
+- `rom`: parser de la ROM v4 (`FLOWROM`), cabecera/TOC, `PRG3`, hashes, capacidades y separación de bytes de BIOS/programa; rechazo explícito de v3.
 - `isa/v3`: decoder, ALU, registros, flags, CPU, CSR, traps, interrupciones y `VirtualClock`.
 - `memory/v3`: `MachineMemory` compartida (RAM/ROM, MMIO, PIC, timer, UART, display, NVRAM, SYSINFO
   y mailbox con `TARGET` por core) y `CoreMemory` por core con CSR, MMU, TLB y reserva atómica
@@ -98,7 +98,7 @@ retorne. `core-count` acepta el rango arquitectónico completo 1..64: el host cr
 y el kernel guest decide qué se ejecuta en cada uno. `Iflow32Activator` carga ambos ajustes al
 activar el módulo.
 
-El router exige además `config/iflow-32/policy.flow`, una ROM `FLOWROM` v3 con BIOS, BOOT y KERNEL
+El router exige además `config/iflow-32/policy.flow`, una ROM `FLOWROM` v4 con BIOS, BOOT y KERNEL
 más al menos dos `PROGRAM` en orden bus → políticas. El primer `PROGRAM` es el bus, debe declarar
 cero capacidades y se ejecuta como `PIDENT 0`; cada uno de los siguientes es una política, declara
 al menos una capacidad y recibe `PIDENT 1..0xFFFFFFFE` en orden. `RomParser` valida cabecera, TOC
@@ -107,6 +107,19 @@ programas que quepa en la TOC (máximo de formato 65532) y en la RAM; no hay top
 archivo falta, está corrupto, declara menos de dos programas, invierte el orden o incumple las
 capacidades, el backend se publica como no disponible, el hub aplica su política y cada ruta falla
 con `REJECT` y el motivo explícito. No hay política por defecto ni ROM embebida.
+
+## BIOS y ROM separados (ADR-047)
+
+La ROM física de 16 MiB se divide en dos ventanas. La ROM de programas vive en
+`0x0000_0000–0x00EF_FFFF` (hasta 15 MiB, solo lectura, datos supervisores, sin fetch) y el BIOS
+XIP en `0x00F0_0000–0x00FF_FFFF` (hasta 1 MiB, R/X, supervisor, inmutable). El parser v4 extrae
+el BIOS de su offset compacto, rellena esos bytes con cero en la imagen de programa y la máquina
+mapea cada región por separado. El reset ejecuta el BIOS directamente desde `0x00F0_0000`; el
+kernel guest sigue copiando BOOT/KERNEL/PROGRAM/RAM según TOC. Cualquier store, atómica o alias
+escribible falla; un fetch de ROM de programa es `INSTRUCTION_FAULT` y una asignación con `U`, `W`
+o sin `X` para BIOS falla de forma explícita. `RomParser` rechaza `formatVersion 3` y versiones
+distintas de 4; no hay lector doble ni migración en runtime. El compilador emite v4 y exige
+`.section .bios` en `0x00F00000` con `memSize == size`. `iflow-16` no cambia.
 
 ## Límites actuales
 
@@ -127,7 +140,7 @@ con `REJECT` y el motivo explícito. No hay política por defecto ni ROM embebid
   journal concurrente por unidad de mensaje está implementado con overlay aislado, read-your-writes
   y commit solo en `DELIVER`. El backend `.flowasm` v3 (`tools/iflow-compiler/src/v3`, formato
   `iflow-32` de `iflow-as`) entrega secciones tipadas, directivas, encoder completo, ROM `FLOWROM`
-  v3 y `PRG3`; `RomParser` acepta la ROM emitida y `InstructionDecoder` la decodifica. El kernel
+  v4 y `PRG3`; `RomParser` acepta la ROM emitida y `InstructionDecoder` la decodifica. El kernel
   guest valida el multinúcleo con cola `AMOADD.W`, la IPI broadcast de línea 16, `SFENCE.VMA` y el
   TLB shootdown (`MulticoreKernelTest`), y el scheduler de procesos con timer IRQ 0, tres contextos
   y round-robin (`GuestSchedulerTest`). `MachineRuntime`

@@ -66,6 +66,13 @@ public final class MachineMemory
     public MachineMemory(CsrFile csrs, byte[] rom, int ramSize, TimeSource timeSource,
                          Nvram nvram, int tocOffset, int tocCount, int abiVersion,
                          int features, int coreCount) {
+        this(csrs, rom, new byte[0], ramSize, timeSource, nvram,
+                tocOffset, tocCount, abiVersion, features, coreCount);
+    }
+
+    MachineMemory(CsrFile csrs, byte[] programRom, byte[] bios, int ramSize,
+                          TimeSource timeSource, Nvram nvram, int tocOffset, int tocCount,
+                          int abiVersion, int features, int coreCount) {
         Objects.requireNonNull(csrs, "csrs");
         if (coreCount < Pic.MIN_CORE_COUNT || coreCount > Pic.MAX_CORE_COUNT) {
             throw new IllegalArgumentException(
@@ -77,7 +84,7 @@ public final class MachineMemory
                     "COREID " + csrs.coreId() + " exceeds CORE_COUNT " + coreCount);
         }
         this.coreCount = coreCount;
-        this.physical = new PhysicalMemory(rom, ramSize);
+        this.physical = new PhysicalMemory(programRom, bios, ramSize);
         this.timeSource = Objects.requireNonNull(timeSource, "timeSource");
         this.nvram = Objects.requireNonNull(nvram, "nvram");
         this.pic = new Pic(coreCount);
@@ -125,8 +132,8 @@ public final class MachineMemory
         RomHeader header = rom.header();
         int features = DEFAULT_FEATURES
                 | (syncAvailable ? SysInfo.FEATURE_SYNC : 0);
-        return new MachineMemory(csrs, rom.bytes(), ramSize, timeSource,
-                new Nvram(new byte[Nvram.BYTES]),
+        return new MachineMemory(csrs, rom.programRomBytes(), rom.biosBytes(), ramSize,
+                timeSource, new Nvram(new byte[Nvram.BYTES]),
                 header.tocOffset(), header.tocCount(), header.abiVersion(), features,
                 coreCount);
     }

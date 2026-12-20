@@ -37,14 +37,15 @@ final class RomTocEntryValidator {
     }
 
     private static void validateBios(TocEntry entry, long load, long end) {
-        if (load != u(entry.offset())
-                || end > RomParser.ROM_END
+        if (load != RomParser.BIOS_BASE
+                || end > RomParser.BIOS_END
+                || u(entry.memSize()) != u(entry.size())
                 || !entry.readable()
                 || !entry.executable()
                 || entry.writable()
                 || entry.userAccessible()) {
             throw new InvalidRomException(
-                    "BIOS must be mapped at its ROM offset, R/X and supervisor-only");
+                    "BIOS XIP must be mapped at 0x00f00000, R/X, supervisor-only and memSize == size");
         }
     }
 
@@ -88,7 +89,7 @@ final class RomTocEntryValidator {
     }
 
     private static boolean withinRom(long load, long end) {
-        return load >= 0 && end <= RomParser.ROM_END;
+        return load >= 0 && end <= RomParser.BIOS_BASE;
     }
 
     private static boolean withinUser(long load, long end) {

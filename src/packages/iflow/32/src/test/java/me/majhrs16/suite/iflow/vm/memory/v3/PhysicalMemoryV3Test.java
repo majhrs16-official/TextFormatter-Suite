@@ -2,6 +2,8 @@ package me.majhrs16.suite.iflow.vm.memory.v3;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.concurrent.CountDownLatch;
@@ -9,6 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+
+import me.majhrs16.suite.iflow.vm.isa.v3.MachineFault;
+import me.majhrs16.suite.iflow.vm.isa.v3.MemoryFault;
 
 class PhysicalMemoryV3Test {
 
@@ -44,7 +49,52 @@ class PhysicalMemoryV3Test {
 
         assertEquals(0, memory.readByte(PhysicalMemory.RAM_BASE));
         assertEquals(0x7A, snapshot.readByte(PhysicalMemory.RAM_BASE));
-        assertArrayEquals(new byte[0], memory.romBytes());
+        assertArrayEquals(new byte[0], memory.programRomBytes());
+        assertArrayEquals(new byte[0], memory.biosBytes());
+    }
+
+    @Test
+    void programRomAndBiosAreSeparateImmutableWindows() {
+        PhysicalMemory memory = new PhysicalMemory(
+                new byte[]{0x11, 0x12}, new byte[]{0x21, 0x22},
+                PhysicalMemory.MIN_RAM_SIZE);
+
+        assertEquals(0x11, memory.readByte(PhysicalMemory.ROM_BASE));
+        assertEquals(0x12, memory.readByte(PhysicalMemory.ROM_BASE + 1));
+        assertEquals(0x21, memory.readByte(PhysicalMemory.BIOS_BASE));
+        assertEquals(0x22, memory.readByte(PhysicalMemory.BIOS_BASE + 1));
+        assertTrue(memory.isProgramRom(PhysicalMemory.ROM_BASE));
+        assertFalse(memory.isProgramRom(PhysicalMemory.BIOS_BASE));
+        assertTrue(memory.isBios(PhysicalMemory.BIOS_BASE));
+        assertFalse(memory.isBios(PhysicalMemory.ROM_BASE));
+
+        MemoryFault biosWrite = assertThrows(MemoryFault.class,
+                () -> memory.writeByte(PhysicalMemory.BIOS_BASE, 0));
+        assertEquals(MachineFault.Code.STORE_FAULT, biosWrite.code());
+        MemoryFault romWrite = assertThrows(MemoryFault.class,
+                () -> memory.writeWord(PhysicalMemory.ROM_BASE, 0));
+        assertEquals(MachineFault.Code.STORE_FAULT, romWrite.code());
+    }
+
+    @Test
+    void snapshotPreservesSeparateBiosBytes() {
+        PhysicalMemory memory = new PhysicalMemory(
+                new byte[]{0x11}, new byte[]{0x21}, PhysicalMemory.MIN_RAM_SIZE);
+        PhysicalMemory snapshot = memory.snapshot();
+
+        assertArrayEquals(new byte[]{0x11}, snapshot.programRomBytes());
+        assertArrayEquals(new byte[]{0x21}, snapshot.biosBytes());
+        assertEquals(0x21, snapshot.readByte(PhysicalMemory.BIOS_BASE));
+    }
+
+    @Test
+    void rejectsImagesLargerThanTheirPhysicalWindows() {
+        assertThrows(IllegalArgumentException.class, () -> new PhysicalMemory(
+                new byte[PhysicalMemory.PROGRAM_ROM_WINDOW_SIZE + 1],
+                PhysicalMemory.MIN_RAM_SIZE));
+        assertThrows(IllegalArgumentException.class, () -> new PhysicalMemory(
+                new byte[0], new byte[PhysicalMemory.BIOS_WINDOW_SIZE + 1],
+                PhysicalMemory.MIN_RAM_SIZE));
     }
 
     @Test

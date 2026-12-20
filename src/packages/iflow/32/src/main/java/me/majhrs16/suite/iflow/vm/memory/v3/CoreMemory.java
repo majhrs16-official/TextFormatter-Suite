@@ -114,6 +114,11 @@ public final class CoreMemory
             if (!csrs.status().mmuEnabled() && !csrs.status().supervisor()) {
                 throw MemoryFault.privilege(address, "MMU is disabled and user mode is not allowed");
             }
+            if (!csrs.status().mmuEnabled()
+                    && machine.physical().isProgramRom(physicalAddress)) {
+                throw MemoryFault.instructionFault(address,
+                        "program ROM is data-only; XIP is limited to the BIOS window");
+            }
             return machine.physical().readByte(physicalAddress);
         } catch (MemoryFault fault) {
             throw new MachineFault(fault.code(), address, fault.badAddress(), fault.detail());

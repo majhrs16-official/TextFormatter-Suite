@@ -3,9 +3,9 @@ package me.majhrs16.suite.iflow.vm.rom;
 import java.util.Objects;
 
 /**
- * Decoded 80-byte v3 ROM header.
+ * Decoded 80-byte v4 ROM header.
  *
- * @param formatVersion  format version, always 3 for a parsed image
+ * @param formatVersion  format version, always 4 for a parsed image
  * @param isaVersion     ISA version, always 32 for a parsed image
  * @param abiVersion     {@code HOST} ABI version, always 3 for a parsed image
  * @param headerSize     size of this header, always 80

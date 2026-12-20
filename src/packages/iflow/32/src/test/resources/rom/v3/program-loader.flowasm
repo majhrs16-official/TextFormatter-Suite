@@ -53,7 +53,7 @@
 ; con un marcador BADxxxxxx explicito; no hay relocacion ni fallback.
 
 .section .bios
-.org 0x00001000
+.org 0x00F00000
 .entry start
 start:
     CSRR R1, COREID

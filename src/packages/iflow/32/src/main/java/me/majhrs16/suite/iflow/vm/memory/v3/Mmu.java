@@ -84,6 +84,7 @@ public final class Mmu {
         int virtualPage = virtualAddress >>> PAGE_SHIFT;
         TlbEntry cached = tlb.get(virtualPage);
         if (cached != null) {
+            checkFirmwareRegion(cached.frame, cached.flags, access, virtualAddress);
             checkPermissions(cached.flags, access, status, virtualAddress);
             int flags = cached.flags;
             if ((flags & PTE_A) == 0) {
@@ -124,7 +125,6 @@ public final class Mmu {
             throw accessFault(access, virtualAddress, "W^X page is invalid");
         }
 
-        checkPermissions(pte, access, status, virtualAddress);
         int frame = pte & 0xFFFF_F000;
         if (frame >= PhysicalMemory.MMIO_BASE && frame < PhysicalMemory.MMIO_END) {
             throw MemoryFault.busError(virtualAddress, "PTE maps the MMIO aperture");
@@ -133,6 +133,8 @@ public final class Mmu {
             throw MemoryFault.busError(virtualAddress,
                     "PTE frame 0x" + Integer.toHexString(frame) + " is outside ROM/RAM");
         }
+        checkFirmwareRegion(frame, pte, access, virtualAddress);
+        checkPermissions(pte, access, status, virtualAddress);
 
         int updated = pte | PTE_A;
         if (access == Access.WRITE) {
@@ -198,6 +200,35 @@ public final class Mmu {
             throw MemoryFault.busError(virtualAddress,
                     "page table update failed at physical 0x"
                             + Integer.toHexString(address) + ": " + fault.detail());
+        }
+    }
+
+    private void checkFirmwareRegion(int frame, int flags, Access access,
+                                     int virtualAddress) {
+        boolean user = (flags & PTE_U) != 0;
+        if (physical.isBios(frame)) {
+            if (user) {
+                throw accessFault(access, virtualAddress, "BIOS XIP window is supervisor-only");
+            }
+            if ((flags & PTE_W) != 0) {
+                throw accessFault(access, virtualAddress, "BIOS XIP window is read-only");
+            }
+            if ((flags & PTE_X) == 0) {
+                throw accessFault(access, virtualAddress,
+                        "BIOS XIP window requires an executable mapping");
+            }
+        } else if (physical.isProgramRom(frame)) {
+            if (user) {
+                throw accessFault(access, virtualAddress,
+                        "program ROM is supervisor-only");
+            }
+            if ((flags & PTE_W) != 0) {
+                throw accessFault(access, virtualAddress, "program ROM is read-only");
+            }
+            if (access == Access.EXECUTE) {
+                throw MemoryFault.instructionFault(virtualAddress,
+                        "program ROM is data-only; XIP is limited to the BIOS window");
+            }
         }
     }
 

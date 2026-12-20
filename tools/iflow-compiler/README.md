@@ -11,7 +11,7 @@
 Convierte código ensamblador `.flowasm` (texto legible) a un binario ejecutable por la VM iflow.
 
 - **Entrada**: `.flowasm` (mnemónicos, labels, directivas, expresiones `LABEL+OFFSET`)
-- **Salida**: `.flow` para `iflow-16` o `.rom` para `iflow-32` (FLOWROM v3), según `-f`
+- **Salida**: `.flow` para `iflow-16` o `.rom` para `iflow-32` (FLOWROM v4 con BIOS/XIP separado, ADR-047), según `-f`
 - **Una CLI, dos backends**: `iflow-as` comparte el parser de argumentos; `-f/--format`
   elige `iflow-16` (ISA v2 de 16 bits) o `iflow-32` (ISA v3 de 32 bits, módulo
   `src/v3/`). Los opcodes y formatos no se mezclan.
@@ -57,7 +57,7 @@ son de `iflow-16`; `-R/--reset` y `--max-rom` son de `iflow-32`. Sin `-o`,
 `-l/--list` imprime la tabla de símbolos en stdout y no crea archivos; para
 guardarla, redirige: `iflow-as programa.flowasm -l > programa.lst`.
 
-Para validar un artefacto v3 sin depender de Java:
+Para validar un artefacto `FLOWROM` v4 sin depender de Java:
 
 ```bash
 node dist/validate-cli.js programa.rom -v
@@ -225,7 +225,8 @@ MOV R3, R7     ; byte = 0x37
 ## Backend v3 (`-f iflow-32`)
 
 El módulo `src/v3/` ensambla la ISA de 32 bits de `iflow-32`
-(`docs/prompts/diseno/iflow-32-contract.md` §3–§4) y emite el contenedor `FLOWROM` v3 (§8). Es
+(`docs/prompts/diseno/iflow-32-contract.md` §3–§4) y emite el contenedor `FLOWROM` v4 (ADR-047,
+que especializa §8). Es
 independiente del ensamblador v2: no importa sus opcodes, registros, secciones ni formato binario.
 
 ```bash
@@ -237,14 +238,14 @@ iflow-as kernel.flowasm -f iflow-32 -o kernel.rom -l
 
 Opciones comunes: `-o/--output`, `-e/--entry <label>` y `-l/--list` (imprime la
 tabla de símbolos). Específicas de `iflow-32`: `-R/--reset <addr>` y
-`--max-rom <bytes>` (1–16777216). `-O`, `-d` y `--no-firmware` se rechazan en
+`--max-rom <bytes>` (1–15728640). `-O`, `-d` y `--no-firmware` se rechazan en
 este formato.
 
 ### Secciones
 
 | Sección | Tipo TOC | `org` por defecto | Flags por defecto |
 |---|---:|---:|---|
-| `.section .bios` | 1 | `0x00000000` | `R|X` |
+| `.section .bios` | 1 | `0x00F00000` | `R|X` |
 | `.section .boot` | 2 | `0x80000000` | `R|X` |
 | `.section .kernel` | 3 | `0x80001000` | `R|X` |
 | `.section .program.<nombre>` | 4 | `0x02000000` | `R|X|U` |
@@ -255,9 +256,9 @@ este formato.
 Un ROM exige exactamente un `BIOS`, un `BOOT` y un `KERNEL`; admite hasta 65532
 `PROGRAM` (TOC de 65535 entradas como máximo). Cada `org` debe estar alineado a 4 KiB. El
 ensamblador aplica las
-reglas por tipo de `docs/prompts/diseno/iflow-32-contract.md` §8.5: BIOS R/X en `0`,
-BOOT/KERNEL en espacio de kernel, PROGRAM en espacio de usuario con `U=1` y `W=0`,
-DATA como datos supervisor, y rechaza `W && X`.
+reglas por tipo de ADR-047 y `docs/prompts/diseno/iflow-32-contract.md` §8.5: BIOS R/X en
+`0x00F00000` con `memSize == size` y como máximo 1 MiB, BOOT/KERNEL en espacio de kernel, PROGRAM
+en espacio de usuario con `U=1` y `W=0`, DATA como datos supervisor, y rechaza `W && X`.
 
 ### Directivas
 
@@ -314,23 +315,28 @@ Cada instrucción ocupa 3 bytes en forma registro-registro y 7 bytes en
 inmediato/memoria; todo es little-endian. `MOV` inmediato, ALU, `PUSH`/`POP` y
 atómicas exigen `size = 32`.
 
-### Formato `FLOWROM` v3
+### Formato `FLOWROM` v4
 
-Cabecera de 80 bytes (`FLOWROM\0`, versiones 3/32/3, `resetVector`, TOC y hash
-SHA-256), TOC de 64 bytes por segmento y payloads alineados a 16 bytes. El hash
-global cubre la ROM con sus 32 bytes de hash a cero; cada entrada lleva el hash
-del segmento. Un `PROGRAM` añade `PRG3` con `codeOffset`, `codeEnd`, rangos de
-datos y capacidades.
+Cabecera de 80 bytes (`FLOWROM\0`, versiones 4/32/3, `resetVector`, TOC y hash
+SHA-256), TOC de 64 bytes por segmento y payloads compactos alineados a 16 bytes. `romSize`
+no supera 15 MiB. El hash global cubre la ROM con sus 32 bytes de hash a cero; cada entrada
+lleva el hash del segmento. Un `PROGRAM` añade `PRG3` con `codeOffset`, `codeEnd`, rangos de
+datos y capacidades. El BIOS tiene `loadAddress = 0x00F00000`, `flags = R|X`, sin `W`/`U`,
+`memSize == size` y `resetVector` dentro de su payload; su `offset` de contenedor es compacto y
+puede no coincidir con la dirección. `formatVersion 3` se rechaza explícitamente, sin lector
+doble.
 
-> **Loader y validador.** El host mapea el contenedor ROM en `0x0`; el BIOS
-> construye las page tables, el BOOT copia el KERNEL y el KERNEL carga el
-> `PROGRAM`. `iflow-val` valida el artefacto completo (cabecera, TOC, hashes,
-> PRG3, permisos y capacidades) sin depender de Java.
+> **Loader y validador.** El host separa los bytes del BIOS de la imagen de programa (cero en
+> el offset compacto) y mapea la ROM de programas en `0x0000_0000–0x00EF_FFFF` (solo datos,
+> supervisora) y el BIOS XIP en `0x00F0_0000–0x00FF_FFFF` (R/X supervisora, inmutable). El BIOS
+> arranca en `0x00F00000`, construye las page tables, el BOOT copia el KERNEL y el KERNEL carga
+> el `PROGRAM`. `iflow-val` valida el artefacto completo (cabecera, TOC, hashes, PRG3, permisos,
+> ventanas y capacidades) sin depender de Java.
 
 ### Validador `iflow-val`
 
 `src/v3/validator.ts` replica las comprobaciones de `RomParser` sobre el contenedor
-`FLOWROM` v3. Acepta un `.rom`, rechaza `iflow-16` y artefactos ajenos, y devuelve
+`FLOWROM` v4. Acepta un `.rom`, rechaza `iflow-16`, v3 y artefactos ajenos, y devuelve
 código distinto de cero ante cualquier defecto. `-v` imprime el resumen; `--json`
 emite el resultado estructurado.
 
@@ -514,7 +520,7 @@ tools/iflow-compiler/
 │   ├── disasm-cli.ts     # Disassembler CLI entry point (iflow-dis)
 │   ├── index.ts          # Public API barrel (library entry point)
 │   ├── types.ts          # ISA definitions, types
-│   └── v3/               # Independent ISA v3 assembler and FLOWROM v3 emitter
+│   └── v3/               # Independent ISA v3 assembler and FLOWROM v4 emitter
 │       ├── ast.ts        # v3 syntax tree
 │       ├── lexer.ts      # Tokens for .flowasm v3
 │       ├── parser.ts     # Sections, directives, operands and expressions

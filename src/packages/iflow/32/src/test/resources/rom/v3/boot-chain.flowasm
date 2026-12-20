@@ -21,7 +21,7 @@
 ;   0x02020000 copia de KERNEL (hasta 4 MiB)
 
 .section .bios
-.org 0x00001000
+.org 0x00F00000
 .entry start
 start:
     CSRR R1, COREID

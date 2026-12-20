@@ -29,6 +29,10 @@ public final class PhysicalMemory {
 
     public static final int ROM_BASE = 0x0000_0000;
     public static final int ROM_WINDOW_SIZE = 0x0100_0000;
+    public static final int BIOS_BASE = 0x00F0_0000;
+    public static final int BIOS_END = 0x0100_0000;
+    public static final int BIOS_WINDOW_SIZE = BIOS_END - BIOS_BASE;
+    public static final int PROGRAM_ROM_WINDOW_SIZE = BIOS_BASE;
     public static final int MMIO_BASE = 0x0100_0000;
     public static final int MMIO_END = 0x0200_0000;
     public static final int RAM_BASE = 0x0200_0000;
@@ -36,47 +40,74 @@ public final class PhysicalMemory {
     public static final int MIN_RAM_SIZE = 16 * 1024 * 1024;
     public static final int MAX_RAM_SIZE = 1024 * 1024 * 1024;
 
-    private final byte[] rom;
-    private final int romMappedSize;
+    private final byte[] programRom;
+    private final int programRomMappedSize;
+    private final byte[] bios;
+    private final int biosMappedSize;
     private final int ramSize;
     private final long ramEnd;
     private volatile Map<Integer, byte[]> sharedFrames;
     private final Map<Integer, byte[]> ramFrames = new ConcurrentHashMap<>();
 
-    public PhysicalMemory(byte[] rom, int ramSize) {
-        Objects.requireNonNull(rom, "rom");
-        if (rom.length > ROM_WINDOW_SIZE) {
-            throw new IllegalArgumentException("ROM exceeds the 16 MiB window");
+    public PhysicalMemory(byte[] programRom, byte[] bios, int ramSize) {
+        Objects.requireNonNull(programRom, "programRom");
+        Objects.requireNonNull(bios, "bios");
+        if (programRom.length > PROGRAM_ROM_WINDOW_SIZE) {
+            throw new IllegalArgumentException("program ROM exceeds the 15 MiB data window");
+        }
+        if (bios.length > BIOS_WINDOW_SIZE) {
+            throw new IllegalArgumentException("BIOS exceeds the 1 MiB XIP window");
         }
         if (ramSize < MIN_RAM_SIZE || ramSize > MAX_RAM_SIZE) {
             throw new IllegalArgumentException("RAM size must be 16 MiB..1 GiB");
         }
-        this.rom = rom.clone();
-        this.romMappedSize = roundUpToPage(rom.length);
+        this.programRom = programRom.clone();
+        this.programRomMappedSize = roundUpToPage(programRom.length);
+        this.bios = bios.clone();
+        this.biosMappedSize = roundUpToPage(bios.length);
         this.ramSize = ramSize;
         this.ramEnd = Integer.toUnsignedLong(RAM_BASE) + ramSize;
         this.sharedFrames = Map.of();
     }
 
-    private PhysicalMemory(byte[] rom, int romMappedSize, int ramSize,
+    public PhysicalMemory(byte[] programRom, int ramSize) {
+        this(programRom, new byte[0], ramSize);
+    }
+
+    private PhysicalMemory(byte[] programRom, int programRomMappedSize,
+                           byte[] bios, int biosMappedSize, int ramSize,
                            Map<Integer, byte[]> sharedFrames) {
-        this.rom = rom;
-        this.romMappedSize = romMappedSize;
+        this.programRom = programRom;
+        this.programRomMappedSize = programRomMappedSize;
+        this.bios = bios;
+        this.biosMappedSize = biosMappedSize;
         this.ramSize = ramSize;
         this.ramEnd = Integer.toUnsignedLong(RAM_BASE) + ramSize;
         this.sharedFrames = sharedFrames;
     }
 
-    public byte[] romBytes() {
-        return rom.clone();
+    public byte[] programRomBytes() {
+        return programRom.clone();
+    }
+
+    public byte[] biosBytes() {
+        return bios.clone();
     }
 
     public int romSize() {
-        return rom.length;
+        return programRom.length;
     }
 
-    public int romMappedSize() {
-        return romMappedSize;
+    public int programRomMappedSize() {
+        return programRomMappedSize;
+    }
+
+    public int biosSize() {
+        return bios.length;
+    }
+
+    public int biosMappedSize() {
+        return biosMappedSize;
     }
 
     public int ramSize() {
@@ -87,9 +118,18 @@ public final class PhysicalMemory {
         return ramEnd;
     }
 
-    public boolean isRom(int address) {
+    public boolean isProgramRom(int address) {
         return Integer.compareUnsigned(address, ROM_BASE) >= 0
-                && Integer.compareUnsigned(address, ROM_BASE + romMappedSize) < 0;
+                && Integer.compareUnsigned(address, ROM_BASE + programRomMappedSize) < 0;
+    }
+
+    public boolean isBios(int address) {
+        return Integer.compareUnsigned(address, BIOS_BASE) >= 0
+                && Integer.compareUnsigned(address, BIOS_BASE + biosMappedSize) < 0;
+    }
+
+    public boolean isRom(int address) {
+        return isProgramRom(address) || isBios(address);
     }
 
     public boolean isRam(int address) {
@@ -107,8 +147,11 @@ public final class PhysicalMemory {
     }
 
     public int readByte(int address) {
-        if (isRom(address)) {
-            return readRomByte(address - ROM_BASE);
+        if (isProgramRom(address)) {
+            return readProgramRomByte(address - ROM_BASE);
+        }
+        if (isBios(address)) {
+            return readBiosByte(address - BIOS_BASE);
         }
         if (isRam(address)) {
             byte[] frame = frameForRead(address);
@@ -123,8 +166,11 @@ public final class PhysicalMemory {
     }
 
     public void writeByte(int address, int value) {
-        if (isRom(address)) {
-            throw MemoryFault.store(address, "physical ROM is read-only");
+        if (isBios(address)) {
+            throw MemoryFault.store(address, "physical BIOS XIP window is read-only");
+        }
+        if (isProgramRom(address)) {
+            throw MemoryFault.store(address, "physical program ROM is read-only");
         }
         if (isRam(address)) {
             byte[] frame = frameForWrite(address);
@@ -146,11 +192,10 @@ public final class PhysicalMemory {
     public int readWord(int address) {
         checkWordAlignment(address);
         if (isRom(address)) {
-            int offset = address - ROM_BASE;
-            return readRomByte(offset)
-                    | (readRomByte(offset + 1) << 8)
-                    | (readRomByte(offset + 2) << 16)
-                    | (readRomByte(offset + 3) << 24);
+            return readByte(address)
+                    | (readByte(address + 1) << 8)
+                    | (readByte(address + 2) << 16)
+                    | (readByte(address + 3) << 24);
         }
         if (isRam(address)) {
             byte[] frame = frameForRead(address);
@@ -173,8 +218,11 @@ public final class PhysicalMemory {
      */
     public void writeWord(int address, int value) {
         checkWordAlignment(address);
-        if (isRom(address)) {
-            throw MemoryFault.store(address, "physical ROM is read-only");
+        if (isBios(address)) {
+            throw MemoryFault.store(address, "physical BIOS XIP window is read-only");
+        }
+        if (isProgramRom(address)) {
+            throw MemoryFault.store(address, "physical program ROM is read-only");
         }
         if (isRam(address)) {
             byte[] frame = frameForWrite(address);
@@ -248,11 +296,16 @@ public final class PhysicalMemory {
         visible.putAll(ramFrames);
         sharedFrames = Map.copyOf(visible);
         ramFrames.clear();
-        return new PhysicalMemory(rom, romMappedSize, ramSize, sharedFrames);
+        return new PhysicalMemory(programRom, programRomMappedSize,
+                bios, biosMappedSize, ramSize, sharedFrames);
     }
 
-    private int readRomByte(int offset) {
-        return offset < rom.length ? rom[offset] & 0xFF : 0;
+    private int readProgramRomByte(int offset) {
+        return offset < programRom.length ? programRom[offset] & 0xFF : 0;
+    }
+
+    private int readBiosByte(int offset) {
+        return offset < bios.length ? bios[offset] & 0xFF : 0;
     }
 
     private byte[] frameForRead(int address) {
@@ -295,8 +348,8 @@ public final class PhysicalMemory {
 
     @Override
     public String toString() {
-        return "PhysicalMemory[rom=" + rom.length + "B, ram=" + ramSize
-                + "B, frames=" + residentFrameCount() + "]";
+        return "PhysicalMemory[programRom=" + programRom.length + "B, bios=" + bios.length
+                + "B, ram=" + ramSize + "B, frames=" + residentFrameCount() + "]";
     }
 
     /**

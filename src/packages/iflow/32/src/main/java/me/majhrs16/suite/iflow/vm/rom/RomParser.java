@@ -7,28 +7,33 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Parser for the v3 {@code FLOWROM} container described by ADR-037 §8.
+ * Parser for the v4 {@code FLOWROM} container described by ADR-047.
  *
- * <p>This class only validates and exposes the ROM. It does not map memory,
- * create processes, or read an iflow-16 {@code .flow}: that artifact is
- * rejected explicitly with {@link UnsupportedFormatException}.</p>
+ * <p>Format v4 separates the XIP BIOS window from program ROM data. The old v3
+ * layout is rejected explicitly and is never read as a fallback. This class only
+ * validates and exposes the ROM. It does not map memory, create processes, or
+ * read an iflow-16 {@code .flow}: that artifact is rejected explicitly with
+ * {@link UnsupportedFormatException}.</p>
  */
 public final class RomParser {
 
     static final int HASH_SIZE = 32;
     static final int HEADER_SIZE = 80;
     static final int TOC_ENTRY_SIZE = 64;
-    static final int FORMAT_VERSION = 3;
+    static final int FORMAT_VERSION = 4;
     static final int ISA_VERSION = 32;
     static final int ABI_VERSION = 3;
     static final int HASH_ALGORITHM_SHA256 = 1;
-    static final int MAX_ROM_SIZE = 16 * 1024 * 1024;
+    static final int BIOS_BASE = 0x00F0_0000;
+    static final int BIOS_END = 0x0100_0000;
+    static final int BIOS_WINDOW_SIZE = BIOS_END - BIOS_BASE;
+    static final int MAX_ROM_SIZE = BIOS_BASE;
     static final int MAX_TOC_ENTRIES = 0xFFFF;
     static final int MAX_PROGRAMS = MAX_TOC_ENTRIES - 3;
     static final int PAGE_SIZE = 4096;
 
     static final long ADDRESS_SPACE_END = 0x1_0000_0000L;
-    static final long ROM_END = 0x0100_0000L;
+    static final long ROM_END = BIOS_END;
     static final long USER_BASE = 0x0200_0000L;
     static final long USER_END = 0x8000_0000L;
     static final long KERNEL_BASE = 0x8000_0000L;
@@ -72,6 +77,10 @@ public final class RomParser {
         long signatureSizeLong = u32(data, 44);
 
         if (formatVersion != FORMAT_VERSION) {
+            if (formatVersion == 3) {
+                throw new UnsupportedFormatException(
+                        "formatVersion 3 is retired; rebuild as formatVersion 4");
+            }
             throw new UnsupportedFormatException("unsupported formatVersion " + formatVersion);
         }
         if (isaVersion != ISA_VERSION) {
@@ -87,7 +96,7 @@ public final class RomParser {
             throw new InvalidRomException("header flags contain reserved bits");
         }
         if (romSizeLong > MAX_ROM_SIZE) {
-            throw new InvalidRomException("romSize exceeds 16 MiB");
+            throw new InvalidRomException("romSize exceeds 15 MiB program ROM window");
         }
         if (romSizeLong < HEADER_SIZE) {
             throw new InvalidRomException("romSize is smaller than the header");
@@ -279,6 +288,9 @@ public final class RomParser {
         long biosLoad = u(bios.loadAddress());
         if (reset < biosLoad || reset >= biosLoad + u(bios.size())) {
             throw new InvalidRomException("resetVector is outside the BIOS segment");
+        }
+        if (bios.loadAddress() != BIOS_BASE) {
+            throw new InvalidRomException("BIOS must be mapped at BIOS_BASE");
         }
 
         RomHeader header = new RomHeader(

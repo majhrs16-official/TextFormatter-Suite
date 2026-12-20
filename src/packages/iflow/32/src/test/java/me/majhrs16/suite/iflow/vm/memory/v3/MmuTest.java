@@ -247,6 +247,90 @@ class MmuTest {
                 () -> fixture.memory.write(0, MemorySize.WORD, 1));
     }
 
+    @Test
+    void biosXipFetchIsReadableAndImmutableWithMmuOff() {
+        MachineFixture fixture = new MachineFixture(
+                new byte[]{0x11}, new byte[]{0x5A, 0x00, 0x00});
+
+        assertEquals(0x5A, fixture.memory.read(PhysicalMemory.BIOS_BASE, MemorySize.BYTE));
+        assertEquals(0x5A, fixture.memory.readByte(PhysicalMemory.BIOS_BASE));
+        assertEquals(0, fixture.memory.read(PhysicalMemory.BIOS_BASE + 1, MemorySize.BYTE));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.write(PhysicalMemory.BIOS_BASE, MemorySize.WORD, 1));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.write(PhysicalMemory.ROM_BASE, MemorySize.WORD, 1));
+    }
+
+    @Test
+    void programRomIsDataOnlyEvenWithMmuOff() {
+        MachineFixture fixture = new MachineFixture(new byte[]{0x5A}, new byte[0]);
+
+        assertEquals(0x5A, fixture.memory.read(0, MemorySize.BYTE));
+        MachineFault fault = assertThrows(MachineFault.class,
+                () -> fixture.memory.readByte(0));
+        assertEquals(MachineFault.Code.INSTRUCTION_FAULT, fault.code());
+        assertEquals(0, fault.badAddress().intValue());
+    }
+
+    @Test
+    void programRomMappingRejectsExecuteWriteAndUserAccess() {
+        MachineFixture fixture = new MachineFixture(new byte[4096], new byte[4096]);
+        fixture.enableMmu(true);
+        fixture.mapPage(TARGET, PhysicalMemory.ROM_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_X);
+
+        assertEquals(0, fixture.memory.read(TARGET, MemorySize.BYTE));
+        assertInstructionFault(() -> fixture.memory.readByte(TARGET));
+
+        fixture.mapPage(TARGET, PhysicalMemory.ROM_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_W);
+        fixture.memory.mmu().flush();
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.write(TARGET, MemorySize.BYTE, 1));
+
+        fixture.mapPage(TARGET, PhysicalMemory.ROM_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_X | Mmu.PTE_U);
+        fixture.memory.mmu().flush();
+        assertFault(MachineFault.Code.LOAD_FAULT,
+                () -> fixture.memory.read(TARGET, MemorySize.BYTE));
+    }
+
+    @Test
+    void biosMappingIsSupervisorOnlyReadExecuteAndNonWritable() {
+        MachineFixture fixture = new MachineFixture(
+                new byte[4096], new byte[]{0x5A});
+        fixture.enableMmu(true);
+        fixture.mapPage(TARGET, PhysicalMemory.BIOS_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_X);
+
+        assertEquals(0x5A, fixture.memory.read(TARGET, MemorySize.BYTE));
+        assertEquals(0x5A, fixture.memory.readByte(TARGET));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.write(TARGET, MemorySize.BYTE, 0));
+
+        fixture.mapPage(TARGET, PhysicalMemory.BIOS_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_W);
+        fixture.memory.mmu().flush();
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.write(TARGET, MemorySize.BYTE, 0));
+        assertFault(MachineFault.Code.LOAD_FAULT,
+                () -> fixture.memory.read(TARGET, MemorySize.BYTE));
+
+        fixture.mapPage(TARGET, PhysicalMemory.BIOS_BASE,
+                Mmu.PTE_V | Mmu.PTE_R);
+        fixture.memory.mmu().flush();
+        assertFault(MachineFault.Code.LOAD_FAULT,
+                () -> fixture.memory.read(TARGET, MemorySize.BYTE));
+        assertInstructionFault(() -> fixture.memory.readByte(TARGET));
+
+        fixture.mapPage(TARGET, PhysicalMemory.BIOS_BASE,
+                Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_X | Mmu.PTE_U);
+        fixture.memory.mmu().flush();
+        assertFault(MachineFault.Code.LOAD_FAULT,
+                () -> fixture.memory.read(TARGET, MemorySize.BYTE));
+        assertInstructionFault(() -> fixture.memory.readByte(TARGET));
+    }
+
     private static void assertFault(MachineFault.Code code, Runnable action) {
         MemoryFault fault = assertThrows(MemoryFault.class, action::run);
         assertEquals(code, fault.code());
