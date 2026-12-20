@@ -112,8 +112,8 @@ Legacy SpEL backend. Executes rules under `rules:` in
 execute `nodes:`/`edges:`.
 
 **iflow-16**
-Deterministic 16-bit VM backend, supported for compatibility. Executes a binary
-`.flow` v2 program, normally `config/iflow-16/policy.flow`.
+Independent legacy 16-bit VM backend. Executes a binary `.flow` v2 program,
+normally `config/iflow-16/policy.flow`.
 
 **iflow-32**
 Separate 32-bit v3 core: `FLOWROM` v4 with separate program-ROM and XIP BIOS

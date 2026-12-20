@@ -125,7 +125,7 @@ TextFormatter Suite
 | `textformatter` | Formatting engine | Templates, placeholders | `DefaultTextFormatter`, `TemplateRenderer`, `TextFormatterActivator` | `TextFormatterActivator` | [textformatter/README.md](packages/textformatter/README.md) |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel 100K, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `Iflow16Activator` | [iflow-16/README.md](packages/iflow/16/README.md) |
 | `iflow-32` | Núcleo VM v3 de 32 bits (ROM `FLOWROM` v4 con BIOS/XIP, ISA, MMU, MMIO, `HOST` v3) | `Iflow32Router`, `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` | `Iflow32Activator` | [iflow-32/README.md](packages/iflow/32/README.md) |
-| `iflow-wasm` | Motor WebAssembly con Chicory (W3) | `WasmModuleLoader`, `WasmContract`, `WasmPolicyRouter`, `IflowBackend` | `IflowWasmActivator` | [iflow-wasm/README.md](packages/iflow/wasm/README.md) |
+| `iflow-wasm` | Motor WebAssembly con Chicory (W3.5, paridad ejecutable v3 con `iflow-32`) | `WasmModuleLoader`, `WasmContract`, `WasmPolicyRouter`, `IflowBackend` | `IflowWasmActivator` | [iflow-wasm/README.md](packages/iflow/wasm/README.md) |
 | `iflow-firewall` | Motor SpEL legacy + grafo del editor | `DefaultRouter`, `RuleExpressionEvaluator`, `RuleConfigLoader`, `RuleGraph`, `FirewallConfig` | `IflowFirewallActivator` | — |
 | `host` | Neutral pipeline | Dispatch, config, message catalog | `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader`, `HostPaths` | `SuiteRuntime` builds the pipeline | [host/README.md](core/pipeline/README.md) |
 | `chattranslator` | Translation facade | Builds the translator manager from provider services and refreshes it on module lifecycle events | `ChatTranslator`, `ChatTranslatorActivator`, `BackendConfig`, `TranslatorManager` | `ChatTranslatorActivator` | [chattranslator/README.md](packages/translation/chattranslator/README.md) |
@@ -209,6 +209,7 @@ TextFormatter Suite
   → WasmModuleLoader.java (Chicory parse/instantiate)
   → W1: ADR de imports/exports y capabilities
   → W3: WasmPolicyEngine + Router/route stage
+  → W3.5: IflowEngineParityTest + SyncBridgeParityTest
 ```
 
 ### Understand Translation
