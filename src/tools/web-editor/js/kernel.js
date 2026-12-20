@@ -13,7 +13,9 @@
       { name: 'sync-telegram', v: '1.0.0', present: true, note: 'sendMessage + getUpdates' },
       { name: 'sync-http', v: '1.0.0', present: true, note: 'webhook + API REST' },
       { name: 'sync-socket', v: '1.0.0', present: true, note: 'TCP/UDP' },
-      { name: 'sync-velocity-core', v: '1.0.0', present: true, note: 'Velocity neutral (host-velocity pendiente)' },
+      { name: 'sync-velocity-core', v: '1.0.0', present: true, note: 'Velocity neutral (protocolo/seguridad/ledger)' },
+      { name: 'sync-velocity-proxy', v: '1.0.0', present: true, note: 'Rol proxy Velocity' },
+      { name: 'sync-velocity-client', v: '1.0.0', present: true, note: 'Sink backend Velocity' },
       { name: 'engine DefaultRouter', v: '1.0.0', present: true, note: 'router neutral del runtime' },
       { name: 'web-editor (this)', v: '1.0.0', present: true, note: 'schema v2.2 · ServiceLoader' },
     ];

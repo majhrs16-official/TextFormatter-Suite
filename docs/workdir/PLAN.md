@@ -5,7 +5,7 @@
 > Documento vivo: conserva **estado operativo y trabajo activo**. Las decisiones estructurales viven
 > en `docs/workdir/ADR.md`; las especificaciones, en `docs/prompts/`. El historial cerrado vive en Git.
 >
-> Última actualización: 2026-12-19.
+> Última actualización: 2026-12-20.
 
 ## Estado operativo
 
@@ -39,18 +39,22 @@ Estado verificado:
   default y cobertura de `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`. Las
   superficies nativas de `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`,
   `sync-socket`, `sync-bukkit` y `sync-fabric` están publicadas. La federación Velocity de ADR-039
-  está en fase 1: puertos neutrales en `core-api`, `MessageCodec` lossless y retiro del sink/plugin
-  viejo (`VelocitySink`, `VelocityConnection*`, `VelocitySettings`, default `* -> chat.hub`);
-  fase 2 implementada en `sync-velocity-core` (frame/HMAC/replay, envelopes estrictos, dedup,
-  reintentos y ledger atómico de colas/resultados); fase 3 implementada en `host-velocity`
-  (bootstrap `SuiteRuntime`, `PlatformPorts`, transporte proxy real con origen `ServerConnection`,
-  entrega local y permisos fail-closed, defaults y shadow reproducible sin features). Fases 4–6
-  (paquete proxy, cliente backend y distribución) pendientes.
+  está implementada en código y tests automatizados (fases 1–6): puertos neutrales en `core-api`,
+  `MessageCodec` lossless, retiro del sink/plugin viejo y del default `* -> chat.hub`,
+  `sync-velocity-core` (frame `TSV1`/HMAC/replay, envelopes estrictos, dedup multi-mundo,
+  reintentos, ledger atómico y motores proxy/backend), `host-velocity` (bootstrap `SuiteRuntime`,
+  `PlatformPorts`, transporte real con origen `ServerConnection`, entrega local y permisos
+  fail-closed), `sync-velocity-proxy` y `sync-velocity-client` con configuración estricta separada
+  y adaptadores neutrales de transporte/directorio en `sync-bukkit`/`sync-fabric`. Las pruebas
+  cubren configuración/seguridad, motores proxy↔dos backends con transporte fake, rutas,
+  `WORLD_QUERY`, dedup, ACK local, NACK en `DOWN`, `RESULT`/`RESULT_ACK`, restart y adaptador
+  Bukkit; los defaults y distribuciones de los tres artefactos se empaquetan. El E2E real con
+  Velocity/Paper/Fabric y la prueba directa de adaptadores Fabric sin dependencias nuevas siguen
+  fuera de verde hasta E2E.1.
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe. El
-  plugin/sink Velocity viejo fue retirado en la fase 1 de la federación; `host-velocity` compila y
-  supera sus tests automatizados de bootstrap/puertos/transporte, pero no hay paquete proxy ni
-  cliente activo hasta completar las fases 4–6. No hay E2E real; cualquier combinación no listada
-  es **desconocida**.
+  plugin/sink Velocity viejo fue retirado; `host-velocity`, `sync-velocity-proxy` y
+  `sync-velocity-client` compilan y sus motores tienen tests automatizados (transporte fake), pero
+  no hay E2E real con Velocity/Paper/Fabric. Cualquier combinación no listada es **desconocida**.
 - **Bootstrap y manager (ADR-042/ADR-043):** taxonomía `/src` y nombres `host-*` aplicados. El
   JAR del host contiene bootstrap mínimo y seed embebido `manager-spi`/`manager-core`/`manager-apt`
   con `SHA256SUMS`, sin features, con relocalización, servicios fusionados, build reproducible y
@@ -91,31 +95,12 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | Ninguno | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
-| **Velocity — federación** | Fases 1–3 implementadas: puertos neutrales, codec lossless, `TSV1` con HMAC/replay, envelopes, dedup, reintentos, ledger atómico y `host-velocity` con bootstrap, puertos neutrales y transporte real. Fases 4–6 pendientes (`sync-velocity-proxy`, `sync-velocity-client` y distribución) | Implementar fase 4: `sync-velocity-proxy` sobre `sync-velocity-core` y `VelocityProxyTransport` | Fase 3 cerrada; sin bloqueo externo | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` §11 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
 | **TF-012 — integración web/E2E** | Parcial: `npm run check` incluye `test:integration`; fixture `.flow` actualizado a ROM2 y suite de integración verde; E2E real permanece en E2E.1 | E2E real posterior a `1.0.0` | Release `1.0.0` | AUDITORIA TF-012, ADR-034 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
-
-### Velocity — aceptación del contrato
-
-Las fases 1–3 están implementadas. La fase 1 dejó los puertos neutrales `VelocityProxyTransport`,
-`VelocityBackendTransport` y `VelocityWorldDirectory` en `core-api`, `MessageCodec` lossless con
-round-trip de formatos, tooltips, idioma de actor y canal `SPECIFIC`, y retiró el sink/plugin
-viejo. La fase 2 añadió en `sync-velocity-core` el frame `TSV1` con HMAC/replay, envelopes
-estrictos, límites, dedup multi-mundo, reintentos y el ledger atómico de colas y resultados. La
-fase 3 añadió `host-velocity`: único consumidor de `velocity-api`, bootstrap de `SuiteRuntime` en
-`ProxyInitializeEvent`/`ProxyShutdownEvent`, `PlatformPorts`, directorio local de jugadores,
-`ChatDelivery` que lanza explícitamente y `PermissionChecker` fail-closed, además de
-`VelocityProxyTransport` real que solo acepta frames originados por `ServerConnection` en el canal
-propio y falla con `TransportException` al enviar a servidores ausentes/desconectados. Los
-criterios de bus (supresión por origen, `deliverTo`, ACK local y `Ordering.NONE`) tienen sus
-regresiones vigentes en `sync-bus`. La federación no se declara implementada hasta completar las
-fases 4–6; el paquete proxy, el cliente backend y la distribución siguen pendientes.
-
-El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
 
 ### Programa de consolidación — planes activos
 
@@ -288,8 +273,8 @@ declaran solo al cerrar este ciclo.
 - **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de
   imports, la validación de exports, el hash y el hot-reload están cerrados en ADR-031/ADR-033.
 - **ChatTranslator CT5:** el panel de backend de traducción sigue diferido con el editor web.
-- **Plataformas:** Spigot/Paper smoke, Fabric probe; `host-velocity` compilado con tests de host,
-  pero sin paquete proxy/cliente activo hasta completar las fases 4–6 de ADR-039. Todo lo demás es
+- **Plataformas:** Spigot/Paper smoke, Fabric probe; `host-velocity`/`sync-velocity-proxy`/
+  `sync-velocity-client` compilados con tests automatizados, sin E2E real. Todo lo demás es
   desconocido hasta E2E.1.
 - **ADR-005:** su ventana MMIO de 256 B en `0x0F00–0x0FFF` rige `iflow-16`; `iflow-32` se rige por
   ADR-037. La nota de ámbito está en el ADR.

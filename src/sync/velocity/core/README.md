@@ -21,6 +21,15 @@ lo consumen en la capa de integración.
 - `VelocitySessionCatalog`: sesión única por servidor, revisiones monótonas de catálogo y
   `WORLD_REPORT` sobre snapshot cargado.
 - `VelocityRoutes`: canal exacto, sin comodines ni default; destinos explícitos.
+- `VelocityProxyEngine`: rol proxy completo (sesiones, catálogo, preflight
+  `WORLD_QUERY`, fan-out, reserva, `DELIVER`, `RESULT`/`RESULT_ACK`, reintentos
+  y métricas) sobre `VelocityProxyTransport`.
+- `VelocityClientEngine`: rol backend (registro/catálogo, dedup multi-mundo,
+  cola acotada, revalidación de mundo, entrega con `MessageDispatch`,
+  `ACK`/`NACK`, `RESULT`/`RESULT_ACK` y shutdown/restart explícitos).
+- `VelocityProxyConfig`, `VelocityClientConfig`, `VelocitySecurityConfig`:
+  parseo YAML estricto con `config-version: 1.0`, duraciones estrictas, secreto
+  exclusivamente por `secret-env` o `secret-file` (`Secret` cerrado al apagar).
 
 ## Pruebas
 
@@ -31,12 +40,17 @@ export JAVA_HOME=/opt/javac/x64/21
 
 Incluye golden bytes, mutaciones de cabecera/payload/HMAC, replay, skew,
 oversized, envelopes estrictos, dedup multi-mundo, reintentos, reservas
-atómicas, rollback, cola llena, expiración de `RESULT` y shutdown.
+atómicas, rollback, cola llena, expiración de `RESULT`, shutdown, configuración
+estricta/secretos y casos de integración proxy↔dos backends con transporte
+fake (rutas, multi-mundo, mundo desconocido con `WORLD_QUERY`, NACK explícito
+en `DOWN` y re-registro tras `start()`).
 
 ## Límites
 
 La hexagonalidad exige que este módulo no importe `com.velocitypowered`,
-Bukkit, Fabric ni la VM. La entrega local y el sink `velocity` pertenecen a las
-fases de host y cliente; no se implementan aquí. La fase 3 (`host-velocity`) ya
-expone los puertos neutrales y el transporte real; la federación no se declara
-operativa hasta completar las fases 4–6 de la especificación.
+Bukkit, Fabric ni la VM. Los roles `sync-velocity-proxy` y
+`sync-velocity-client` publican los motores/servicios; los hosts
+`host-velocity`, `sync-bukkit` y `sync-fabric` aportan transporte y directorio
+de mundos. El E2E real con Velocity/Paper/Fabric no se declara verde antes de
+`1.0.0`; el límite de dedup en memoria tras reinicio del receptor se documenta
+como garantía no exactly-once de v1.

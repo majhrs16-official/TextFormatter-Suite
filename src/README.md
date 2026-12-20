@@ -33,7 +33,9 @@ TextFormatter Suite
 │   ├── common            → sync-common (DEPENDENCY)
 │   ├── bukkit            → sync-bukkit: Bukkit/Paper event capture + in-world
 │   ├── fabric            → sync-fabric: Fabric event capture + in-world
-│   ├── velocity/core     → sync-velocity-core: neutral Velocity protocol/security core
+│   ├── velocity/core     → sync-velocity-core: neutral Velocity protocol/security core + engines
+│   ├── velocity/proxy    → sync-velocity-proxy: proxy federation role (Platform velocity)
+│   ├── velocity/client   → sync-velocity-client: backend velocity sink role
 │   ├── discord/{core,jda,jdk} → sync-discord, -jda, -jdk
 │   ├── telegram          → sync-telegram
 │   ├── http              → sync-http
@@ -98,7 +100,9 @@ TextFormatter Suite
 | `sync-discord-jdk` | JDK WebSocket/REST `discord-transport` adapter | `core-api`, `transport` | optional |
 | `sync-telegram` | Telegram sync sink | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
 | `sync-websocket` | WebSocket sync sink | `core-api` | `host-bukkit`, `host-fabric` |
-| `sync-velocity-core` | Neutral federation protocol, security, dedup, retry and queue/result ledger | `core-api`, `transport` | pending proxy/client roles |
+| `sync-velocity-core` | Neutral federation protocol, security, dedup, retry, queue/result ledger and proxy/backend engines | `core-api`, `transport` | `sync-velocity-proxy`, `sync-velocity-client` |
+| `sync-velocity-proxy` | Proxy federation role on `host-velocity`: strict config, routes, sessions, preflight, fan-out, ledger and retries | `core-api`, `sync-velocity-core` | `host-velocity` (Platform `velocity`) |
+| `sync-velocity-client` | Backend federation role: publishes neutral `velocity` sink, registration/catalog, multi-world dedup, local delivery and ACK/NACK | `core-api`, `sync-velocity-core` | `host-bukkit`, `host-fabric` |
 | `sync-bus` | Unified fan-out, deduplication, retries and sink lifecycle | `core-api` | `host-bukkit`, `host-fabric` |
 | `sync-common` | Shared YAML reader, config paths and neutral event helpers (`DEPENDENCY`) | `core-api`, `snakeyaml` | `sync-*`, `sync-bukkit`, `sync-fabric` |
 | `sync-bukkit` | Bukkit/Paper event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `spigot` | `core-api`, `sync-common`, Paper API | `host-bukkit` (instalado por el Manager) |
@@ -410,7 +414,7 @@ Module.initialize() called in order
 
 > ℹ️ **Current boundary**: `host` is feature-free and does not depend on `kernel`; package discovery and lifecycle live in `suite-runtime`/`kernel`.
 
-> ℹ️ **Velocity federation**: old `sync-velocity-core` sink removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`), `MessageCodec` is lossless, and `sync-velocity-core` implements protocol/security/dedup/retry/ledger primitives. Phase 3 adds `host-velocity` (the only module allowed to import `com.velocitypowered`): it bootstraps `SuiteRuntime`, exposes neutral proxy ports/services and a real origin-authenticated transport while rejecting local delivery and failing permissions closed. Phases 4-6 (`sync-velocity-proxy`, `sync-velocity-client`, distribution) remain pending.
+> ℹ️ **Velocity federation**: old `sync-velocity-core` sink/plugin and legacy `* -> chat.hub` config were removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`), `MessageCodec` is lossless, and `sync-velocity-core` implements protocol/security/dedup/retry/ledger plus proxy/backend engines. `host-velocity` is the only module importing `com.velocitypowered`; it bootstraps `SuiteRuntime`, exposes neutral proxy ports/services and the real origin-authenticated transport while rejecting local delivery and failing permissions closed. `sync-velocity-proxy` and `sync-velocity-client` are packaged roles with strict separate configuration and neutral backend adapters in `sync-bukkit`/`sync-fabric`. Real E2E on Velocity/Paper/Fabric remains after `1.0.0`.
 
 > ⚠️ **Duplicate MessageCodec**: Both `transport` and `sync-http`/`sync-socket`/`sync-discord` have `MessageCodec` classes. The `transport` one is the base abstraction; sync modules have their own (possibly for historical reasons).
 

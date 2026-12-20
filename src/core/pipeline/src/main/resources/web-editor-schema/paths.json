@@ -310,30 +310,6 @@
       "type": "integer",
       "default": 0
     },
-    "sync.velocity.enabled": {
-      "label": "Habilitado (Velocity)",
-      "desc": "Proxy plugin Velocity",
-      "type": "boolean",
-      "default": false
-    },
-    "sync.velocity.secret": {
-      "label": "Secret (Velocity)",
-      "desc": "",
-      "type": "string",
-      "default": ""
-    },
-    "sync.velocity.servers": {
-      "label": "Servers (Velocity)",
-      "desc": "",
-      "type": "array",
-      "default": []
-    },
-    "sync.velocity.mapping": {
-      "label": "Mapping (Velocity)",
-      "desc": "",
-      "type": "string",
-      "default": "* → chat.hub"
-    },
     "graph.guard.max-steps": {
       "label": "Max Steps",
       "desc": "Límite de pasos en el grafo iFlow",

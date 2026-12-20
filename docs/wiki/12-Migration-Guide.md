@@ -26,7 +26,7 @@ Move or recreate configuration in the canonical locations:
 | `sync/websocket.yml` | `config/sync-websocket/config.yml` |
 | `sync/tcp.yml` | `config/sync-socket/tcp.yml` |
 | `sync/udp.yml` | `config/sync-socket/udp.yml` |
-| `sync/velocity.yml` | `config/sync-velocity-core/config.yml` |
+| `sync/velocity.yml` | Eliminado: crear `config/sync-velocity-proxy/config.yml` en el proxy y `config/sync-velocity-client/config.yml` en cada backend |
 | `rules.yml` | `config/iflow-firewall/rules.yml` |
 | `iflow.yml` | `config/iflow/config.yml` |
 
@@ -58,6 +58,10 @@ destination and never overwrites an existing file.
    `remoteHost`, …) documented in [Configuration](02-Configuration.md).
 5. Rename `chat.claim-mode` values to `cancel-event`, `clear-recipients` or
    `none`.
+6. Replace legacy Velocity config (`secret`, `servers`, `mapping`, default
+   `* -> chat.hub`) with the two strict separated configs; declare the shared
+   secret via `security.secret-env` or `security.secret-file` (never plaintext)
+   and explicit `routes` without wildcards.
 
 ## Module contracts
 

@@ -24,7 +24,7 @@ SyncBus.deliver(envelope)  ──► message.deliver (LCM)
       ├─► TelegramSink
       ├─► HttpSink
       ├─► TcpSink / UdpSink
-      ├─► VelocitySink
+      ├─► Velocity federation (proxy/client)
       ├─► WebSocketSink
       └─► BukkitSink / FabricSink ──► LocalDelivery (host)
 ```
@@ -50,7 +50,8 @@ is an editor-project convention; the runtime never reads it.
 | HTTP/webhook | `config/sync-http/config.yml` |
 | TCP | `config/sync-socket/tcp.yml` |
 | UDP | `config/sync-socket/udp.yml` |
-| Velocity | `config/sync-velocity-core/config.yml` |
+| Velocity proxy | `config/sync-velocity-proxy/config.yml` |
+| Velocity backend | `config/sync-velocity-client/config.yml` |
 | WebSocket | `config/sync-websocket/config.yml` |
 | Bukkit events | `config/sync-bukkit/config.yml` |
 | Fabric events | `config/sync-fabric/config.yml` |
@@ -136,23 +137,71 @@ neutral message serialization. Keep the ports open only on trusted networks.
 
 ## Velocity
 
+La federación ADR-039 usa módulos separados y neutrales:
+
+- `host-velocity`: único módulo que importa `com.velocitypowered`; arranca
+  `SuiteRuntime`, expone `PlatformPorts`, `VelocityProxyTransport` real y
+  falla explícitamente en entrega local/permisos.
+- `sync-velocity-core`: protocolo neutral (`TSV1`), HMAC-SHA-256, replay,
+  envelopes estrictos, catálogo de sesiones, rutas exactas, dedup
+  multi-mundo, reintentos, ledger atómico y motores proxy/backend.
+- `sync-velocity-proxy`: rol proxy en `host-velocity`; valida
+  `config/sync-velocity-proxy/config.yml`, atiende `REGISTER`/catálogo,
+  resuelve rutas por lista explícita, hace preflight `WORLD_QUERY`, reserva
+  cola, entrega con `DELIVER`, genera `RESULT` y confirma `RESULT_ACK`.
+- `sync-velocity-client`: rol backend; publica el sink neutral `velocity`,
+  valida `config/sync-velocity-client/config.yml`, registra su identidad y
+  catálogo de mundos, deduplica por `(origin, remoteMessageId, targetWorld)`,
+  despacha con `Direction.world` y solo confirma `ACK` cuando el outcome es
+  `READY` con `failed==0`, `discarded==0` y un `SyncResult.Ok` local con
+  resumen sin fallos ni descartes.
+- Adaptadores de backend en `sync-bukkit` (`textformatter:velocity-sync`
+  plugin-message) y `sync-fabric` (custom payload del mismo canal); no
+  interpretan frames y validan canal, longitud y portador.
+
+Configuración explícita mínima (los defaults completos se instalan si el
+archivo no existe; el secreto solo se declara por `secret-env` o
+`secret-file`, nunca en claro):
+
 ```yaml
-# config/sync-velocity-core/config.yml
-enabled: false
-transport: plugin-messaging
-channel: "textformatter:velocity"
-subchannel: ""
-secret: "shared-secret"
-servers:
-  - survival
-  - creative
-  - lobby
-mapping: "* -> chat.hub"
+# config/sync-velocity-proxy/config.yml
 config-version: 1.0
+security:
+  secret-env: TEXTFORMATTERSUITE_VELOCITY_SECRET
+  clock-skew: 2m
+handshake-timeout: 5s
+world-query-timeout: 750ms
+routes:
+  chat.global:
+    - server: survival
+      world: world_nether
+    - server: creative
+retry:
+  window: 30s
+  max-attempts: 6
+  initial-delay: 250ms
+  max-delay: 4s
+  multiplier: 2.0
 ```
 
-The same `secret` is required on the proxy and every backend. Velocity proxy/client
-roles are pending implementation under ADR-039/ADR-043.
+```yaml
+# config/sync-velocity-client/config.yml
+config-version: 1.0
+security:
+  secret-env: TEXTFORMATTERSUITE_VELOCITY_SECRET
+  clock-skew: 2m
+protocol:
+  min-version: 1
+  max-version: 1
+```
+
+Las rutas no admiten `*`, `default`, `all` ni comodines; los destinos son
+listas no vacías de `server` y `world` opcional. `outputs: [sync.velocity]`
+selecciona la salida del pipeline en backends; el destino no reemite por su
+origen y `Ordering.NONE` sigue siendo el contrato (no hay FIFO entre
+servidores/canales/destinos). El reinicio de un receptor no promete
+exactly-once: la dedup en memoria se pierde tras reinicio y se documenta como
+límite de v1.
 
 ## WebSocket
 
@@ -244,9 +293,8 @@ intersection. `DESTRUCTIVE` and `MODERATION` additionally require
 60-second window) and `max-payload-bytes`: an exhausted budget returns
 `RateLimited`, an oversized payload returns `Denied`. A missing, ambiguous or unreadable grant denies the
 action. `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`,
-`sync-socket`, `sync-velocity-core` and the local sinks
-(`sync-bukkit`/`sync-fabric` through `LocalSyncSink`) publish and execute native
-actions for granted programs. An unknown native action returns `Unsupported`;
+`sync-socket` and the local sinks (`sync-bukkit`/`sync-fabric` through
+`LocalSyncSink`) publish and execute native actions for granted programs. An unknown native action returns `Unsupported`;
 an adapter that is not connected returns `HostFailure`. Every attempt appends
 one line to `<data>/config/iflow/audit.log` with the program hash, backend,
 action, actor, redacted argument hash, status and duration; secret and
@@ -397,30 +445,6 @@ are counted as invalid without stopping the receive loop. A stopped sink returns
 `HostFailure` and `send(Message)` throws `IOException` instead of sending
 through a closed socket.
 
-### Native Velocity actions
-
-| Action | Kind | Arguments |
-|---|---|---|
-| `velocity.proxy.info` | `READ` | none |
-| `velocity.mapping.resolve` | `READ` | `channel` (`STRING`, required), optional `type` (`STRING`) |
-| `velocity.queue.purge` | `DESTRUCTIVE` | none |
-| `velocity.queue.inspect` | `READ` | none |
-| `velocity.adapter.reconnect` | `WRITE` | none |
-
-`proxy.info` reports channel, subchannel, transport, available servers,
-`adapterConnected`, queue size and health without exposing the shared secret.
-`mapping.resolve` applies the configured exact, `regex:`, `type:` and `*` rules
-and returns the target servers; `type` defaults to `CUSTOM`. `queue.purge` drops
-queued retries and reports how many entries it removed. `queue.inspect` reports
-queue size, max size and each entry's `server`, `retryCount`, `created`,
-`nextRetry` and `ready` without exposing payloads or the secret.
-`adapter.reconnect` restarts the existing adapter connection, keeps queued
-retries and returns refreshed proxy info plus `reconnected` and
-`previousQueueSize`; a failed restart returns `HostFailure` and health reports
-`DOWN`/`Adapter disconnected` until a later reconnect succeeds. A stopped,
-disabled or shutting-down sink returns `HostFailure`, and `send(Message)` on a
-disabled sink throws `IOException` instead of silently dropping the message.
-
 ### Native local actions
 
 Both local backends publish the same neutral actions under their own namespace
@@ -505,7 +529,7 @@ server after editing `config/sync-*/` files; `/suite reload` only reloads
 | Discord not sending | Invalid token, missing intent or permission | Check token, `MESSAGE_CONTENT`, read/send permissions |
 | Telegram not receiving | Wrong `chatId` | Use the group id (negative) |
 | HTTP webhook failing | Bind/port or TLS | Check `bind`, `inboundPort`, `inboundPath` and reverse proxy |
-| Velocity not syncing | Secret mismatch | Use the same `secret` on proxy and backends |
+| Velocity not syncing | Secret mismatch, missing adapter, invalid route/config or proxy/backend down | Check the same `secret-env`/`secret-file` value in proxy and backends, exact routes, `config-version: 1.0`, active host adapters and role metrics/logs; no real E2E is claimed before `1.0.0` |
 | WebSocket disconnecting | Auth or network | Check `token`, `bind` and firewall |
 | Sink ignored after edit | Flat path | Move the file to `config/sync-*/`; flat `sync/` is not read |
 | Config rejected | Missing `config-version` | Add `config-version: 1.0` at the root |

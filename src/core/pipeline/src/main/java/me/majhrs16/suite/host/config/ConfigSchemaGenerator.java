@@ -210,11 +210,6 @@ public final class ConfigSchemaGenerator {
         addPath(paths, "sync.tcp-udp.outbound-port", "Outbound Port (TCP/UDP)", "", "integer", 0);
         addPath(paths, "sync.tcp-udp.inbound-port", "Inbound Port (TCP/UDP)", "", "integer", 0);
 
-        addPath(paths, "sync.velocity.enabled", "Habilitado (Velocity)", "Proxy plugin Velocity", "boolean", false);
-        addPath(paths, "sync.velocity.secret", "Secret (Velocity)", "", "string", "");
-        addPath(paths, "sync.velocity.servers", "Servers (Velocity)", "", "array", new String[]{});
-        addPath(paths, "sync.velocity.mapping", "Mapping (Velocity)", "", "string", "* → chat.hub");
-
         // Graph / iFlow
         addPath(paths, "graph.guard.max-steps", "Max Steps", "Límite de pasos en el grafo iFlow", "integer", 512);
         addPath(paths, "graph.filter.dedup-fanout", "Dedup Fan-out", "Deduplicación de fan-out", "boolean", true);
@@ -442,13 +437,6 @@ public final class ConfigSchemaGenerator {
         tcpudp.put("outbound-port", 0);
         tcpudp.put("inbound-port", 0);
         sync.put("tcp-udp", tcpudp);
-
-        Map<String, Object> velocity = new LinkedHashMap<>();
-        velocity.put("enabled", false);
-        velocity.put("secret", "");
-        velocity.put("servers", new ArrayList<>());
-        velocity.put("mapping", "* → chat.hub");
-        sync.put("velocity", velocity);
 
         return sync;
     }

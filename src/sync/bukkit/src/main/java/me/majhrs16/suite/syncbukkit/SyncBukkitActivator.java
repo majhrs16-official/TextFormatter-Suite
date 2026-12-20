@@ -19,6 +19,8 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
+import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
 import me.majhrs16.suite.synccommon.LocalSyncSink;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
 
@@ -37,6 +39,8 @@ public final class SyncBukkitActivator implements ModuleActivator {
 
     private BukkitChatListener listener;
     private InWorldHandler inWorldHandler;
+    private BukkitVelocityTransport velocityTransport;
+    private BukkitVelocityWorldDirectory velocityDirectory;
 
     @Override
     public ModuleDescriptor descriptor() {
@@ -77,6 +81,15 @@ public final class SyncBukkitActivator implements ModuleActivator {
 
         BukkitLocalEnvironment environment = new BukkitLocalEnvironment(plugin);
 
+        BukkitVelocityTransport transport = new BukkitVelocityTransport(plugin);
+        BukkitVelocityWorldDirectory directory = new BukkitVelocityWorldDirectory(plugin);
+        velocityTransport = transport;
+        velocityDirectory = directory;
+        context.services().register(VelocityBackendTransport.class, transport);
+        context.services().register(VelocityWorldDirectory.class, directory);
+        context.resources().onRelease(transport::close);
+        context.resources().onRelease(directory::close);
+
         SyncEventProcessor processor = new SyncEventProcessor(
                 required(context, MessageDispatch.class),
                 channels,
@@ -106,6 +119,16 @@ public final class SyncBukkitActivator implements ModuleActivator {
     @Override
     public void stop() {
         inWorldHandler = null;
+        BukkitVelocityTransport transport = velocityTransport;
+        velocityTransport = null;
+        if (transport != null) {
+            transport.close();
+        }
+        BukkitVelocityWorldDirectory directory = velocityDirectory;
+        velocityDirectory = null;
+        if (directory != null) {
+            directory.close();
+        }
         BukkitChatListener current = listener;
         listener = null;
         if (current != null) {

@@ -1979,10 +1979,13 @@ v3, no conserva alias de compatibilidad y no elimina `iflow-16` cuando `iflow-32
 nombres en ADR-043; el contrato funcional sigue vigente. Especificación técnica vinculante:
 `docs/prompts/diseno/velocity.md`. Reemplaza la implementación actual de `sync-velocity` en
 régimen pre-1.0; enmienda ADR-019 y ADR-025 en la inclusión de `velocity-host` como adaptador
-delgado. Fases 1–3 implementadas (2026-12-19): puertos neutrales en `core-api`, `MessageCodec`
-lossless, retiro del sink/plugin viejo, núcleo `sync-velocity-core` con protocolo/seguridad,
-dedup, reintentos y ledger atómico, y `host-velocity` con bootstrap, `PlatformPorts`,
-servicios fail-closed y `VelocityProxyTransport` real; fases 4–6 pendientes.
+delgado. Fases 1–6 implementadas (2026-12-20): puertos neutrales en `core-api`, `MessageCodec`
+lossless, retiro del sink/plugin viejo y del default `* -> chat.hub`, núcleo `sync-velocity-core`
+con protocolo/seguridad, dedup, reintentos, ledger atómico y motores proxy/backend,
+`host-velocity` con bootstrap, `PlatformPorts`, servicios fail-closed y `VelocityProxyTransport`
+real, roles `sync-velocity-proxy`/`sync-velocity-client` con configuración estricta separada,
+adaptadores de transporte/directorio en `sync-bukkit`/`sync-fabric`, defaults y distribución de
+los tres artefactos; E2E real pendiente después de `1.0.0`.
 
 **Contexto.** El plugin actual mezcla host y sink dentro del proxy, no arranca `SuiteRuntime`, no
 tiene extremo backend real, descarta inbound y usa un mapeo `canal -> servidor` con default

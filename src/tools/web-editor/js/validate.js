@@ -177,9 +177,6 @@
             err('sync', proto + '.localPort', 'puerto local fuera de rango');
           }
         }
-        if (s.velocity && s.velocity.enabled && !s.velocity.secret) {
-          warn('sync', 'velocity.secret', 'Velocity habilitado sin secret');
-        }
       }
     }
 

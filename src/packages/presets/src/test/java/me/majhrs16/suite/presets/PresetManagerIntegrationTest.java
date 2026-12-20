@@ -50,7 +50,7 @@ class PresetManagerIntegrationTest {
         assertThat(standard.get().name()).isEqualTo("Standard");
         assertThat(standard.get().channels()).hasSize(5); // chat.global, join, quit, death, advancement
         assertThat(standard.get().translators()).hasSize(2); // google, libre
-        assertThat(standard.get().sync()).hasSize(5); // discord, telegram, http, tcp-udp, velocity
+        assertThat(standard.get().sync()).hasSize(4); // discord, telegram, http, tcp-udp
 
         Optional<Preset> rpg = presetManager.get("rpg");
         assertThat(rpg).isPresent();
@@ -198,7 +198,7 @@ class PresetManagerIntegrationTest {
         assertThat(target.configs).hasSize(1);
         assertThat(target.channels).hasSize(5);
         assertThat(target.translators).hasSize(2);
-        assertThat(target.sync).hasSize(5);
+        assertThat(target.sync).hasSize(4);
         assertThat(target.channels.get(0).name()).isEqualTo("chat.global");
         assertThat(target.channels.get(0).messages().size()).isEqualTo(2);
     }
@@ -239,7 +239,7 @@ class PresetManagerIntegrationTest {
         
         // Check sync
         List<Preset.PresetSync> sync = standard.get().sync();
-        assertThat(sync).hasSize(5);
+        assertThat(sync).hasSize(4);
     }
 
     @Test

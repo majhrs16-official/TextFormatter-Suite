@@ -43,9 +43,7 @@ class FilePresetTargetTest {
                 new Preset.PresetSync("http", true, Map.of(
                     "webhook-url", "https://hook", "inbound-port", "8080", "path", "/in")),
                 new Preset.PresetSync("tcp-udp", true, Map.of(
-                    "protocol", "UDP", "host", "127.0.0.1", "outbound-port", "9000")),
-                new Preset.PresetSync("velocity", true, Map.of(
-                    "secret", "s", "servers", "lobby, survival", "mapping", "* -> chat.hub"))
+                    "protocol", "UDP", "host", "127.0.0.1", "outbound-port", "9000"))
             )
         );
 
@@ -88,10 +86,9 @@ class FilePresetTargetTest {
         assertThat(yaml(tempDir.resolve("config/sync-socket/udp.yml")))
             .containsEntry("remoteHost", "127.0.0.1")
             .containsEntry("remotePort", "9000");
-        assertThat(yaml(tempDir.resolve("config/sync-velocity-core/config.yml")))
-            .containsEntry("secret", "s")
-            .containsEntry("mapping", "* -> chat.hub")
-            .containsEntry("servers", List.of("lobby", "survival"));
+        assertThat(tempDir.resolve("config/sync-velocity-core/config.yml")).doesNotExist();
+        assertThat(tempDir.resolve("config/sync-velocity-proxy/config.yml")).doesNotExist();
+        assertThat(tempDir.resolve("config/sync-velocity-client/config.yml")).doesNotExist();
     }
 
     @Test
@@ -138,7 +135,19 @@ class FilePresetTargetTest {
         assertThat(tempDir.resolve("config/sync-telegram/config.yml")).exists();
         assertThat(tempDir.resolve("config/sync-http/config.yml")).exists();
         assertThat(tempDir.resolve("config/sync-socket/tcp.yml")).exists();
-        assertThat(tempDir.resolve("config/sync-velocity-core/config.yml")).exists();
+        assertThat(tempDir.resolve("config/sync-velocity-core/config.yml")).doesNotExist();
+    }
+
+    @Test
+    void rejectsLegacyVelocityPresetExplicitly() {
+        FilePresetTarget target = new FilePresetTarget(tempDir);
+        Preset.PresetSync velocity = new Preset.PresetSync(
+            "velocity", true, Map.of("secret", "plain", "mapping", "* -> chat.hub"));
+
+        assertThatThrownBy(() -> target.applySync(velocity))
+            .isInstanceOf(PresetApplyException.class)
+            .hasMessageContaining("sync-velocity-proxy");
+        assertThat(tempDir.resolve("config/sync-velocity-core/config.yml")).doesNotExist();
     }
 
     @Test

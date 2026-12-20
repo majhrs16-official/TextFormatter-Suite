@@ -382,7 +382,6 @@ textformatter-suite.zip
 │   ├── telegram.yml
 │   ├── http.yml
 │   ├── tcp-udp.yml
-│   ├── velocity.yml
 │   └── websocket.yml
 ├── manifest.json
 └── extensions/

@@ -106,7 +106,6 @@ const bad = S.validate.validate({
   channels: {},
   graph: { guard: { 'max-steps': 0 }, nodes: [{ id: 'a' }, { id: 'a' }], edges: [] },
   translators: {},
-  sync: { velocity: { enabled: true } },
   perms: {},
 });
 ok(bad.errors >= 2, 'bad state has errors (' + bad.errors + ')');

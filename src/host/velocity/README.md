@@ -40,9 +40,11 @@
 - **Sin features** — no importa `syncvelocity`, textformatter, iflow, mensajes,
   presets, tester ni sinks.
 - **Sin protocolo ni rutas** — el frame, HMAC, dedup, catálogo, reintentos y
-  reservas viven en `sync-velocity-core`; el rol proxy vive en
-  `sync-velocity-proxy` (fase 4).
+  reservas y motores viven en `sync-velocity-core`; el rol proxy se publica con
+  el paquete `sync-velocity-proxy`.
 - **Sin sink local** — no existe entrega local en el proxy ni éxito simulado.
+- **Sin E2E real** — compila y supera tests automatizados; la prueba en
+  servidores Velocity/Paper/Fabric reales queda para después de `1.0.0`.
 
 ## 3. Dependencies
 

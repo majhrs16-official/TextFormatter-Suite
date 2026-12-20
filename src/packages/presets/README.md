@@ -112,7 +112,7 @@ Channel templates are persisted from `Formats.formatList()` (falling back to `te
 - Built-in catalog, import/export and `apply` with a fake target
 - `FilePresetTarget` for config, channels, translators and every supported sync type
 - Merge semantics that preserve unrelated YAML keys
-- Explicit rejection of unknown sync types
+- Explicit rejection of unknown sync types and the retired velocity preset (configured by `sync-velocity-proxy`/`sync-velocity-client`, not by presets)
 - Channel templates written as formats
 - `PresetsActivator` publishing `PresetManager` and `PresetService` in the module scope
 - `DefaultPresetService` applying a preset through `FilePresetTarget` and reloading only after success

@@ -121,7 +121,8 @@ tasks.register('checkArchitecture') {
             'storage-core', 'storage',
             'chattranslator', 'gtranslate', 'ltranslate', 'sync-bus',
             'sync-common', 'sync-discord', 'sync-discord-jdk', 'sync-http',
-            'sync-socket', 'sync-telegram', 'sync-velocity-core', 'sync-websocket',
+            'sync-socket', 'sync-telegram', 'sync-velocity-core', 'sync-velocity-proxy',
+            'sync-velocity-client', 'sync-websocket',
             'observability', 'presets', 'extension-api', 'example-extension'
         ]
         def rules = [:]

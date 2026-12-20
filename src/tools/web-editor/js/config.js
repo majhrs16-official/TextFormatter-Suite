@@ -129,23 +129,6 @@
     set('#udpHost', 'sync.udp.remoteHost');
     set('#udpRemotePort', 'sync.udp.remotePort', parseInt);
     set('#udpLocalPort', 'sync.udp.localPort', parseInt);
-    set('#velocitySecret', 'sync.velocity.secret');
-    set('#velocityMapping', 'sync.velocity.mapping');
-    const st = StateStore.getState();
-    const velocityServersEl = Suite.utils.$('#velocityServers');
-    if (velocityServersEl) {
-      velocityServersEl.value = (st.sync.velocity.servers || []).join(', ');
-      velocityServersEl.addEventListener('change', () => {
-        StateStore.mutate('sync', () => {
-          const s = StateStore.getState();
-          s.sync.velocity.servers = velocityServersEl.value
-            .split(',')
-            .map(s => s.trim())
-            .filter(Boolean);
-        });
-      });
-    }
-
     const pasteTokenBtn = Suite.utils.$('#pasteTokenBtn');
     if (pasteTokenBtn) {
       pasteTokenBtn.addEventListener('click', () => pasteToken('#discordToken'));

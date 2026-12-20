@@ -26,7 +26,6 @@
     websocket: 'config/sync-websocket/config.yml',
     tcp: 'config/sync-socket/tcp.yml',
     udp: 'config/sync-socket/udp.yml',
-    velocity: 'config/sync-velocity-core/config.yml',
     bukkit: 'config/sync-bukkit/config.yml',
     fabric: 'config/sync-fabric/config.yml',
   });
@@ -52,6 +51,8 @@
     'sync-websocket',
     'sync-socket',
     'sync-velocity-core',
+    'sync-velocity-proxy',
+    'sync-velocity-client',
     'sync-bukkit',
     'sync-fabric',
     'observability',

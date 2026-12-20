@@ -317,12 +317,6 @@
           remotePort: 0,
           localPort: 0,
         },
-        velocity: {
-          enabled: false,
-          secret: '',
-          servers: [],
-          mapping: '* → chat.hub',
-        },
       },
       perms: {
         roles: ['owner', 'admin', 'moderator', 'guard', 'player', 'guest'],

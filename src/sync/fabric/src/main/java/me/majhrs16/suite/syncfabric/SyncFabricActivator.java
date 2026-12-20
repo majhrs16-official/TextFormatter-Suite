@@ -19,6 +19,8 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
+import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
 import me.majhrs16.suite.synccommon.LocalSyncSink;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
 
@@ -37,6 +39,8 @@ public final class SyncFabricActivator implements ModuleActivator {
     private ModuleContext context;
     private FabricEventListener listener;
     private InWorldHandler inWorldHandler;
+    private FabricVelocityTransport velocityTransport;
+    private FabricVelocityWorldDirectory velocityDirectory;
     private boolean registered;
 
     @Override
@@ -77,6 +81,14 @@ public final class SyncFabricActivator implements ModuleActivator {
                         "sync-fabric requires the platform handle"));
         MinecraftServer server = handle.unwrap(MinecraftServer.class);
         FabricLocalEnvironment environment = new FabricLocalEnvironment(server);
+        FabricVelocityTransport transport = new FabricVelocityTransport(server);
+        FabricVelocityWorldDirectory directory = new FabricVelocityWorldDirectory(server);
+        velocityTransport = transport;
+        velocityDirectory = directory;
+        context.services().register(VelocityBackendTransport.class, transport);
+        context.services().register(VelocityWorldDirectory.class, directory);
+        context.resources().onRelease(transport::close);
+        context.resources().onRelease(directory::close);
 
         SyncEventProcessor processor = new SyncEventProcessor(
                 required(context, MessageDispatch.class),
@@ -105,6 +117,16 @@ public final class SyncFabricActivator implements ModuleActivator {
     @Override
     public void stop() {
         inWorldHandler = null;
+        FabricVelocityTransport transport = velocityTransport;
+        velocityTransport = null;
+        if (transport != null) {
+            transport.close();
+        }
+        FabricVelocityWorldDirectory directory = velocityDirectory;
+        velocityDirectory = null;
+        if (directory != null) {
+            directory.close();
+        }
         FabricEventListener current = listener;
         listener = null;
         if (current != null) {

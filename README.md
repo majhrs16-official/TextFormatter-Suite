@@ -36,7 +36,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Sync HTTP (webhook + REST)** | ✅ Implementada y probada | `HttpServer` JDK, inbound/outbound; 24 tests |
 | **Sync TCP/UDP** | ✅ Implementada y probada | Raw sockets, JSON línea/datagrama, `MessageCodec`; 14 tests |
 | **Sync WebSocket** | ✅ Implementada y probada | SO_REUSEADDR, auth token, subscripciones, log streaming; 7 tests |
-| **Sync Velocity (proxy)** | ✅ Implementada y probada | Async queue, retry/backoff exponencial, métricas, health, dynamic discovery, mapping avanzado (regex, per-type); tests pasan. El E2E real en proxy Velocity es posterior a `1.0.0` |
+| **Velocity federation (ADR-039)** | ✅ Implementada y con tests automatizados | `host-velocity` (bootstrap/transporte real), `sync-velocity-proxy` y `sync-velocity-client` (frame `TSV1`, HMAC/replay, catálogo/rutas exactas, dedup multi-mundo, ledger atómico, RESULT/ACK/NACK y sink backend) con tests de motor/configuración; sin E2E real, posterior a `1.0.0` |
 | **Sync Bus (pipeline unificado)** | ✅ Implementada y probada | `DefaultSyncBus`: deduplicación global, aislamiento por sink, retry/backoff, métricas; 18 tests de ciclo y entrega |
 | **Spigot/Paper adapter (`host-bukkit`)** | ✅ Implementada y probada | Plugin `TextFormatterSuite`: bootstrap neutral, comandos con raíz configurable, fat-jar shadow; **compila con Paper API 1.21.4** |
 | **Fabric adapter (`host-fabric`)** | ⚠️ Compila (no probado en servidor real) | **COMPILA**: Fabric 1.21 + Fabric API 0.100.5, Brigadier, `ServerMessageEvents`, `ServerPlayConnectionEvents`, `ServerTickEvents`, death detection tick-based, claim mode configurable; **no probado en servidor real** |
@@ -195,9 +195,10 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `sync-http` | Webhook + REST (`HttpServer` JDK), inbound/outbound | ✅ Probado (24 tests) |
 | `sync-socket` | TCP/UDP raw sinks, JSON línea/datagrama | ✅ Probado (14 tests) |
 | `sync-websocket` | WebSocket sync (SO_REUSEADDR, auth token, subs, log streaming) | ✅ Probado (7 tests) |
-| `sync-velocity-core` | Núcleo neutral Velocity: frame `TSV1`, HMAC/replay, envelopes, sesiones/catálogo, dedup multi-mundo, reintentos y ledger atómico | ✅ Probado (25 tests) |
+| `sync-velocity-core` | Núcleo neutral Velocity: frame `TSV1`, HMAC/replay, envelopes, sesiones/catálogo, dedup multi-mundo, reintentos, ledger atómico y motores proxy/backend | ✅ Probado (36 tests) |
 | `host-velocity` | Bootstrap Velocity (`SuiteRuntime`, `PlatformPorts`, transporte real y servicios fail-closed) | ✅ Compilación y tests automatizados (11 tests; sin E2E) |
-| `sync-velocity-{proxy,client}` | Roles proxy/cliente de federación y distribución (ADR-039/043), fases 4–6 | ⏳ Pendiente de implementación |
+| `sync-velocity-proxy` | Rol proxy de federación sobre `host-velocity`: configuración estricta, rutas, preflight, fan-out, reserva y `RESULT` | ✅ Compila y motores cubiertos por tests (sin E2E real) |
+| `sync-velocity-client` | Rol backend: publica sink `velocity`, registro/catálogo, dedup multi-mundo, entrega local y ACK/NACK | ✅ Compila y motores cubiertos por tests (sin E2E real) |
 
 ### Operación y extensibilidad
 | Módulo | Propósito | Estado |

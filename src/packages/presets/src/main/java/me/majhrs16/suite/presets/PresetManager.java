@@ -78,8 +78,7 @@ public final class PresetManager {
                 new Preset.PresetSync("discord", false, Map.of("token", "", "channel", "0")),
                 new Preset.PresetSync("telegram", false, Map.of("token", "", "chat-id", "0", "hub", "")),
                 new Preset.PresetSync("http", false, Map.of("webhook-url", "", "inbound-port", "0", "path", "")),
-                new Preset.PresetSync("tcp-udp", false, Map.of("protocol", "TCP", "host", "0.0.0.0", "outbound-port", "0", "inbound-port", "0")),
-                new Preset.PresetSync("velocity", false, Map.of("secret", "", "servers", "[]", "mapping", "* -> chat.hub"))
+                new Preset.PresetSync("tcp-udp", false, Map.of("protocol", "TCP", "host", "0.0.0.0", "outbound-port", "0", "inbound-port", "0"))
             )
         ));
 

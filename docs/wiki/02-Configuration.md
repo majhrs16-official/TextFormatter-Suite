@@ -33,7 +33,8 @@ config/
   sync-socket/
     tcp.yml
     udp.yml
-  sync-velocity-core/config.yml
+  sync-velocity-proxy/config.yml           # proxy host only
+  sync-velocity-client/config.yml          # backend hosts only
   sync-websocket/config.yml
   sync-bukkit/config.yml
   sync-fabric/config.yml
@@ -298,17 +299,51 @@ localPort: 9094
 config-version: 1.0
 ```
 
-### Velocity (`config/sync-velocity-core/config.yml`)
+### Velocity (`config/sync-velocity-proxy/config.yml` y `config/sync-velocity-client/config.yml`)
+
+La federación usa dos configuraciones estrictas separadas, ambas con
+`config-version: 1.0` en la raíz. El secreto compartido nunca se escribe en
+claro: se declara exactamente una fuente `security.secret-env` (variable de
+entorno) o `security.secret-file` (archivo relativo al directorio de
+configuración del módulo, como mínimo 32 bytes UTF-8, sin escapes de ruta).
 
 ```yaml
-enabled: false
-secret: "shared-secret"
-servers:
-  - "server1"
-  - "server2"
-mapping: "* -> chat.hub"
+# proxy: config/sync-velocity-proxy/config.yml
 config-version: 1.0
+security:
+  secret-env: TEXTFORMATTERSUITE_VELOCITY_SECRET
+  clock-skew: 2m
+handshake-timeout: 5s
+world-query-timeout: 750ms
+routes:
+  chat.global:
+    - server: survival
+      world: world_nether
+    - server: creative
+retry:
+  window: 30s
+  max-attempts: 6
+  initial-delay: 250ms
+  max-delay: 4s
+  multiplier: 2.0
 ```
+
+```yaml
+# backend: config/sync-velocity-client/config.yml
+config-version: 1.0
+security:
+  secret-env: TEXTFORMATTERSUITE_VELOCITY_SECRET
+  clock-skew: 2m
+protocol:
+  min-version: 1
+  max-version: 1
+```
+
+Las rutas deben ser explícitas: no se admiten `*`, `default`, `all` ni
+comodines. Los defaults completos (ventanas de dedup/results y colas acotadas)
+se instalan desde cada paquete si el archivo no existe. Una clave desconocida,
+versión incorrecta, ruta inválida, secreto ausente/corto o servicio de
+plataforma ausente deja la activación fallida de forma explícita.
 
 ### WebSocket (`config/sync-websocket/config.yml`)
 

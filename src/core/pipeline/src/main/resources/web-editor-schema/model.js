@@ -326,12 +326,6 @@
       "host": "0.0.0.0",
       "outbound-port": 0,
       "inbound-port": 0
-    },
-    "velocity": {
-      "enabled": false,
-      "secret": "",
-      "servers": [],
-      "mapping": "* → chat.hub"
     }
   },
   "perms": {

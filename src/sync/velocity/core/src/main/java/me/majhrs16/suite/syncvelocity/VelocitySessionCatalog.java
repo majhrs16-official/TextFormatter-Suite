@@ -82,6 +82,33 @@ public final class VelocitySessionCatalog {
             session.revision());
     }
 
+    /**
+     * Applies an authoritative {@code WORLD_REPORT} result to the discovery
+     * snapshot of the source session. The report never overrides the final
+     * backend validation, but keeps later route preflight from querying a
+     * world that was just confirmed loaded or unloaded.
+     */
+    public synchronized void applyWorldReport(String sourceServer, String world,
+                                              boolean loaded, long revision)
+            throws VelocityPayloadException {
+        Session session = sessions.get(sourceServer);
+        if (session == null) {
+            throw new VelocityPayloadException(VelocityErrorCode.NOT_REGISTERED,
+                "session is not registered");
+        }
+        String checked = VelocityEnvelopes.world(world, "world");
+        java.util.Set<String> worlds = new java.util.LinkedHashSet<>(session.worlds());
+        if (loaded) {
+            worlds.add(checked);
+        } else {
+            worlds.remove(checked);
+        }
+        long nextRevision = Long.compareUnsigned(revision, session.revision()) > 0
+            ? revision : session.revision();
+        sessions.put(session.server(), new Session(
+            session.server(), session.sessionId(), nextRevision, worlds));
+    }
+
     public synchronized Optional<Session> session(String server) {
         return Optional.ofNullable(sessions.get(server));
     }

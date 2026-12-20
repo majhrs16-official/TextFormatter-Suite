@@ -13,7 +13,7 @@ module manager and a web editor.
 
 - Spigot/Paper: 1.20.6+ (compiles against Paper API 1.21.4).
 - Fabric: 1.21+ (Fabric Loader 0.16+); compiles.
-- Velocity: `host-velocity` compila y supera tests automatizados de host/puertos/transporte (fase 3); `sync-velocity-proxy`, `sync-velocity-client` y la distribución siguen pendientes (fases 4–6, ADR-039).
+- Velocity: `host-velocity`, `sync-velocity-core`, `sync-velocity-proxy` y `sync-velocity-client` compilan y superan tests automatizados de configuración, protocolo y motores; el E2E real con Velocity/Paper/Fabric es posterior a `1.0.0`.
 - BungeeCord: not implemented.
 
 ### What Java version is required?
@@ -45,7 +45,7 @@ formatting or competing event claims.
 
 ### Velocity / BungeeCord
 
-Velocity is supported through the sync modules. BungeeCord is not implemented.
+Velocity federation is supported through the dedicated ADR-039 modules (no E2E real before `1.0.0`). BungeeCord is not implemented.
 
 ## Configuration
 
@@ -180,11 +180,24 @@ config-version: 1.0
 
 ### How do I set up Velocity sync?
 
-Velocity federation is under implementation under ADR-039/ADR-043. The old
-`sync-velocity` plugin was removed. Phase 3 provides `host-velocity`, the only
-module importing the Velocity API, and `sync-velocity-core` provides the neutral
-protocol/security primitives. `sync-velocity-proxy`, `sync-velocity-client` and
-distribution remain pending (phases 4–6), so federation is not operational yet.
+1. Install `host-velocity` on the proxy. It is the only module importing the
+   Velocity API and provides `VelocityProxyTransport` plus fail-closed local
+   services.
+2. Activate `sync-velocity-proxy` on the proxy and configure
+   `config/sync-velocity-proxy/config.yml`: exact `routes` (`server` and
+   optional `world`, non-empty, no wildcards/defaults) and
+   `security.secret-env` or `security.secret-file` (exactly one, at least 32
+   UTF-8 bytes; never plaintext `secret`).
+3. On each Paper/Spigot or Fabric backend activate `sync-velocity-client` with
+   `config/sync-velocity-client/config.yml` using the same secret source and
+   the platform adapter (`sync-bukkit` plugin-message or `sync-fabric` custom
+   payload on `textformatter:velocity-sync`).
+4. Configure pipeline `outputs` to include `sync.velocity` where that backend
+   should emit federated messages; local chat writes stay local and never
+   re-emit through `sync.velocity`.
+5. Restart after config changes. Invalid version/keys/routes/secret or missing
+   platform services fail activation explicitly. Real E2E across real
+   Velocity/Paper/Fabric servers is deferred until after `1.0.0`.
 
 ### How do I set up WebSocket sync?
 

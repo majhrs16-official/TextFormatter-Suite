@@ -30,17 +30,21 @@ public final class VelocityRoutes {
         }
 
         private static void validateName(String value, String field) {
-            if (value == null || value.isBlank() || value.length() > 64
+            if (value == null || value.isBlank() || utf8(value) > 64
                     || !value.equals(value.trim()) || hasControl(value)) {
                 throw new IllegalArgumentException("invalid " + field);
             }
         }
 
         private static void validateWorld(String value) {
-            if (value.isEmpty() || value.length() > 128
+            if (value.isEmpty() || utf8(value) > 128
                     || !value.equals(value.trim()) || hasControl(value)) {
                 throw new IllegalArgumentException("invalid world");
             }
+        }
+
+        private static int utf8(String value) {
+            return value.getBytes(StandardCharsets.UTF_8).length;
         }
 
         private static boolean hasControl(String value) {
@@ -109,6 +113,8 @@ public final class VelocityRoutes {
 
     private static void validateChannel(String channel) {
         if (channel == null || channel.isBlank()
+                || "default".equalsIgnoreCase(channel)
+                || "all".equalsIgnoreCase(channel)
                 || channel.getBytes(StandardCharsets.UTF_8).length > 128
                 || channel.indexOf('*') >= 0 || channel.indexOf('?') >= 0
                 || hasControl(channel)) {

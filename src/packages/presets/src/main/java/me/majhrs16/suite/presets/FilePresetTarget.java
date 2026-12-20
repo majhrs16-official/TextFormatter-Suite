@@ -122,7 +122,9 @@ public final class FilePresetTarget implements PresetTarget {
             case "telegram" -> applyTelegram(sync);
             case "http" -> applyHttp(sync);
             case "tcp-udp" -> applySocket(sync);
-            case "velocity" -> applyVelocity(sync);
+            case "velocity" -> throw new PresetApplyException(
+                "velocity federation is configured through sync-velocity-proxy and "
+                    + "sync-velocity-client; presets do not write legacy velocity config");
             default -> throw new PresetApplyException(
                 "unsupported preset sync type: " + sync.type());
         }
@@ -168,38 +170,6 @@ public final class FilePresetTarget implements PresetTarget {
         copyIfPresent(patch, sync, "outbound-port", "remotePort");
         copyIfPresent(patch, sync, "inbound-port", "localPort");
         mergeWrite(moduleConfigRoot.resolve("sync-socket").resolve(file), patch);
-    }
-
-    private void applyVelocity(Preset.PresetSync sync) {
-        Map<String, Object> patch = new LinkedHashMap<>();
-        patch.put("enabled", sync.enabled());
-        copyIfPresent(patch, sync, "secret", "secret");
-        copyIfPresent(patch, sync, "mapping", "mapping");
-        copyIfPresent(patch, sync, "channel", "channel");
-        copyIfPresent(patch, sync, "subchannel", "subchannel");
-        String servers = sync.config().get("servers");
-        if (servers != null) {
-            patch.put("servers", splitList(servers));
-        }
-        mergeWrite(moduleConfigRoot.resolve("sync-velocity-core/config.yml"), patch);
-    }
-
-    private static List<String> splitList(String raw) {
-        String value = raw == null ? "" : raw.trim();
-        if (value.isEmpty() || "[]".equals(value)) {
-            return List.of();
-        }
-        if (value.startsWith("[") && value.endsWith("]")) {
-            value = value.substring(1, value.length() - 1);
-        }
-        List<String> result = new ArrayList<>();
-        for (String part : value.split(",")) {
-            String item = part.trim();
-            if (!item.isEmpty()) {
-                result.add(item);
-            }
-        }
-        return result;
     }
 
     private static void copyIfPresent(Map<String, Object> target,
