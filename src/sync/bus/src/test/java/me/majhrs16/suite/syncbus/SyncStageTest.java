@@ -3,9 +3,12 @@ package me.majhrs16.suite.syncbus;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.api.message.Actor;
+import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
+import me.majhrs16.suite.api.pipeline.DeliverySummary;
 import me.majhrs16.suite.api.pipeline.OutputPlan;
 import me.majhrs16.suite.api.pipeline.PipelineContext;
 import me.majhrs16.suite.api.pipeline.PipelineMessage;
@@ -169,6 +172,136 @@ class SyncStageTest {
         assertFalse(stage.ownsOutput(null));
     }
 
+    @Test
+    void originSuppressesOriginInInheritedPlanAndForcesLocal() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.surface("discord");
+        bus.result("bukkit", new SyncResult.Ok(new DeliverySummary(1, 0, 0, 0, 0, 0)));
+        Message inbound = originMessage("velocity", Direction.world("world_nether"));
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(inbound), context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.CONTINUE, result.kind());
+        assertFalse(bus.deliverCalled, "origin ingress must use deliverTo, never deliver");
+        assertEquals(List.of("bukkit", "discord"), bus.targeted);
+        assertFalse(bus.targeted.contains("velocity"));
+        assertEquals("origin-backend-suppressed", result.detail());
+    }
+
+    @Test
+    void originSuppressedInDeclaredPlanStillDeliversLocally() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.result("bukkit", new SyncResult.Ok(new DeliverySummary(1, 0, 0, 0, 0, 0)));
+        OutputPlan plan = OutputPlan.of(List.of("sync.velocity"),
+                me.majhrs16.suite.api.pipeline.ParallelMode.SEQUENTIAL);
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(plan));
+
+        assertEquals(StageResult.Kind.CONTINUE, result.kind());
+        assertEquals(List.of("bukkit"), bus.targeted);
+        assertEquals("origin-backend-suppressed", result.detail());
+    }
+
+    @Test
+    void originForcesLocalEvenWhenDeclaredOutputsOnlyEgress() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.surface("discord");
+        bus.result("bukkit", new SyncResult.Ok(new DeliverySummary(1, 0, 0, 0, 0, 0)));
+        OutputPlan plan = OutputPlan.of(List.of("sync.discord"),
+                me.majhrs16.suite.api.pipeline.ParallelMode.INHERIT);
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(plan));
+
+        assertEquals(StageResult.Kind.CONTINUE, result.kind());
+        assertEquals(List.of("bukkit", "discord"), bus.targeted);
+    }
+
+    @Test
+    void originWithoutLocalBackendFailsExplicitly() {
+        bus.surface("velocity");
+        bus.surface("discord");
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.ERROR, result.kind());
+        assertEquals("NO_LOCAL_BACKEND", result.detail());
+        assertTrue(bus.targeted.isEmpty());
+    }
+
+    @Test
+    void originLocalFailureFailsEvenWhenEgressSucceeds() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.surface("discord");
+        bus.result("bukkit", new SyncResult.HostFailure("local down"));
+        bus.result("discord", new SyncResult.Ok(null));
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.ERROR, result.kind());
+        assertEquals("DELIVERY_FAILED", result.detail());
+    }
+
+    @Test
+    void originLocalSummaryFailureIsAnError() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.result("bukkit", new SyncResult.Ok(new DeliverySummary(0, 0, 0, 1, 0, 0)));
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.ERROR, result.kind());
+        assertEquals("DELIVERY_FAILED", result.detail());
+    }
+
+    @Test
+    void externalFailureDoesNotInvalidateQueuedLocalSuccess() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.surface("discord");
+        bus.result("bukkit", new SyncResult.Ok(new DeliverySummary(0, 0, 0, 0, 1, 0)));
+        bus.result("discord", new SyncResult.HostFailure("down"));
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.CONTINUE, result.kind());
+        assertTrue(result.outputs().stream().anyMatch(
+                output -> output.target().equals("sync.bukkit") && output.isOk()));
+        assertFalse(result.outputs().stream().filter(
+                output -> output.target().equals("sync.discord")).findFirst()
+                .orElseThrow().isOk());
+    }
+
+    @Test
+    void emptyBusResultIsAnExplicitFailureWhenLocalWasForced() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.returnEmptyResults = true;
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.ERROR, result.kind());
+        assertEquals("DELIVERY_FAILED", result.detail());
+    }
+
     private SyncStage stage() {
         return new SyncStage(bus);
     }
@@ -177,15 +310,25 @@ class SyncStageTest {
         return Message.builder().text("hello").build();
     }
 
+    private static Message originMessage(String originBackend, Direction direction) {
+        return Message.builder()
+                .text("hello")
+                .direction(direction)
+                .origin(new MessageOrigin(originBackend, UUID.randomUUID(), "survival"))
+                .build();
+    }
+
     private static PipelineContext context(OutputPlan outputs) {
         return new Context(outputs);
     }
 
     private static final class FakeBus implements SyncBus {
         private boolean deliverCalled;
+        private boolean returnEmptyResults;
         private final List<String> targeted = new ArrayList<>();
         private final java.util.Map<String, SyncResult> results = new java.util.HashMap<>();
         private final List<SyncSurface> surfaces = new ArrayList<>();
+        private final java.util.Map<String, SyncSink> sinkMap = new java.util.LinkedHashMap<>();
         private me.majhrs16.suite.api.pipeline.ParallelMode mode;
 
         void result(String backend, SyncResult result) {
@@ -193,7 +336,14 @@ class SyncStageTest {
         }
 
         void surface(String backend) {
-            surfaces.add(SyncSurface.lcm(backend, SyncSurface.CURRENT_CONTRACT_VERSION));
+            if (surfaces.stream().noneMatch(s -> s.backend().equals(backend))) {
+                surfaces.add(SyncSurface.lcm(backend, SyncSurface.CURRENT_CONTRACT_VERSION));
+            }
+        }
+
+        void local(String backend) {
+            surface(backend);
+            sinkMap.put(backend, new LocalSink(backend));
         }
 
         @Override
@@ -231,6 +381,9 @@ class SyncStageTest {
                                           me.majhrs16.suite.api.pipeline.ParallelMode mode) {
             targeted.addAll(backends);
             this.mode = mode;
+            if (returnEmptyResults) {
+                return List.of();
+            }
             return backends.stream()
                     .map(backend -> results.getOrDefault(backend, new SyncResult.Ok(null)))
                     .toList();
@@ -245,7 +398,9 @@ class SyncStageTest {
         @Override public List<SyncResult> broadcast(SyncCall call) { return List.of(); }
         @Override public void register(SyncSink sink) { }
         @Override public boolean unregister(String name) { return false; }
-        @Override public Collection<SyncSink> sinks() { return List.of(); }
+        @Override public Collection<SyncSink> sinks() {
+            return java.util.List.copyOf(sinkMap.values());
+        }
         @Override public Set<String> sinkNames() {
             return surfaces.stream()
                     .map(SyncSurface::backend)
@@ -264,6 +419,25 @@ class SyncStageTest {
         @Override public int getGlobalQueueSize() { return 0; }
         @Override public int getGlobalQueueRemaining() { return 0; }
         @Override public void close() { }
+    }
+
+    private static final class LocalSink implements SyncSink {
+        private final String name;
+
+        private LocalSink(String name) {
+            this.name = name;
+        }
+
+        @Override public String name() { return name; }
+        @Override public DeliverySemantics deliverySemantics() {
+            return DeliverySemantics.AT_LEAST_ONCE;
+        }
+        @Override public Ordering ordering() { return Ordering.GLOBAL; }
+        @Override public boolean localDelivery() { return true; }
+        @Override public void start() { }
+        @Override public void stop() { }
+        @Override public void send(Message message) { }
+        @Override public void setListener(SyncListener listener) { }
     }
 
     private static final class Context implements PipelineContext {

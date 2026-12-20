@@ -1,6 +1,7 @@
 package me.majhrs16.suite.syncvelocity;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
@@ -197,7 +198,7 @@ public final class VelocitySink implements SyncSink {
 
     @Override
     public Ordering ordering() {
-        return Ordering.GLOBAL;
+        return Ordering.NONE;
     }
 
     @Override
@@ -554,15 +555,27 @@ public final class VelocitySink implements SyncSink {
                 String auth = in.readUTF();
                 if (!config.secret.equals(auth)) {
                     logger.warn("Velocity auth failed for inbound message");
+                    metricsRecordFailed();
                     return;
                 }
             }
-            Message message = MessageCodec.fromJson(json);
-            metricsRecordReceived();
+            Message decoded = MessageCodec.fromJson(json);
+            Message message = decoded.withOrigin(
+                new MessageOrigin(name(), decoded.id(), null));
             SyncListener current = listenerRef.get();
-            if (current != null) {
-                current.onMessage(this, message);
+            if (current == null) {
+                logger.warn("Velocity inbound message rejected: no listener registered");
+                metricsRecordFailed();
+                return;
             }
+            SyncResult result = current.onMessage(this, message);
+            if (result == null || !result.isOk()) {
+                logger.warn("Velocity inbound message rejected: "
+                    + (result == null ? "no result" : result));
+                metricsRecordFailed();
+                return;
+            }
+            metricsRecordReceived();
         } catch (Exception failure) {
             logger.error("Failed to parse inbound Velocity message", failure);
             lastErrorTime.set(Instant.now());

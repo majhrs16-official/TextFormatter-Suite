@@ -10,6 +10,7 @@ import me.majhrs16.suite.api.discord.DiscordSettings;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
@@ -22,11 +23,13 @@ import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
 import me.majhrs16.suite.api.sync.SyncValueType;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Neutral Discord edge.
@@ -402,6 +405,7 @@ public final class DiscordSink implements SyncSink {
         public void onMessage(DiscordMessage message) {
             SyncListener current = listener;
             if (current == null) {
+                logger.warn("Discord inbound message rejected: no listener registered");
                 return;
             }
             Message incoming = Message.builder()
@@ -409,8 +413,29 @@ public final class DiscordSink implements SyncSink {
                 .direction(Direction.others())
                 .text(message.content())
                 .channel("discord")
+                .origin(new MessageOrigin(name(), remoteMessageId(message), null))
                 .build();
-            current.onMessage(DiscordSink.this, incoming);
+            SyncResult result = current.onMessage(DiscordSink.this, incoming);
+            if (result == null || !result.isOk()) {
+                logger.warn("Discord inbound message rejected: "
+                    + (result == null ? "no result" : result));
+            }
+        }
+
+        private UUID remoteMessageId(DiscordMessage message) {
+            String raw = message.messageId();
+            if (raw != null && !raw.isBlank()) {
+                try {
+                    return UUID.fromString(raw);
+                } catch (IllegalArgumentException notUuid) {
+                    return UUID.nameUUIDFromBytes(
+                        ("discord:" + raw).getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            return UUID.nameUUIDFromBytes(
+                ("discord:missing-id:" + message.channelId() + ":"
+                    + message.author() + ":" + message.content())
+                    .getBytes(StandardCharsets.UTF_8));
         }
 
         @Override

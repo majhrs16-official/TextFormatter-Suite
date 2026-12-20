@@ -410,6 +410,34 @@ class PipelineEngineTest {
         assertEquals("ambiguous output backend 'discord': extra, sync", error.detail());
     }
 
+    @Test
+    void terminalPostStageErrorIsCountedAsFailure() {
+        PipelineStage sync = new BaseStage("sync") {
+            @Override
+            public Set<PipelineScope> scopes() {
+                return Set.of(PipelineScope.MESSAGE_POST);
+            }
+
+            @Override
+            public boolean ownsOutput(String candidate) {
+                return candidate != null;
+            }
+
+            @Override
+            public StageResult afterMessage(PipelineMessage message, PipelineContext context) {
+                return StageResult.error(message, "NO_LOCAL_BACKEND");
+            }
+        };
+
+        PipelineOutcome outcome = engine(
+                PipelinePlan.of(List.of("sync"), 1L),
+                List.of(new ResolvedStage("sync", "sync-bus", sync))).dispatch(message());
+
+        assertEquals(1, outcome.failed(),
+                "a terminal post-stage error must produce an explicit failed counter for NACK");
+        assertEquals(0, outcome.delivered());
+    }
+
     private static PipelineStage owningStage(String id, String backend, AtomicInteger runs) {
         return new BaseStage(id) {
             @Override

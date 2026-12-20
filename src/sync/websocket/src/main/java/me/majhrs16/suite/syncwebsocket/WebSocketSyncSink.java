@@ -1,6 +1,7 @@
 package me.majhrs16.suite.syncwebsocket;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.metrics.Metrics;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.PluginLogger;
@@ -810,12 +811,21 @@ public final class WebSocketSyncSink implements SyncSink {
         }
 
         private void handleInboundMessage(WebSocket conn, JsonObject json) {
-            if (listener == null) return;
+            if (listener == null) {
+                conn.send(createError("No inbound listener registered"));
+                return;
+            }
 
             try {
                 String jsonMessage = json.get("message").getAsString();
-                Message message = MessageCodec.fromJson(jsonMessage);
-                listener.onMessage(WebSocketSyncSink.this, message);
+                Message decoded = MessageCodec.fromJson(jsonMessage);
+                Message message = decoded.withOrigin(
+                    new MessageOrigin(name(), decoded.id(), null));
+                SyncResult result = listener.onMessage(WebSocketSyncSink.this, message);
+                if (result == null || !result.isOk()) {
+                    conn.send(createError("Inbound message rejected: "
+                        + (result == null ? "no result" : result)));
+                }
             } catch (Exception e) {
                 logger.error("Failed to process inbound message", e);
                 conn.send(createError("Failed to process message: " + e.getMessage()));

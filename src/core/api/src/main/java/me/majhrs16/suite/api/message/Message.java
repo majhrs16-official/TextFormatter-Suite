@@ -40,6 +40,7 @@ public final class Message {
     private final String channel;
     private final long sleepMillis;
     private final OutputPlan outputPlan;
+    private final MessageOrigin origin;
 
     private Message(Builder builder) {
         this.id = builder.id != null ? builder.id : UUID.randomUUID();
@@ -61,6 +62,7 @@ public final class Message {
         this.sleepMillis = builder.sleepMillis;
         this.outputPlan = builder.outputPlan != null
                 ? builder.outputPlan : OutputPlan.inherit();
+        this.origin = builder.origin;
     }
 
     public UUID id() {
@@ -148,6 +150,15 @@ public final class Message {
         return outputPlan;
     }
 
+    /**
+     * Provenance of a message that entered through an external sync connector.
+     *
+     * @return the immutable origin, or {@code null} for a local message
+     */
+    public MessageOrigin origin() {
+        return origin;
+    }
+
     /** The first text of the first message; convenience for scripting. */
     public String text() {
         return messages.isEmpty() ? "" : messages.text(0);
@@ -225,6 +236,10 @@ public final class Message {
 
     public Message withOutputPlan(OutputPlan outputPlan) {
         return toBuilder().outputPlan(outputPlan).build();
+    }
+
+    public Message withOrigin(MessageOrigin origin) {
+        return toBuilder().origin(origin).build();
     }
 
     public Message clone() {
@@ -315,6 +330,7 @@ public final class Message {
         private String channel;
         private long sleepMillis;
         private OutputPlan outputPlan;
+        private MessageOrigin origin;
 
         public Builder() {
         }
@@ -338,6 +354,7 @@ public final class Message {
             this.channel = original.channel;
             this.sleepMillis = original.sleepMillis;
             this.outputPlan = original.outputPlan;
+            this.origin = original.origin;
         }
 
         public Builder id(UUID id) {
@@ -443,6 +460,11 @@ public final class Message {
             return this;
         }
 
+        public Builder origin(MessageOrigin origin) {
+            this.origin = origin;
+            return this;
+        }
+
         public Builder from(Message message) {
             if (message == null) return this;
             this.id = message.id;
@@ -463,6 +485,7 @@ public final class Message {
             this.channel = message.channel;
             this.sleepMillis = message.sleepMillis;
             this.outputPlan = message.outputPlan;
+            this.origin = message.origin;
             return this;
         }
 

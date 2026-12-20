@@ -1,6 +1,7 @@
 package me.majhrs16.suite.syncsocket;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.ActionKind;
@@ -205,8 +206,14 @@ public final class UdpSink implements SyncSink {
                 }
                 SyncListener currentListener = listener;
                 if (currentListener != null) {
-                    currentListener.onMessage(this, decoded);
-                    messagesDelivered.incrementAndGet();
+                    Message inbound = decoded.withOrigin(
+                        new MessageOrigin(name(), decoded.id(), null));
+                    SyncResult result = currentListener.onMessage(this, inbound);
+                    if (result != null && result.isOk()) {
+                        messagesDelivered.incrementAndGet();
+                    } else {
+                        messagesDropped.incrementAndGet();
+                    }
                 } else {
                     messagesDropped.incrementAndGet();
                 }

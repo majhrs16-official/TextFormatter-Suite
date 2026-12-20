@@ -107,8 +107,9 @@ class HttpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         HttpSink sink = new HttpSink("http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(me.majhrs16.suite.api.spi.SyncSink s, Message message) {
+            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncSink s, Message message) {
                 received.add(message);
+                return new SyncResult.Ok(null);
             }
             @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncSink s, String reason) {
             }
@@ -116,21 +117,50 @@ class HttpSinkTest {
         try {
             sink.start();
             String target = "http://localhost:" + sink.inboundPort() + "/hook";
-            HttpRequest request = HttpRequest.newBuilder(java.net.URI.create(target))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(
-                    MessageCodec.toJson(Message.builder()
+            Message outbound = Message.builder()
                         .sender(Actor.unknown("DiscordBot"))
                         .direction(Direction.others())
                         .text("desde fuera")
                         .channel("discord")
-                        .build()).toString()))
+                        .build();
+            HttpRequest request = HttpRequest.newBuilder(java.net.URI.create(target))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    MessageCodec.toJson(outbound).toString()))
                 .build();
             HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
 
             assertEquals(1, received.size());
             assertEquals("desde fuera", received.get(0).text());
             assertEquals("discord", received.get(0).channel());
+            assertEquals("http", received.get(0).origin().sinkBackend());
+            assertEquals(outbound.id(), received.get(0).origin().remoteMessageId());
+        } finally {
+            sink.stop();
+        }
+    }
+
+    @Test
+    void inboundEndpointReturnsNackStatusWhenPipelineRejects() throws Exception {
+        HttpSink sink = new HttpSink("http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);
+        sink.setListener(new SyncListener() {
+            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncSink s, Message message) {
+                return new SyncResult.HostFailure("local backend absent");
+            }
+            @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncSink s, String reason) { }
+        });
+        try {
+            sink.start();
+            HttpRequest request = HttpRequest.newBuilder(
+                    java.net.URI.create("http://localhost:" + sink.inboundPort() + "/hook"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(MessageCodec.toJson(
+                    Message.builder().text("rejected").channel("discord").build()).toString()))
+                .build();
+            HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+            assertTrue(response.statusCode() >= 500,
+                "NACK must surface as an explicit error status, got " + response.statusCode());
         } finally {
             sink.stop();
         }

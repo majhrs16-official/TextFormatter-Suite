@@ -1,6 +1,7 @@
 package me.majhrs16.suite.syncsocket;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.ActionKind;
@@ -221,9 +222,21 @@ public final class TcpSink implements SyncSink {
                         continue;
                     }
                     SyncListener currentListener = listener;
-                    if (currentListener != null) {
-                        currentListener.onMessage(this,
-                            me.majhrs16.suite.transport.MessageCodec.fromJsonString(line));
+                    if (currentListener == null) {
+                        // Without a listener the line protocol cannot report
+                        // ACK: close instead of pretending ingress succeeded.
+                        break;
+                    }
+                    Message decoded = me.majhrs16.suite.transport.MessageCodec
+                        .fromJsonString(line);
+                    Message inbound = decoded.withOrigin(
+                        new MessageOrigin(name(), decoded.id(), null));
+                    SyncResult result = currentListener.onMessage(this, inbound);
+                    if (result == null || !result.isOk()) {
+                        // The line protocol has no response frame: an
+                        // explicit failure closes the connection without
+                        // pretending delivery succeeded.
+                        break;
                     }
                 }
             } catch (SocketTimeoutException e) {

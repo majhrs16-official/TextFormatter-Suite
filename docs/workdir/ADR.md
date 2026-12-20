@@ -2177,7 +2177,7 @@ está probado E2E para ellos y su migración queda pendiente.
 
 ## ADR-045 — Ingreso sync genérico, origen y anti-eco
 
-**Estado:** Aceptada (2026-12-19), sin implementar. Enmienda ADR-036 y generaliza ADR-039.
+**Estado:** Aceptada e implementada (2026-12-19). Enmienda ADR-036 y generaliza ADR-039.
 
 **Decisión.** `SyncBus` ya es bidireccional (`SyncSink.setListener`/`SyncListener`/`setInboundListener`)
 y no se crea otra dirección. Todo ingreso construye `MessageOrigin(sinkBackend, remoteMessageId,

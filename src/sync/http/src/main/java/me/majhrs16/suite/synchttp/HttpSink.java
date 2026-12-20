@@ -1,6 +1,7 @@
 package me.majhrs16.suite.synchttp;
 
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
@@ -337,13 +338,60 @@ public final class HttpSink implements SyncSink {
             }
             
             SyncListener current = listener;
-            if (current != null) {
-                current.onMessage(this, me.majhrs16.suite.transport.MessageCodec.fromJson(body));
+            if (current == null) {
+                exchange.sendResponseHeaders(503, -1);
+                return;
             }
-            exchange.sendResponseHeaders(200, -1);
+            Message decoded;
+            try {
+                decoded = me.majhrs16.suite.transport.MessageCodec.fromJson(body);
+            } catch (RuntimeException invalid) {
+                exchange.sendResponseHeaders(400, -1);
+                return;
+            }
+            String sourceServer = exchange.getRequestHeaders().getFirst("X-Source-Server");
+            if (sourceServer != null && sourceServer.isBlank()) {
+                sourceServer = null;
+            }
+            Message inbound = decoded.withOrigin(
+                new MessageOrigin(name(), decoded.id(), sourceServer));
+            SyncResult result = current.onMessage(this, inbound);
+            if (result == null) {
+                result = new SyncResult.HostFailure(
+                    "inbound listener returned no result");
+            }
+            exchange.sendResponseHeaders(statusFor(result), -1);
         } finally {
             exchange.close();
         }
+    }
+
+    private static int statusFor(SyncResult result) {
+        if (result.isOk()) {
+            return 200;
+        }
+        if (result instanceof SyncResult.Denied) {
+            return 403;
+        }
+        if (result instanceof SyncResult.InvalidArgument) {
+            return 400;
+        }
+        if (result instanceof SyncResult.NotFound) {
+            return 404;
+        }
+        if (result instanceof SyncResult.Unsupported) {
+            return 501;
+        }
+        if (result instanceof SyncResult.Conflict) {
+            return 409;
+        }
+        if (result instanceof SyncResult.RateLimited) {
+            return 429;
+        }
+        if (result instanceof SyncResult.Timeout) {
+            return 504;
+        }
+        return 503;
     }
     
     private boolean authenticate(HttpExchange exchange, String body) {

@@ -1,6 +1,8 @@
 package me.majhrs16.suite.syncbus;
 
+import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.iflow.TlvCodec;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
@@ -121,6 +123,8 @@ public final class DefaultSyncBus implements SyncBus {
 
     // Deduplication
     private final ConcurrentMap<String, Long> sentMessageIds = new ConcurrentHashMap<>();
+    private final ConcurrentMap<InboundDedupKey, Long> inboundMessageIds =
+            new ConcurrentHashMap<>();
     private ScheduledFuture<?> dedupCleanupTask;
 
     // Lifecycle
@@ -237,29 +241,53 @@ public final class DefaultSyncBus implements SyncBus {
     /**
      * Reserves the dedup slot for one emission.
      *
+     * <p>Local messages keep their message-id key. Messages carrying an origin
+     * are keyed by origin identity and target world; otherwise a legitimate
+     * repeat for another world would be suppressed by the local message id.</p>
+     *
      * @return the timestamp stored for this emission, or {@code null} when the
      *         message is a duplicate inside the active window
      */
     private Long reserveEmission(Message message) {
-        String msgId = message.id().toString();
+        String key = emissionDedupKey(message);
         long now = System.currentTimeMillis();
 
-        Long previousTime = sentMessageIds.putIfAbsent(msgId, now);
+        Long previousTime = sentMessageIds.putIfAbsent(key, now);
         if (previousTime != null && (now - previousTime) < DEDUP_WINDOW_MS) {
             totalDeduped.incrementAndGet();
-            logger.debug("SyncBus: deduplicated message " + msgId);
+            logger.debug("SyncBus: deduplicated message " + key);
             return null;
         }
         if (previousTime != null) {
             // Expired dedup entry: refresh the window for this emission.
-            sentMessageIds.put(msgId, now);
+            sentMessageIds.put(key, now);
         }
         return now;
     }
 
+    private static String emissionDedupKey(Message message) {
+        MessageOrigin origin = message.origin();
+        if (origin == null) {
+            return message.id().toString();
+        }
+        return "origin|" + origin.sinkBackend()
+                + "|" + (origin.sourceServer() == null ? "" : origin.sourceServer())
+                + "|" + origin.remoteMessageId()
+                + "|" + worldScope(message);
+    }
+
+    private static String worldScope(Message message) {
+        Direction direction = message.direction();
+        if (direction != null && direction.kind() == Direction.Kind.WORLD) {
+            String world = direction.qualifier();
+            return "world:" + (world == null ? "" : world);
+        }
+        return "no-world";
+    }
+
     /** Releases a reservation no sink accepted, so the emission can be retried. */
     private void releaseEmission(Message message, long stamp) {
-        sentMessageIds.remove(message.id().toString(), stamp);
+        sentMessageIds.remove(emissionDedupKey(message), stamp);
         logger.warn("SyncBus: broadcast accepted by no sink; message "
                 + message.id() + " was not delivered");
     }
@@ -292,8 +320,8 @@ public final class DefaultSyncBus implements SyncBus {
         // Set up listener for inbound messages
         sink.setListener(new SyncListener() {
             @Override
-            public void onMessage(SyncSink s, Message message) {
-                onInboundMessage(s, message);
+            public SyncResult onMessage(SyncSink s, Message message) {
+                return onInboundMessage(s, message);
             }
 
             @Override
@@ -596,7 +624,8 @@ public final class DefaultSyncBus implements SyncBus {
         Objects.requireNonNull(message, "message");
         Objects.requireNonNull(mode, "mode");
         if (backends.isEmpty()) {
-            return List.of();
+            throw new IllegalArgumentException(
+                    "directed delivery requires at least one backend");
         }
 
         return dispatchDirected(backends, mode,
@@ -656,7 +685,8 @@ public final class DefaultSyncBus implements SyncBus {
         Objects.requireNonNull(envelope, "envelope");
         Objects.requireNonNull(mode, "mode");
         if (backends.isEmpty()) {
-            return List.of();
+            throw new IllegalArgumentException(
+                    "directed delivery requires at least one backend");
         }
 
         return dispatchDirected(backends, mode,
@@ -1398,20 +1428,90 @@ public final class DefaultSyncBus implements SyncBus {
         return ctx == null ? 0 : ctx.queue.size();
     }
 
-    private void onInboundMessage(SyncSink sink, Message message) {
-        SyncListener listener = inboundListener;
-        if (listener != null) {
-            try {
-                listener.onMessage(sink, message);
-            } catch (Exception e) {
-                logger.error("SyncBus: inbound listener error for sink '" + sink.name() + "': " + e.getMessage(), e);
-            }
+    private SyncResult onInboundMessage(SyncSink sink, Message message) {
+        if (sink == null) {
+            return new SyncResult.InvalidArgument("inbound sink must not be null");
         }
+        if (message == null) {
+            return new SyncResult.InvalidArgument(
+                    "inbound message from sink '" + sink.name() + "' must not be null");
+        }
+        MessageOrigin origin = message.origin();
+        if (origin == null) {
+            return new SyncResult.InvalidArgument(
+                    "inbound message from sink '" + sink.name()
+                            + "' has no MessageOrigin");
+        }
+        if (!sink.name().equals(origin.sinkBackend())) {
+            return new SyncResult.InvalidArgument(
+                    "inbound origin sinkBackend '" + origin.sinkBackend()
+                            + "' does not match sink '" + sink.name() + "'");
+        }
+
+        SyncListener listener = inboundListener;
+        if (listener == null) {
+            return new SyncResult.HostFailure(
+                    "no inbound listener registered; sink '" + sink.name()
+                            + "' cannot enter the pipeline");
+        }
+
+        boolean dedupEnabled = sink.deliverySemantics() != SyncSink.DeliverySemantics.BEST_EFFORT;
+        InboundDedupKey dedupKey = dedupEnabled
+                ? new InboundDedupKey(sink.name(), origin.sourceServer(),
+                        origin.remoteMessageId(), worldScope(message))
+                : null;
+        Long stamp = dedupKey == null ? null : reserveInbound(dedupKey);
+        if (dedupKey != null && stamp == null) {
+            return new SyncResult.Ok(Map.of("deduplicated", true));
+        }
+
+        try {
+            SyncResult result = listener.onMessage(sink, message);
+            if (result == null) {
+                releaseInbound(dedupKey, stamp);
+                return new SyncResult.HostFailure(
+                        "inbound listener returned no result for sink '" + sink.name() + "'");
+            }
+            if (!result.isOk()) {
+                releaseInbound(dedupKey, stamp);
+            }
+            return result;
+        } catch (Exception e) {
+            releaseInbound(dedupKey, stamp);
+            logger.error("SyncBus: inbound listener error for sink '" + sink.name()
+                    + "': " + e.getMessage(), e);
+            return new SyncResult.HostFailure(describe(e));
+        }
+    }
+
+    private Long reserveInbound(InboundDedupKey key) {
+        long now = System.currentTimeMillis();
+        Long previous = inboundMessageIds.putIfAbsent(key, now);
+        if (previous != null && (now - previous) < DEDUP_WINDOW_MS) {
+            totalDeduped.incrementAndGet();
+            logger.debug("SyncBus: deduplicated inbound message " + key);
+            return null;
+        }
+        if (previous != null) {
+            inboundMessageIds.put(key, now);
+        }
+        return now;
+    }
+
+    private void releaseInbound(InboundDedupKey key, Long stamp) {
+        if (key != null && stamp != null) {
+            inboundMessageIds.remove(key, stamp);
+        }
+    }
+
+    private record InboundDedupKey(String sinkBackend, String sourceServer,
+                                   java.util.UUID remoteMessageId, String worldScope) {
     }
 
     private void cleanupDedupCache() {
         long cutoff = System.currentTimeMillis() - DEDUP_WINDOW_MS;
         sentMessageIds.entrySet().removeIf(entry -> entry.getValue() < cutoff);
+        inboundMessageIds.entrySet().removeIf(entry -> entry.getValue() < cutoff);
         // Prevent unbounded growth
         if (sentMessageIds.size() > DEDUP_MAX_ENTRIES) {
             // Remove oldest entries
@@ -1419,6 +1519,12 @@ public final class DefaultSyncBus implements SyncBus {
                 .sorted(Map.Entry.comparingByValue())
                 .limit(sentMessageIds.size() - DEDUP_MAX_ENTRIES / 2)
                 .forEach(e -> sentMessageIds.remove(e.getKey()));
+        }
+        if (inboundMessageIds.size() > DEDUP_MAX_ENTRIES) {
+            inboundMessageIds.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .limit(inboundMessageIds.size() - DEDUP_MAX_ENTRIES / 2)
+                .forEach(e -> inboundMessageIds.remove(e.getKey()));
         }
     }
 

@@ -40,7 +40,7 @@ public interface SyncSink {
 
     /** Ordering guarantee for this sink. */
     enum Ordering {
-        /** No ordering guarantee. */
+        /** No ordering guarantee: no FIFO promise per destination, channel or server. */
         NONE,
         /** Messages delivered in send order per channel. */
         PER_CHANNEL,
@@ -164,6 +164,14 @@ public interface SyncSink {
 
     /** @return ordering guarantee for this transport. */
     Ordering ordering();
+
+    /**
+     * @return whether this sink delivers to the local Minecraft chat through
+     *         the host {@code LocalDelivery} port
+     */
+    default boolean localDelivery() {
+        return false;
+    }
 
     /** Connects to the remote and arms the inbound listener. */
     void start() throws Exception;

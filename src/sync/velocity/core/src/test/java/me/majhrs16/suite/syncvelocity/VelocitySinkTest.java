@@ -153,7 +153,11 @@ class VelocitySinkTest {
         connection.inbound(valid);
 
         assertEquals(1, listener.messages.size());
+        assertEquals("velocity", listener.messages.get(0).origin().sinkBackend());
+        assertTrue(listener.messages.get(0).origin().remoteMessageId() != null);
         assertEquals(1, sink.getMessagesReceived());
+        assertEquals(me.majhrs16.suite.api.spi.SyncSink.Ordering.NONE, sink.ordering(),
+            "Velocity federation never promises FIFO ordering");
 
         byte[] invalid = payload(chatMessage("forged"), "wrong-secret");
         connection.inbound(invalid);
@@ -622,8 +626,9 @@ class VelocitySinkTest {
         private final List<Message> messages = new ArrayList<>();
 
         @Override
-        public void onMessage(me.majhrs16.suite.api.spi.SyncSink source, Message message) {
+        public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncSink source, Message message) {
             messages.add(message);
+            return new SyncResult.Ok(null);
         }
 
         @Override

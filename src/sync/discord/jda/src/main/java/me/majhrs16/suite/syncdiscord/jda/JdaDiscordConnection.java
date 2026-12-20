@@ -433,7 +433,8 @@ public final class JdaDiscordConnection implements DiscordConnection {
                 return;
             }
             current.onMessage(new DiscordMessage(
-                event.getAuthor().getEffectiveName(), content, channelId));
+                event.getAuthor().getEffectiveName(), content, channelId,
+                event.getMessageId()));
         }
     }
 }

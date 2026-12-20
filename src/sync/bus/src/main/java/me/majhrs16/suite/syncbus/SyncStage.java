@@ -1,6 +1,9 @@
 package me.majhrs16.suite.syncbus;
 
+import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
+import me.majhrs16.suite.api.pipeline.DeliverySummary;
 import me.majhrs16.suite.api.pipeline.OutputOutcome;
 import me.majhrs16.suite.api.pipeline.OutputPlan;
 import me.majhrs16.suite.api.pipeline.PipelineContext;
@@ -9,10 +12,12 @@ import me.majhrs16.suite.api.pipeline.PipelineScope;
 import me.majhrs16.suite.api.pipeline.PipelineStage;
 import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.spi.SyncBus;
+import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -27,6 +32,15 @@ import java.util.Set;
  * targets this stage owns, in declaration order, and reports one
  * {@link OutputOutcome} per target; an inherited plan keeps the existing
  * broadcast-to-all behaviour.</p>
+ *
+ * <p>An inbound message with an {@link MessageOrigin} follows the anti-echo
+ * path: the origin sink is excluded from every effective target list, the local
+ * platform backend is forced even when the declared outputs do not mention it,
+ * and delivery always uses {@link SyncBus#deliverTo(List,
+ * DeliveryEnvelope, me.majhrs16.suite.api.pipeline.ParallelMode)} with an
+ * explicit non-empty list. A missing local backend, an empty effective list or
+ * a failed local outcome is an explicit error; a partial external fan-out never
+ * fabricates local success.</p>
  *
  * <p>The stage does not alter the message. A sink failure is the bus's
  * responsibility, is exposed in the aggregate result and never stops the rest
@@ -63,6 +77,10 @@ public final class SyncStage implements PipelineStage {
         DeliveryEnvelope envelope = new DeliveryEnvelope(
                 message.message(), message.deliveries());
         OutputPlan outputs = context.outputs();
+        MessageOrigin origin = message.message().origin();
+        if (origin != null) {
+            return afterOriginMessage(message, context, envelope, outputs, origin);
+        }
         if (!outputs.declared()) {
             List<SyncResult> results = bus.deliver(envelope);
             List<SyncSurface> surfaces = List.copyOf(bus.surfaces());
@@ -110,6 +128,129 @@ public final class SyncStage implements PipelineStage {
         return any
                 ? StageResult.continueWith(message, outcomes)
                 : StageResult.notApplicable(message, outcomes);
+    }
+
+    private StageResult afterOriginMessage(PipelineMessage message,
+                                           PipelineContext context,
+                                           DeliveryEnvelope envelope,
+                                           OutputPlan outputs,
+                                           MessageOrigin origin) {
+        List<String> registered = registeredBackends();
+        Set<String> localNames = localBackends();
+        String originBackend = origin.sinkBackend();
+
+        List<String> forcedLocal = registered.stream()
+                .filter(localNames::contains)
+                .filter(backend -> !backend.equals(originBackend))
+                .toList();
+        if (forcedLocal.isEmpty()) {
+            String detail = "NO_LOCAL_BACKEND";
+            context.logger().debug("sync stage: inbound message from '" + originBackend
+                    + "' cannot be delivered: " + detail);
+            return StageResult.error(message, detail);
+        }
+
+        boolean suppressed = false;
+        List<String> normalTargets = new ArrayList<>();
+        if (outputs.declared()) {
+            for (String target : syncTargets(outputs.targets())) {
+                String backend = OutputPlan.backend(target);
+                if (!ownsOutput(backend)) {
+                    continue;
+                }
+                if (backend.equals(originBackend)) {
+                    suppressed = true;
+                    continue;
+                }
+                if (!normalTargets.contains(backend)) {
+                    normalTargets.add(backend);
+                }
+            }
+        } else {
+            for (String backend : registered) {
+                if (backend.equals(originBackend)) {
+                    suppressed = true;
+                    continue;
+                }
+                if (!normalTargets.contains(backend)) {
+                    normalTargets.add(backend);
+                }
+            }
+        }
+
+        LinkedHashSet<String> effectiveSet = new LinkedHashSet<>(forcedLocal);
+        effectiveSet.addAll(normalTargets);
+        List<String> effective = effectiveSet.stream()
+                .filter(backend -> !backend.equals(originBackend))
+                .toList();
+        if (effective.isEmpty()) {
+            context.logger().debug("sync stage: empty effective destination list for origin '"
+                    + originBackend + "'");
+            return StageResult.error(message, "NO_LOCAL_BACKEND");
+        }
+
+        List<SyncResult> results = bus.deliverTo(effective, envelope, outputs.parallel());
+        List<OutputOutcome> outcomes = new ArrayList<>(effective.size());
+        boolean localOk = false;
+        boolean localFailed = false;
+        for (int index = 0; index < effective.size(); index++) {
+            String backend = effective.get(index);
+            SyncResult result = index < results.size()
+                    ? results.get(index)
+                    : new SyncResult.HostFailure(
+                            "sync bus returned no result for target 'sync." + backend + "'");
+            if (result == null) {
+                result = new SyncResult.HostFailure(
+                        "sync bus returned null for target 'sync." + backend + "'");
+            }
+            outcomes.add(new OutputOutcome(OutputPlan.NAMESPACE + "." + backend, result));
+            if (localNames.contains(backend)) {
+                if (isSuccessfulLocal(result)) {
+                    localOk = true;
+                } else {
+                    localFailed = true;
+                }
+            } else if (!result.isOk()) {
+                context.logger().debug("sync egress target '" + backend
+                        + "' did not deliver the message: " + result);
+            }
+        }
+
+        if (localFailed || !localOk) {
+            context.logger().debug("sync stage: local delivery failed or missing for origin '"
+                    + originBackend + "'");
+            return new StageResult(StageResult.Kind.ERROR, message,
+                    "DELIVERY_FAILED", outcomes);
+        }
+        String detail = suppressed ? "origin-backend-suppressed" : null;
+        return new StageResult(StageResult.Kind.CONTINUE, message, detail, outcomes);
+    }
+
+    private static boolean isSuccessfulLocal(SyncResult result) {
+        if (!(result instanceof SyncResult.Ok ok)) {
+            return false;
+        }
+        if (ok.value() instanceof DeliverySummary summary) {
+            return summary.failed() == 0 && summary.discarded() == 0;
+        }
+        return true;
+    }
+
+    private List<String> registeredBackends() {
+        return bus.surfaces().stream()
+                .map(SyncSurface::backend)
+                .distinct()
+                .toList();
+    }
+
+    private Set<String> localBackends() {
+        Set<String> local = new LinkedHashSet<>();
+        for (SyncSink sink : bus.sinks()) {
+            if (sink.localDelivery()) {
+                local.add(sink.name());
+            }
+        }
+        return local;
     }
 
     /** @return declared {@code sync.<backend>} targets, in order */

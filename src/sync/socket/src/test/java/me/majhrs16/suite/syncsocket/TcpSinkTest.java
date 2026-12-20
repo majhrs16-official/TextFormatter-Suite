@@ -77,7 +77,10 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            received.add(message);
+            return new SyncResult.Ok(null);
+        }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });
         sink.start();
@@ -96,6 +99,8 @@ class TcpSinkTest {
             assertEquals(1, received.size());
             assertEquals("desde red", received.get(0).text());
             assertEquals("tcp", received.get(0).channel());
+            assertEquals("tcp", received.get(0).origin().sinkBackend());
+            assertTrue(received.get(0).origin().remoteMessageId() != null);
         } finally {
             sink.stop();
         }
@@ -239,7 +244,10 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, port);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            received.add(message);
+            return new SyncResult.Ok(null);
+        }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });
         try {
@@ -277,9 +285,10 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
                 received.add(message);
                 delivered.countDown();
+                return new SyncResult.Ok(null);
             }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });

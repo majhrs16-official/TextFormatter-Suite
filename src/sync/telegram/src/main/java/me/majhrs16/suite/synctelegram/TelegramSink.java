@@ -2,6 +2,7 @@ package me.majhrs16.suite.synctelegram;
 
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.ActionKind;
@@ -18,6 +19,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Telegram Bot API edge. Outbound posts {@code sendMessage} to the bot API;
@@ -180,33 +183,49 @@ public final class TelegramSink implements SyncSink {
         for (int i = 0; i < updates.length(); i++) {
             JSONObject update = updates.getJSONObject(i);
             long updateId = update.getLong("update_id");
-            lastUpdateId = Math.max(lastUpdateId, updateId);
             JSONObject message = update.optJSONObject("message");
             if (message == null) {
+                lastUpdateId = Math.max(lastUpdateId, updateId);
                 continue;
             }
             long fromChat = message.optJSONObject("chat") != null
                 ? message.getJSONObject("chat").optLong("id", 0)
                 : 0;
             if (fromChat != chatId) {
+                lastUpdateId = Math.max(lastUpdateId, updateId);
                 continue;
             }
             String text = message.optString("text", "");
             if (text.isBlank()) {
+                lastUpdateId = Math.max(lastUpdateId, updateId);
                 continue;
             }
             String from = message.optJSONObject("from") != null
                 ? message.getJSONObject("from").optString("first_name", "Telegram")
                 : "Telegram";
             SyncListener current = listener;
-            if (current != null) {
-                current.onMessage(this, Message.builder()
-                    .sender(Actor.unknown(from))
-                    .text(text)
-                    .channel("telegram")
-                    .build());
-                delivered++;
+            if (current == null) {
+                throw new IllegalStateException(
+                    "telegram inbound message rejected: no listener registered");
             }
+            UUID remoteId = UUID.nameUUIDFromBytes(
+                ("telegram:" + updateId + ":"
+                    + message.optLong("message_id", 0))
+                    .getBytes(StandardCharsets.UTF_8));
+            Message incoming = Message.builder()
+                .sender(Actor.unknown(from))
+                .text(text)
+                .channel("telegram")
+                .origin(new MessageOrigin(name(), remoteId, null))
+                .build();
+            SyncResult result = current.onMessage(this, incoming);
+            if (result == null || !result.isOk()) {
+                throw new IllegalStateException(
+                    "telegram inbound message rejected: "
+                        + (result == null ? "no result" : result));
+            }
+            lastUpdateId = Math.max(lastUpdateId, updateId);
+            delivered++;
         }
         return delivered;
     }

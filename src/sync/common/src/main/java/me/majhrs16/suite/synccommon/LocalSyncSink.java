@@ -330,6 +330,11 @@ public final class LocalSyncSink implements SyncSink {
     }
 
     @Override
+    public boolean localDelivery() {
+        return true;
+    }
+
+    @Override
     public void start() {
         // No connection to open: the local port is resolved per delivery.
     }

@@ -4,6 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
@@ -98,6 +99,18 @@ class HttpSinkIntegrationTest {
             .build();
     }
 
+    private static SyncListener acceptingListener() {
+        return new SyncListener() {
+            @Override
+            public SyncResult onMessage(SyncSink sink, Message message) {
+                return new SyncResult.Ok(null);
+            }
+            @Override
+            public void onDisconnect(SyncSink sink, String reason) {
+            }
+        };
+    }
+
     @Test
     @DisplayName("start/stop lifecycle funciona correctamente")
     void lifecycleStartStop() throws Exception {
@@ -187,16 +200,18 @@ class HttpSinkIntegrationTest {
 
         sink.setListener(new SyncListener() {
             @Override
-            public void onMessage(SyncSink s, Message message) {
+            public SyncResult onMessage(SyncSink s, Message message) {
                 received.set(message);
                 latch.countDown();
+                return new SyncResult.Ok(null);
             }
             @Override
             public void onDisconnect(SyncSink s, String reason) {}
         });
 
         int port = sink.inboundPort();
-        String json = MessageCodec.toJson(chatMessage(STEVE, "inbound test")).toString();
+        Message outbound = chatMessage(STEVE, "inbound test");
+        String json = MessageCodec.toJson(outbound).toString();
 
         HttpClient client = HttpClient.newHttpClient();
         HttpRequest request = HttpRequest.newBuilder()
@@ -215,6 +230,9 @@ class HttpSinkIntegrationTest {
         assertThat(receivedMsg).isNotNull();
         assertThat(receivedMsg.text()).isEqualTo("inbound test");
         assertThat(receivedMsg.sender().name()).isEqualTo("Steve");
+        assertThat(receivedMsg.origin()).isNotNull();
+        assertThat(receivedMsg.origin().sinkBackend()).isEqualTo("http");
+        assertThat(receivedMsg.origin().remoteMessageId()).isEqualTo(outbound.id());
 
         sink.stop();
     }
@@ -290,6 +308,7 @@ class HttpSinkIntegrationTest {
             "secret-token", // auth token
             null
         );
+        authSink.setListener(acceptingListener());
 
         wireMock.stubFor(post(urlEqualTo("/webhook"))
             .willReturn(aResponse().withStatus(200)));
@@ -333,6 +352,7 @@ class HttpSinkIntegrationTest {
     @Test
     @DisplayName("protección contra replay con nonce/timestamp")
     void replayProtection() throws Exception {
+        sink.setListener(acceptingListener());
         sink.start();
 
         int port = sink.inboundPort();
@@ -380,6 +400,7 @@ class HttpSinkIntegrationTest {
             null, // no bearer token
             hmacSecret
         );
+        hmacSink.setListener(acceptingListener());
 
         wireMock.stubFor(post(urlEqualTo("/webhook"))
             .willReturn(aResponse().withStatus(200)));

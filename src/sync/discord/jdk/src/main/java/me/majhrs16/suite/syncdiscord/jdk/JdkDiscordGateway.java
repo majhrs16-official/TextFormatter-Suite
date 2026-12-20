@@ -145,7 +145,9 @@ public final class JdkDiscordGateway implements AutoCloseable {
         if (content.isBlank()) {
             return;
         }
-        listener.onMessage(new DiscordMessage(name, content, data.optLong("channel_id", 0)));
+        listener.onMessage(new DiscordMessage(name, content,
+            data.optLong("channel_id", 0),
+            data.has("id") && !data.isNull("id") ? data.optString("id") : null));
     }
 
     private void startHeartbeat(int interval) {

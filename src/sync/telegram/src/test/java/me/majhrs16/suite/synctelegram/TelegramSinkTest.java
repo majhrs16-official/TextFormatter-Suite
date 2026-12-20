@@ -161,7 +161,10 @@ class TelegramSinkTest {
         TelegramSink sink = sink(transport);
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            received.add(message);
+            return new SyncResult.Ok(null);
+        }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });
 
@@ -171,6 +174,8 @@ class TelegramSinkTest {
         assertEquals("hola red", received.get(0).text());
         assertEquals("ALEX", received.get(0).sender().name());
         assertEquals("telegram", received.get(0).channel());
+        assertEquals("telegram", received.get(0).origin().sinkBackend());
+        assertTrue(received.get(0).origin().remoteMessageId() != null);
 
         transport.getResponse = "{\"ok\":true,\"result\":[]}";
         sink.poll();
@@ -191,13 +196,36 @@ class TelegramSinkTest {
         TelegramSink sink = sink(transport);
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            received.add(message);
+            return new SyncResult.Ok(null);
+        }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });
 
         int delivered = sink.poll();
         assertEquals(0, delivered);
         assertTrue(received.isEmpty());
+    }
+
+    @Test
+    void failedIngressFromListenerNacksExplicitlyAndDoesNotAdvanceOffset() {
+        StubTransport transport = new StubTransport();
+        transport.getResponse = """
+            {"ok":true,"result":[
+              {"update_id":30,"message":{"message_id":9,"from":{"id":7,"first_name":"ALEX"},
+                "chat":{"id":12345},"text":"hola red"}}
+            ]}""";
+        TelegramSink sink = sink(transport);
+        sink.setListener(new SyncListener() {
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+                return new SyncResult.HostFailure("pipeline not ready");
+            }
+            @Override public void onDisconnect(SyncSink s, String reason) { }
+        });
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, sink::poll);
+        assertTrue(failure.getMessage().contains("rejected"), failure.getMessage());
     }
 
     @Test

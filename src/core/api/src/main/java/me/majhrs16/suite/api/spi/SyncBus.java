@@ -164,6 +164,7 @@ public interface SyncBus extends AutoCloseable {
      * @param message the message to send, must not be null
      * @param mode finalization mode; {@code INHERIT} uses the parallel default
      * @return one result per requested backend, in the same order
+     * @throws IllegalArgumentException when {@code backends} is empty
      */
     List<SyncResult> sendTo(List<String> backends, Message message, ParallelMode mode);
 
@@ -201,6 +202,7 @@ public interface SyncBus extends AutoCloseable {
      * @param envelope rendered units and their original message
      * @param mode finalization mode; {@code INHERIT} uses the parallel default
      * @return one result per requested backend, in the same order
+     * @throws IllegalArgumentException when {@code backends} is empty
      */
     List<SyncResult> deliverTo(List<String> backends, DeliveryEnvelope envelope,
                                ParallelMode mode);
@@ -208,12 +210,16 @@ public interface SyncBus extends AutoCloseable {
     /**
      * Sets the inbound listener that receives messages from all sinks.
      * <p>
-     * The listener is called when any sink receives an inbound message.
-     * It should route the message through the engine's normal pipeline
-     * (iFlow router, formatter, etc.).
+     * The listener is called with the sink and message, and its explicit
+     * {@link SyncListener#onMessage(SyncSink, Message)} result is returned to
+     * the connector for ACK/NACK. Inbound messages must carry a
+     * {@link Message#origin()}: the bus rejects missing or mismatched origins,
+     * deduplicates by origin identity and target world when the sink supports
+     * it (falling back to the explicit backend scope when no world is set), and
+     * releases a failed reservation so the origin can retry.
      * </p>
      *
-     * @param listener the inbound listener, or null to disable
+     * @param listener the inbound listener, or null to reject ingress explicitly
      */
     void setInboundListener(SyncListener listener);
 

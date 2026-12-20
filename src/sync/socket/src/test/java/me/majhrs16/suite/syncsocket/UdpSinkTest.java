@@ -70,7 +70,10 @@ class UdpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         UdpSink sink = new UdpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) { received.add(message); }
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            received.add(message);
+            return new SyncResult.Ok(null);
+        }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });
         sink.start();
@@ -90,6 +93,8 @@ class UdpSinkTest {
             assertEquals(1, received.size());
             assertEquals("por datagrama", received.get(0).text());
             assertEquals("udp", received.get(0).channel());
+            assertEquals("udp", received.get(0).origin().sinkBackend());
+            assertTrue(received.get(0).origin().remoteMessageId() != null);
         } finally {
             sink.stop();
         }
@@ -187,9 +192,10 @@ class UdpSinkTest {
         try (DatagramSocket remote = new DatagramSocket(0)) {
             UdpSink sink = new UdpSink("localhost", remote.getLocalPort(), 0);
             sink.setListener(new SyncListener() {
-                @Override public void onMessage(SyncSink s, Message message) {
+                @Override public SyncResult onMessage(SyncSink s, Message message) {
                     received.add(message);
                     delivered.countDown();
+                    return new SyncResult.Ok(null);
                 }
                 @Override public void onDisconnect(SyncSink s, String reason) { }
             });
@@ -257,9 +263,10 @@ class UdpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         UdpSink sink = new UdpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public void onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncSink s, Message message) {
                 received.add(message);
                 delivered.countDown();
+                return new SyncResult.Ok(null);
             }
             @Override public void onDisconnect(SyncSink s, String reason) { }
         });

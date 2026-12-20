@@ -170,12 +170,16 @@ public final class PipelineEngine implements AutoCloseable {
         outputResults.addAll(pre.outputs());
         outputResults.addAll(counters.outputs);
         outputResults.addAll(post.outputs());
+        int failed = counters.failed + delivered.failed();
+        if (post.kind() == StageResult.Kind.ERROR && delivered.failed() == 0) {
+            failed++;
+        }
 
         return new PipelineOutcome(status, expanded.size(),
                 counters.delivered + delivered.delivered(),
                 counters.silenced + delivered.silenced(),
                 counters.redirected + delivered.redirected(),
-                counters.failed + delivered.failed(),
+                failed,
                 delivered.queued(),
                 delivered.discarded(),
                 cancelEvent, outputResults, trace, null);

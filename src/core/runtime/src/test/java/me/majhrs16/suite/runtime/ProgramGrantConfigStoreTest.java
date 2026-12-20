@@ -176,6 +176,34 @@ class ProgramGrantConfigStoreTest {
     }
 
     @Test
+    void reloadReadsDiskEvenWhenTimestampAndSizeStayTheSame() throws Exception {
+        ProgramGrantConfigStore store = load("""
+                grants:
+                  "%s":
+                    capabilities:
+                      - sync.discord.channel.create
+                config-version: 1.0
+                """.formatted(SHA));
+        java.nio.file.attribute.FileTime original = Files.getLastModifiedTime(grantsFile());
+        long size = Files.size(grantsFile());
+
+        Files.writeString(grantsFile(), """
+                grants:
+                  "%s":
+                    capabilities:
+                      - sync.discord.channel.delete
+                config-version: 1.0
+                """.formatted(OTHER));
+        Files.setLastModifiedTime(grantsFile(), original);
+        assertEquals(size, Files.size(grantsFile()));
+
+        store.reload();
+
+        assertTrue(store.find(SHA).isEmpty());
+        assertTrue(store.find(OTHER).isPresent());
+    }
+
+    @Test
     void reloadReplacesTheSnapshotAndAnAbsentFileClearsIt() throws Exception {
         ProgramGrantConfigStore store = load("""
                 grants:

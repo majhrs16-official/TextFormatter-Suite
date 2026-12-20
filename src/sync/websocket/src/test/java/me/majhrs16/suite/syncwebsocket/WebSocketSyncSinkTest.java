@@ -5,11 +5,14 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SyncListener;
+import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
+import me.majhrs16.suite.transport.MessageCodec;
 
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
@@ -23,6 +26,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -189,6 +193,48 @@ class WebSocketSyncSinkTest {
             assertTrue(single.contains("subscribers=1"), single);
             assertFalse(summary.contains("secret"), summary);
             assertFalse(summary.contains("127.0.0.1"), summary);
+        } finally {
+            close(client);
+            sink.stop();
+        }
+    }
+
+    @Test
+    void inboundMessageCarriesReconstructedOriginAndNackIsExplicit() throws Exception {
+        WebSocketSyncSink sink = started();
+        TestClient client = connect(sink, "/ws/chat");
+        AtomicReference<Message> received = new AtomicReference<>();
+        sink.setListener(new SyncListener() {
+            @Override public SyncResult onMessage(SyncSink source, Message message) {
+                received.set(message);
+                return new SyncResult.Ok(null);
+            }
+            @Override public void onDisconnect(SyncSink source, String reason) { }
+        });
+        try {
+            Message outbound = message("inbound");
+            com.google.gson.JsonObject frame = new com.google.gson.JsonObject();
+            frame.addProperty("action", "message");
+            frame.addProperty("message", MessageCodec.toJson(outbound).toString());
+            client.send(frame.toString());
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (received.get() == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(received.get() != null, "listener did not receive inbound message");
+            assertEquals("websocket", received.get().origin().sinkBackend());
+            assertEquals(outbound.id(), received.get().origin().remoteMessageId());
+
+            sink.setListener(new SyncListener() {
+                @Override public SyncResult onMessage(SyncSink source, Message message) {
+                    return new SyncResult.HostFailure("local backend absent");
+                }
+                @Override public void onDisconnect(SyncSink source, String reason) { }
+            });
+            client.send(frame.toString());
+            String rejection = client.messages.poll(5, TimeUnit.SECONDS);
+            assertTrue(rejection != null && rejection.contains("Inbound message rejected"),
+                "NACK must be returned explicitly: " + rejection);
         } finally {
             close(client);
             sink.stop();

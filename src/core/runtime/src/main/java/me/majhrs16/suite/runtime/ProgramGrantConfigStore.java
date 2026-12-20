@@ -77,7 +77,11 @@ final class ProgramGrantConfigStore implements ProgramGrantStore {
     void reload() {
         Optional<me.majhrs16.suite.storage.ConfigDocument> document;
         try {
-            document = storage.readIfPresent(KEY);
+            if (!storage.exists(KEY)) {
+                grants = Map.of();
+                return;
+            }
+            document = Optional.of(storage.reload(KEY));
         } catch (RuntimeException failure) {
             logger.error("iflow grants: cannot read " + SOURCE + ": " + failure.getMessage());
             grants = Map.of();

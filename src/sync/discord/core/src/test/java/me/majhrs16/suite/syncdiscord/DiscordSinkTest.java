@@ -79,7 +79,10 @@ class DiscordSinkTest {
         final List<Message> messages = new ArrayList<>();
         final List<String> disconnects = new ArrayList<>();
 
-        @Override public void onMessage(SyncSink sink, Message message) { messages.add(message); }
+        @Override public SyncResult onMessage(SyncSink sink, Message message) {
+            messages.add(message);
+            return new SyncResult.Ok(null);
+        }
         @Override public void onDisconnect(SyncSink sink, String reason) { disconnects.add(reason); }
     }
 
@@ -133,13 +136,15 @@ class DiscordSinkTest {
         sink.setListener(listener);
         sink.start();
 
-        connection.listener.onMessage(new DiscordMessage("LUNA", "hola discord", 42));
+        connection.listener.onMessage(new DiscordMessage("LUNA", "hola discord", 42, "123456"));
 
         assertEquals(1, listener.messages.size());
         Message message = listener.messages.get(0);
         assertEquals("hola discord", message.text());
         assertEquals("LUNA", message.sender().name());
         assertEquals("discord", message.channel());
+        assertEquals("discord", message.origin().sinkBackend());
+        assertTrue(message.origin().remoteMessageId() != null);
     }
 
     @Test

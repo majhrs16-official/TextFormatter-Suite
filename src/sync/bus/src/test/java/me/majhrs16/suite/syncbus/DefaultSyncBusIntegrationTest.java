@@ -4,6 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
@@ -116,10 +117,11 @@ class DefaultSyncBusIntegrationTest {
         @Override
         public Ordering ordering() { return Ordering.PER_CHANNEL; }
 
-        void simulateInbound(Message message) {
-            if (listener != null) {
-                listener.onMessage(this, message);
+        SyncResult simulateInbound(Message message) {
+            if (listener == null) {
+                return null;
             }
+            return listener.onMessage(this, message);
         }
     }
 
@@ -251,16 +253,18 @@ class DefaultSyncBusIntegrationTest {
         AtomicReference<Message> received = new AtomicReference<>();
         bus.setInboundListener(new SyncListener() {
             @Override
-            public void onMessage(SyncSink sink, Message message) {
+            public SyncResult onMessage(SyncSink sink, Message message) {
                 received.set(message);
+                return new SyncResult.Ok(null);
             }
             @Override
             public void onDisconnect(SyncSink sink, String reason) {
             }
         });
 
-        Message inboundMsg = chatMessage(ALEX, "from external");
-        sink.simulateInbound(inboundMsg);
+        Message inboundMsg = chatMessage(ALEX, "from external")
+            .withOrigin(new MessageOrigin("inbound-sink", UUID.randomUUID(), null));
+        assertThat(sink.simulateInbound(inboundMsg).isOk()).isTrue();
 
         // Esperar un poco para procesamiento asíncrono
         Thread.sleep(100);
