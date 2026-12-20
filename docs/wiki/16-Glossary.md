@@ -100,7 +100,7 @@ The policy subsystem. The `iflow` hub selects one installed backend and
 publishes `IflowHub`.
 
 **IflowBackend**
-SPI implemented by `iflow-firewall`, `iflow-16` and `iflow-wasm`.
+SPI implemented by `iflow-firewall`, `iflow-16`, `iflow-32` and `iflow-wasm`.
 
 **IflowHub**
 Stable facade over the active backend. `SuiteRuntime` requires the hub; an
@@ -116,8 +116,9 @@ Deterministic 16-bit VM backend, supported for compatibility. Executes a binary
 `.flow` v2 program, normally `config/iflow-16/policy.flow`.
 
 **iflow-32**
-Separate 32-bit v3 core: ROM `FLOWROM`, ISA v3, paged MMU, MMIO devices and
-`HOST` v3. It does not publish an `IflowBackend` until V4.
+Separate 32-bit v3 core: `FLOWROM` v4 with separate program-ROM and XIP BIOS
+windows (ADR-047), ISA v3, paged MMU, MMIO devices and `HOST` v3. It publishes
+an `IflowBackend` through the hub.
 
 **iflow-wasm**
 WebAssembly backend (Chicory). Requires a pinned module and reloads when the

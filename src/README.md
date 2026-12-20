@@ -77,7 +77,7 @@ TextFormatter Suite
 | `textformatter` | Template rendering (MiniMessage), placeholders | `core-api` | `host`, `host-bukkit`, `host-fabric` |
 | `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde `config/iflow/config.yml` | `core-api`, `snakeyaml` | `suite-runtime`, `host-bukkit`, `host-fabric` |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `core-api`, `logger` (dependency package) | `iflow` (backend), `host` legacy |
-| `iflow-32` | Núcleo VM de 32 bits: ROM `FLOWROM`, ISA v3, MMU paginada, bus MMIO, dispositivos y `HOST` v3 | `core-api` | integración con el hub en V4 |
+| `iflow-32` | Núcleo VM de 32 bits: ROM `FLOWROM` v4 (BIOS XIP separado, ADR-047), ISA v3, MMU paginada, bus MMIO, dispositivos y `HOST` v3; publica `IflowBackend`/`Router` en el hub | `core-api`, `logger` | `iflow` (backend), `suite-runtime` |
 | `iflow-wasm` | Motor WebAssembly (`.wasm`) con Chicory; contrato v3, `WasmPolicyRouter`, SHA-256 obligatorio y hot-reload; publica `IflowBackend` | `core-api`, `com.dylibso.chicory:runtime` | `iflow` (backend), `host` legacy |
 | `iflow-firewall` | Motor de reglas SpEL legacy restaurado desde `933bdd3^` (`DefaultRouter`, `RuleExpressionEvaluator`, `Rule`, `TransformOp`) + validador del grafo del editor | `core-api`, `spring-expression`, `jackson`, `snakeyaml` | `iflow` (backend), `host` legacy, web editor |
 | `coretranslator` | Expansión PlaceholderAPI legacy `%cot_*`; Bukkit-only, *deprecated*, mantenida | `core-api`, Paper API, PlaceholderAPI | `host-bukkit` (instalado por el Manager) |
@@ -124,7 +124,7 @@ TextFormatter Suite
 | `kernel` | Module system | Load modules, resolve deps, SPI | `ModuleLoader`, `ModuleGraph`, `ModuleDescriptor` | `ModuleLoader.load()` | [kernel/README.md](core/kernel/README.md) |
 | `textformatter` | Formatting engine | Templates, placeholders | `DefaultTextFormatter`, `TemplateRenderer`, `TextFormatterActivator` | `TextFormatterActivator` | [textformatter/README.md](packages/textformatter/README.md) |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel 100K, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `Iflow16Activator` | [iflow-16/README.md](packages/iflow/16/README.md) |
-| `iflow-32` | Núcleo VM v3 de 32 bits (ROM, ISA, MMU, MMIO, `HOST` v3); sin activador hasta V4 | `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` | pendiente | [iflow-32/README.md](packages/iflow/32/README.md) |
+| `iflow-32` | Núcleo VM v3 de 32 bits (ROM `FLOWROM` v4 con BIOS/XIP, ISA, MMU, MMIO, `HOST` v3) | `Iflow32Router`, `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` | `Iflow32Activator` | [iflow-32/README.md](packages/iflow/32/README.md) |
 | `iflow-wasm` | Motor WebAssembly con Chicory (W3) | `WasmModuleLoader`, `WasmContract`, `WasmPolicyRouter`, `IflowBackend` | `IflowWasmActivator` | [iflow-wasm/README.md](packages/iflow/wasm/README.md) |
 | `iflow-firewall` | Motor SpEL legacy + grafo del editor | `DefaultRouter`, `RuleExpressionEvaluator`, `RuleConfigLoader`, `RuleGraph`, `FirewallConfig` | `IflowFirewallActivator` | — |
 | `host` | Neutral pipeline | Dispatch, config, message catalog | `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader`, `HostPaths` | `SuiteRuntime` builds the pipeline | [host/README.md](core/pipeline/README.md) |
@@ -200,7 +200,7 @@ TextFormatter Suite
     → VmPolicyEngine.java
     → VmInterpreter.java / SoftMMU.java
     → VmConfigLoader.java (policy.flow v2)
-  → src/packages/iflow/32/README.md (32-bit v3 core, integration pending)
+  → src/packages/iflow/32/README.md (32-bit v3 core, FLOWROM v4 BIOS/XIP, hub backend)
 ```
 
 ### Understand Wasm Policy Engine (iflow-wasm)
@@ -396,7 +396,7 @@ Module.initialize() called in order
 | **Module System** | `kernel` | `ModuleLoader`, `ModuleGraph`, `ModuleDescriptor` |
 | **Formatting** | `textformatter` | `DefaultTextFormatter`, `TemplateRenderer` |
 | **Shared channel/routing contracts** | `core-api` | `api/channel/Channel`, `api/channel/ChannelRegistry`, `api/iflow/Router` |
-| **Routing/Rules (VM)** | `iflow-16` / `iflow-32` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU`, `VmConfigLoader` (v2); `Cpu`, `MachineMemory`, `HostAbi` (v3) |
+| **Routing/Rules (VM)** | `iflow-16` / `iflow-32` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU`, `VmConfigLoader` (v2); `Iflow32Router`, `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` (v3, FLOWROM v4) |
 | **Translation** | `chattranslator` + `gtranslate`/`ltranslate` | `ChatTranslator`/`TranslationService`; `GTranslateProvider`/`LTranslateProvider` implement `TranslatorProvider` |
 | **Sync/Transport** | `transport` + sync modules | `Transport`, `HttpTransport`, `SyncSink` implementations |
 | **Observability** | `observability` | `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` |

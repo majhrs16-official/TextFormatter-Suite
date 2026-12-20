@@ -168,7 +168,7 @@ export const JCC_ALIASES: Readonly<Record<string, number>> = Object.freeze({
   JNEVER: 15,
 });
 
-/** Capability names accepted by the v3 ROM parser (ADR-037 §7). */
+/** Capability names accepted by the v4 ROM parser (ADR-037 §7, ADR-047). */
 export const BASELINE_CAPABILITIES: readonly string[] = Object.freeze([
   'iflow.property.read',
   'iflow.property.write',

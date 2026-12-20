@@ -33,7 +33,7 @@ import me.majhrs16.suite.iflow.vm.rom.RomImage;
 import me.majhrs16.suite.iflow.vm.rom.RomParser;
 
 /**
- * Loads the single {@code PROGRAM} of a v3 ROM from the guest kernel.
+ * Loads the single {@code PROGRAM} of a v4 ROM from the guest kernel.
  *
  * <p>The fixture covers ADR-037 §9.3: the kernel reads {@code PRG3} from the
  * ROM, copies the segment to a physical alias, zero-fills up to {@code memSize},

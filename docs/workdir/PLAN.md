@@ -103,7 +103,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
+| **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales; contrato v3 implementado en ADR-047 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
@@ -125,8 +125,9 @@ opacos. Quedan dos decisiones:
   y ratio 500:1 solo por encima de 1 MiB. Se recalibra con carpetas reales antes de congelarlo. Los
   límites viven en código, no en YAML.
 - **Secciones de exclusión:** la exclusión completa de firmware, BIOS, bootloader, kernel y stdlib
-  pertenece a v3; en `.flow` v2 solo existe el corte de usuario (`>= 0x1000`). Se revisa cuando el
-  contrato v3 esté implementado.
+  pertenece a v3; en `.flow` v2 solo existe el corte de usuario (`>= 0x1000`). El contrato v3 para
+  `iflow-32` ya está implementado en ADR-047 (`FLOWROM` v4 con BIOS/XIP); la revisión de alcance y
+  exclusiones del editor sigue pendiente de decisión.
 
 Los grafos desde ROM están resueltos: el proceso inverso usa desensamblado y CFG, no metadatos de
 grafo dentro de la ROM.

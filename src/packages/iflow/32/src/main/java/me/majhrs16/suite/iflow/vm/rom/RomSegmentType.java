@@ -1,7 +1,7 @@
 package me.majhrs16.suite.iflow.vm.rom;
 
 /**
- * TOC segment types defined by the v3 ROM contract.
+ * TOC segment types defined by the v4 ROM contract (ADR-047).
  */
 public enum RomSegmentType {
 

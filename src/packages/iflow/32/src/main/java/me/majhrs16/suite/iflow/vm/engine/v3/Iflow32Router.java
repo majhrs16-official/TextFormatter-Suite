@@ -61,7 +61,7 @@ import me.majhrs16.suite.iflow.vm.rom.RomProgram;
 /**
  * Router of the {@code iflow-32} engine.
  *
- * <p>Loads one validated v3 ROM ({@code policy.flow}) and evaluates each
+ * <p>Loads one validated v4 ROM ({@code policy.flow}) and evaluates each
  * {@code (message × recipient)} pair on a real v3 machine. The ROM contains at
  * least two {@code PROGRAM} segments in TOC order: the userspace event bus
  * ({@code PIDENT 0}, no {@code HOST} capabilities) followed by one or more
