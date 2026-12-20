@@ -52,9 +52,6 @@ public final class CoreMemory
         if (machine.physical().isMmio(address)) {
             return machine.readMmio(csrs, address, size);
         }
-        if (!csrs.status().mmuEnabled() && !csrs.status().supervisor()) {
-            throw MemoryFault.privilege(address, "MMU is disabled and user mode is not allowed");
-        }
         int[] physicalAddresses = translateBytes(address, size, Mmu.Access.READ);
         int wordBase = contiguousWordBase(size, physicalAddresses);
         if (wordBase >= 0) {
@@ -75,9 +72,6 @@ public final class CoreMemory
         if (machine.physical().isMmio(address)) {
             machine.writeMmio(csrs, address, size, value);
             return;
-        }
-        if (!csrs.status().mmuEnabled() && !csrs.status().supervisor()) {
-            throw MemoryFault.privilege(address, "MMU is disabled and user mode is not allowed");
         }
         int[] physicalAddresses = translateBytes(address, size, Mmu.Access.WRITE);
         int wordBase = contiguousWordBase(size, physicalAddresses);
@@ -322,6 +316,9 @@ public final class CoreMemory
     }
 
     private int[] translateBytes(int address, MemorySize size, Mmu.Access access) {
+        if (!csrs.status().mmuEnabled() && !csrs.status().supervisor()) {
+            throw MemoryFault.privilege(address, "MMU is disabled and user mode is not allowed");
+        }
         checkAlignment(address, size);
         int[] physicalAddresses = new int[size.bytes()];
         for (int index = 0; index < physicalAddresses.length; index++) {

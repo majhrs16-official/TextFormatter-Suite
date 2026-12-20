@@ -12,6 +12,7 @@ import me.majhrs16.suite.iflow.vm.isa.v3.Csr;
 import me.majhrs16.suite.iflow.vm.isa.v3.MachineFault;
 import me.majhrs16.suite.iflow.vm.isa.v3.MemoryFault;
 import me.majhrs16.suite.iflow.vm.isa.v3.MemorySize;
+import me.majhrs16.suite.iflow.vm.isa.v3.Status;
 
 class MmuTest {
 
@@ -280,6 +281,26 @@ class MmuTest {
         assertFault(MachineFault.Code.STORE_FAULT,
                 () -> fixture.memory.atomicDouble(PhysicalMemory.BIOS_BASE,
                         AtomicMemory.Operation.ADD, 1L));
+    }
+
+    @Test
+    void atomicsInUserModeWithoutMmuFailWithPrivilege() {
+        MachineFixture fixture = new MachineFixture();
+        fixture.csrs.setStatus(Status.fromBits(0));
+        int address = PhysicalMemory.RAM_BASE;
+
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.loadLinked(address));
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.storeConditional(address, 1));
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.atomic(address, AtomicMemory.Operation.ADD, 1));
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.loadLinkedDouble(address));
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.storeConditionalDouble(address, 1L));
+        assertFault(MachineFault.Code.PRIVILEGE,
+                () -> fixture.memory.atomicDouble(address, AtomicMemory.Operation.ADD, 1L));
     }
 
     @Test
