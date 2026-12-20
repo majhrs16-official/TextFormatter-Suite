@@ -40,10 +40,6 @@ public final class SyncConfigPaths {
         return dataFolder.resolve(CONFIG_DIR).resolve("sync-http").resolve("config.yml");
     }
 
-    public static Path canonicalVelocity(Path dataFolder) {
-        return dataFolder.resolve(CONFIG_DIR).resolve("sync-velocity-core").resolve("config.yml");
-    }
-
     public static Path canonicalTcp(Path dataFolder) {
         return dataFolder.resolve(CONFIG_DIR).resolve("sync-socket").resolve("tcp.yml");
     }
@@ -72,10 +68,6 @@ public final class SyncConfigPaths {
 
     public static Path http(Path dataFolder) {
         return canonicalHttp(dataFolder);
-    }
-
-    public static Path velocity(Path dataFolder) {
-        return canonicalVelocity(dataFolder);
     }
 
     public static Path tcp(Path dataFolder) {

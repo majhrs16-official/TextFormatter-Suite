@@ -31,6 +31,7 @@ public final class MessageCodec {
     private static final String F_CHANNEL = "channel";
     private static final String F_SENDER = "sender";
     private static final String F_DIRECTION = "direction";
+    private static final String F_DIRECTION_CHANNEL = "directionChannel";
     private static final String F_DIRECTION_QUALIFIER = "directionQualifier";
     private static final String F_EXPLICIT_RECIPIENTS = "explicitRecipients";
     private static final String F_LANG_SOURCE = "langSource";
@@ -38,8 +39,10 @@ public final class MessageCodec {
     private static final String F_TRANSLATE = "translate";
     private static final String F_CANCELLED = "cancelled";
     private static final String F_TEXTS = "texts";
+    private static final String F_FORMATS = "formats";
     private static final String F_SOUNDS = "sounds";
     private static final String F_TOOLTIPS = "tooltips";
+    private static final String F_TOOLTIP_FORMATS = "tooltipFormats";
     private static final String F_COLOR_MODE = "colorMode";
     private static final String F_FORMAT_PAPI = "formatPapi";
     private static final String F_SHOW = "show";
@@ -59,26 +62,19 @@ public final class MessageCodec {
         json.put(F_CHANNEL, message.channel() == null ? "chat" : message.channel());
 
         // Sender
-        JSONObject sender = new JSONObject();
-        sender.put("name", message.sender().name());
-        sender.put("uuid", message.sender().uuid() == null ? "" : message.sender().uuid().toString());
-        sender.put("kind", message.sender().kind().name());
-        json.put(F_SENDER, sender);
+        json.put(F_SENDER, encodeActor(message.sender()));
 
-        // Direction (full semantics)
+        // Direction (full semantics, including channel and qualifier)
         Direction dir = message.direction();
         json.put(F_DIRECTION, dir.kind().name());
+        json.put(F_DIRECTION_CHANNEL, dir.channel().name());
         if (dir.qualifier() != null) {
             json.put(F_DIRECTION_QUALIFIER, dir.qualifier());
         }
         if (dir.recipients() != null && dir.recipients().length > 0) {
             JSONArray recipients = new JSONArray();
             for (Actor r : dir.recipients()) {
-                JSONObject rJson = new JSONObject();
-                rJson.put("name", r.name());
-                rJson.put("uuid", r.uuid() == null ? "" : r.uuid().toString());
-                rJson.put("kind", r.kind().name());
-                recipients.put(rJson);
+                recipients.put(encodeActor(r));
             }
             json.put(F_EXPLICIT_RECIPIENTS, recipients);
         }
@@ -88,12 +84,10 @@ public final class MessageCodec {
         json.put(F_TRANSLATE, message.shouldTranslate());
         json.put(F_CANCELLED, message.isCancelled());
 
-        // Texts
-        JSONArray texts = new JSONArray();
-        for (String text : message.texts()) {
-            texts.put(text);
-        }
-        json.put(F_TEXTS, texts);
+        // Texts and their parallel format templates (both preserved, even when
+        // lengths differ or either side is empty).
+        json.put(F_TEXTS, stringArray(message.texts()));
+        json.put(F_FORMATS, stringArray(message.messages().formats()));
 
         // Sounds (stored as sound names in Message)
         if (message.sounds() != null && message.sounds().length > 0) {
@@ -104,13 +98,10 @@ public final class MessageCodec {
             json.put(F_SOUNDS, sounds);
         }
 
-        // Tooltips
+        // Tooltips preserve both texts and format templates.
         if (message.toolTips() != null && !message.toolTips().isEmpty()) {
-            JSONArray tooltips = new JSONArray();
-            for (String tip : message.toolTips().texts()) {
-                tooltips.put(tip);
-            }
-            json.put(F_TOOLTIPS, tooltips);
+            json.put(F_TOOLTIPS, stringArray(message.toolTips().texts()));
+            json.put(F_TOOLTIP_FORMATS, stringArray(message.toolTips().formats()));
         }
 
         // Color mode
@@ -159,30 +150,23 @@ public final class MessageCodec {
         JSONObject senderJson = json.optJSONObject(F_SENDER);
         Actor sender = senderJson == null
             ? Actor.unknown("REMOTE")
-            : new Actor(
-                senderJson.optString("uuid", "").isEmpty()
-                    ? null : UUID.fromString(senderJson.getString("uuid")),
-                senderJson.optString("name", "REMOTE"),
-                Actor.ActorKind.valueOf(senderJson.optString("kind", "UNKNOWN")),
-                null, null);
+            : decodeActor(senderJson, "REMOTE");
 
         // Direction (full semantics)
         String direction = json.optString(F_DIRECTION, "OTHERS");
         Direction.Kind kind = Direction.Kind.valueOf(direction);
         String qualifier = json.optString(F_DIRECTION_QUALIFIER, null);
+        Channel directionChannel = json.has(F_DIRECTION_CHANNEL)
+            ? Channel.valueOf(json.getString(F_DIRECTION_CHANNEL))
+            : defaultChannel(kind);
 
         Actor[] explicitRecipients = new Actor[0];
         if (json.has(F_EXPLICIT_RECIPIENTS)) {
             JSONArray recipientsJson = json.getJSONArray(F_EXPLICIT_RECIPIENTS);
             explicitRecipients = new Actor[recipientsJson.length()];
             for (int i = 0; i < recipientsJson.length(); i++) {
-                JSONObject rJson = recipientsJson.getJSONObject(i);
-                explicitRecipients[i] = new Actor(
-                    rJson.optString("uuid", "").isEmpty()
-                        ? null : UUID.fromString(rJson.getString("uuid")),
-                    rJson.optString("name", "REMOTE"),
-                    Actor.ActorKind.valueOf(rJson.optString("kind", "UNKNOWN")),
-                    null, null);
+                explicitRecipients[i] = decodeActor(
+                    recipientsJson.getJSONObject(i), "REMOTE");
             }
         }
 
@@ -190,26 +174,22 @@ public final class MessageCodec {
             case INITIATOR -> Direction.initiator();
             case ALL -> Direction.all();
             case CONSOLE -> Direction.console();
-            case SPECIFIC -> Direction.specific(Channel.CHAT, explicitRecipients);
+            case SPECIFIC -> Direction.specific(directionChannel, explicitRecipients);
             case PERMISSION -> Direction.permission(qualifier);
             case WORLD -> Direction.world(qualifier);
             case RADIUS -> Direction.radius(qualifier == null ? 0 : Double.parseDouble(qualifier));
             default -> Direction.others();
         };
-
-        // Texts
-        JSONArray texts = json.optJSONArray(F_TEXTS);
-        String[] textArray;
-        if (texts == null) {
-            textArray = new String[0];
-        } else {
-            textArray = new String[texts.length()];
-            for (int i = 0; i < texts.length(); i++) {
-                Object obj = texts.opt(i);
-                textArray[i] = obj == null ? "" : String.valueOf(obj);
-            }
+        if (kind != Direction.Kind.SPECIFIC) {
+            dir = dir.channel(directionChannel);
         }
-        Formats formats = Formats.of(textArray);
+
+        // Texts and format templates (preserve both arrays independently)
+        String[] textArray = readNullableStringArray(json, F_TEXTS);
+        String[] formatArray = readNullableStringArray(json, F_FORMATS);
+        Formats formats = new Formats(
+            textArray == null ? new String[0] : textArray,
+            formatArray == null ? new String[0] : formatArray);
 
         // Sounds
         String[] sounds = new String[0];
@@ -221,15 +201,14 @@ public final class MessageCodec {
             }
         }
 
-        // Tooltips
+        // Tooltips preserve texts and format templates independently
         Formats tooltips = Formats.empty();
         if (json.has(F_TOOLTIPS)) {
-            JSONArray tipsJson = json.getJSONArray(F_TOOLTIPS);
-            String[] tipArray = new String[tipsJson.length()];
-            for (int i = 0; i < tipsJson.length(); i++) {
-                tipArray[i] = tipsJson.getString(i);
-            }
-            tooltips = Formats.of(tipArray);
+            String[] tipTexts = readNullableStringArray(json, F_TOOLTIPS);
+            String[] tipFormats = readNullableStringArray(json, F_TOOLTIP_FORMATS);
+            tooltips = new Formats(
+                tipTexts == null ? new String[0] : tipTexts,
+                tipFormats == null ? new String[0] : tipFormats);
         }
 
         // Color mode
@@ -292,5 +271,57 @@ public final class MessageCodec {
      */
     public static Message fromJson(JSONObject json) {
         return fromJson(json.toString());
+    }
+
+    private static JSONObject encodeActor(Actor actor) {
+        JSONObject encoded = new JSONObject();
+        encoded.put("name", actor.name());
+        encoded.put("uuid", actor.uuid() == null ? "" : actor.uuid().toString());
+        encoded.put("kind", actor.kind().name());
+        if (actor.language() != null) {
+            encoded.put("lang", actor.language().code());
+        }
+        return encoded;
+    }
+
+    private static Actor decodeActor(JSONObject json, String defaultName) {
+        UUID uuid = json.optString("uuid", "").isEmpty()
+            ? null : UUID.fromString(json.getString("uuid"));
+        Language language = null;
+        if (json.has("lang") && !json.isNull("lang")) {
+            String code = json.getString("lang");
+            language = Language.of(code).orElseThrow(
+                () -> new IllegalArgumentException("unknown actor language: " + code));
+        }
+        return new Actor(
+            uuid,
+            json.optString("name", defaultName),
+            Actor.ActorKind.valueOf(json.optString("kind", "UNKNOWN")),
+            language,
+            null);
+    }
+
+    private static Channel defaultChannel(Direction.Kind kind) {
+        return kind == Direction.Kind.CONSOLE ? Channel.CONSOLE : Channel.CHAT;
+    }
+
+    private static JSONArray stringArray(String[] values) {
+        JSONArray array = new JSONArray();
+        for (String value : values) {
+            array.put(value == null ? JSONObject.NULL : value);
+        }
+        return array;
+    }
+
+    private static String[] readNullableStringArray(JSONObject json, String field) {
+        if (!json.has(field) || json.isNull(field)) {
+            return null;
+        }
+        JSONArray array = json.getJSONArray(field);
+        String[] values = new String[array.length()];
+        for (int i = 0; i < array.length(); i++) {
+            values[i] = array.isNull(i) ? null : array.getString(i);
+        }
+        return values;
     }
 }

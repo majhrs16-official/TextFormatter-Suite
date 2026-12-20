@@ -38,10 +38,13 @@ Estado verificado:
 - **Pipeline y sync:** `outputs`/`outputs-parallel` implementados con precedencia mensaje → suite →
   default y cobertura de `OutputPlanResolverTest`, `ConfigLoaderTest` y `PipelineEngineTest`. Las
   superficies nativas de `sync-discord`, `sync-telegram`, `sync-http`, `sync-websocket`,
-  `sync-socket`, `sync-velocity-core`, `sync-bukkit` y `sync-fabric` están publicadas; la
-  federación Velocity de ADR-039 aún no está implementada.
-- **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe;
-  Velocity compila y pasa tests de paquete. No hay E2E real; cualquier combinación no listada es
+  `sync-socket`, `sync-bukkit` y `sync-fabric` están publicadas. La federación Velocity de ADR-039
+  está en fase 1: puertos neutrales en `core-api`, `MessageCodec` lossless y retiro del sink/plugin
+  viejo (`VelocitySink`, `VelocityConnection*`, `VelocitySettings`, default `* -> chat.hub`);
+  fases 2–6 (protocolo, host, proxy, cliente y distribución) pendientes.
+- **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe. El
+  plugin/sink Velocity viejo fue retirado en la fase 1 de la federación; no hay paquete Velocity
+  activo hasta completar sus fases 2–6. No hay E2E real; cualquier combinación no listada es
   **desconocida**.
 - **Bootstrap y manager (ADR-042/ADR-043):** taxonomía `/src` y nombres `host-*` aplicados. El
   JAR del host contiene bootstrap mínimo y seed embebido `manager-spi`/`manager-core`/`manager-apt`
@@ -70,9 +73,9 @@ Estado verificado:
   conectores reconstruyen el origen y propagan ACK/NACK. El ingreso despacha por el pipeline
   `route -> format -> sync`; el stage terminal excluye el sink de origen, fuerza la entrega local y
   usa `deliverTo` con lista explícita no vacía. Dedup/ACK por origen y mundo (o alcance del backend
-  sin mundo), NACK explícito por pipeline no listo, backend local ausente/fallido o resultado vacío,
-  y `VelocitySink` declara `Ordering.NONE`. `SyncSink` conserva su nombre; el renombrado a
-  `SyncEndpoint` queda para el cambio de nombres acordado, sin alias.
+  sin mundo), NACK explícito por pipeline no listo, backend local ausente/fallido o resultado vacío.
+  `SyncSink` conserva su nombre; el renombrado a `SyncEndpoint` queda para el cambio de nombres
+  acordado, sin alias. El sink `velocity` viejo fue retirado en la fase 1 de ADR-039.
 - **Cobertura:** objetivo ≥ 70 % en producción y ≥ 90 % en SPI/API pública. El snapshot y los gaps
   vigentes se regeneran con `tools/project-metrics/`.
 - **Auditoría vigente:** `docs/workdir/AUDITORIA.md` contiene la auditoría agéntica vigente; las
@@ -83,7 +86,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | Ninguno | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
-| **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `host-velocity` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Bases consolidadas | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` |
+| **Velocity — federación** | Fase 1 implementada: puertos neutrales en `core-api`, `MessageCodec` lossless y retiro del plugin/sink viejo. Fases 2–6 pendientes (`sync-velocity-core` protocolo/seguridad, `host-velocity`, roles proxy/backend y distribución) | Implementar fase 2: protocolo `velocity-sync/1`, HMAC, dedup, reintentos y reservas con tests | Fase 1 cerrada; sin bloqueo externo | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` §11 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -93,22 +96,15 @@ Estado verificado:
 
 ### Velocity — aceptación del contrato
 
-La corrección documental está cerrada; la implementación sigue pendiente. Antes de declarar el
-contrato implementado deben existir pruebas verdes para:
+La fase 1 está implementada: puertos neutrales `VelocityProxyTransport`,
+`VelocityBackendTransport` y `VelocityWorldDirectory` en `core-api`, `MessageCodec` lossless con
+round-trip de formatos, tooltips, idioma de actor y canal `SPECIFIC`, y retiro del sink/plugin
+viejo. Los criterios de bus (supresión por origen, `deliverTo`, ACK local y `Ordering.NONE`) tienen
+sus regresiones vigentes en `sync-bus`. La federación no se declara implementada hasta completar
+las fases 2–6; en particular los pares proxy→dos backends, servicios de proxy que fallan
+localmente, dedup multi-mundo en runtime y protocolo `velocity-sync/1` siguen pendientes.
 
-1. round-trip de `MessageCodec` con `Formats`, tooltips, idioma de actor y canal de
-   `Direction.SPECIFIC`;
-2. supresión del sink `velocity` por `origin.sinkBackend()` en plan heredado y declarado;
-3. `deliverTo` con lista explícita no vacía, sin dedup global por `message.id`, y lista vacía como
-   fallo;
-4. `ACK delivery` con `READY`, `failed==0`, `discarded==0` y outcome local exitoso; NACK en
-   `NO_PIPELINE`/`INVALID`/ausencia de backend local/fallo local;
-5. servicios de proxy que fallan localmente y nunca simulan éxito;
-6. dedup multi-mundo por `(origin, messageId, targetWorld)`, incluidos `null` frente a mundo;
-7. `Ordering.NONE` sin promesa FIFO.
-
-Los nombres concretos de los tests se fijan al implementar cada fase; no se declaran verdes antes
-de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
+El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
 
 ### Programa de consolidación — planes activos
 
@@ -281,8 +277,8 @@ declaran solo al cerrar este ciclo.
 - **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de
   imports, la validación de exports, el hash y el hot-reload están cerrados en ADR-031/ADR-033.
 - **ChatTranslator CT5:** el panel de backend de traducción sigue diferido con el editor web.
-- **Plataformas:** Spigot/Paper smoke, Fabric probe y Velocity tests de paquete; todo lo demás es
-  desconocido hasta E2E.1.
+- **Plataformas:** Spigot/Paper smoke, Fabric probe; Velocity sin paquete activo hasta completar
+  las fases de ADR-039. Todo lo demás es desconocido hasta E2E.1.
 - **ADR-005:** su ventana MMIO de 256 B en `0x0F00–0x0FFF` rige `iflow-16`; `iflow-32` se rige por
   ADR-037. La nota de ámbito está en el ADR.
 

@@ -880,60 +880,6 @@ class PackageRuntimeTest {
     }
 
     @Test
-    void installsNeutralVelocityPackageWithATransportAdapter() throws Exception {
-        Path transportZip = packageFromProperty("transport.package");
-        Path commonZip = packageFromProperty("sync-common.package");
-        Path busZip = packageFromProperty("sync-bus.package");
-        Path velocityZip = packageFromProperty("sync-velocity-core.package");
-
-        try (Fixture fixture = fixture()) {
-            installDependencies(fixture, "json", "snakeyaml");
-            assertTrue(fixture.runtime.installLocal(transportZip, false).isEmpty());
-            assertTrue(fixture.runtime.installLocal(commonZip, false).isEmpty());
-            assertTrue(fixture.runtime.installLocal(busZip, false).get(0).isSuccess());
-
-            Path configDir = fixture.configRoot().resolve("sync-velocity-core");
-            Files.createDirectories(configDir);
-            Files.writeString(configDir.resolve("config.yml"), """
-                    enabled: true
-                    transport: fake
-                    servers: [server1]
-                    mapping: "* -> server1"
-                    config-version: 1.0
-                    """);
-
-            List<PackageChange> activation = fixture.runtime.installLocal(velocityZip, false);
-            assertTrue(activation.get(0).isSuccess(),
-                    () -> "sync-velocity-core activation failed: " + activation.get(0).message());
-            assertEquals(ModuleState.ACTIVE, fixture.host.state("sync-velocity-core").orElseThrow());
-
-            SyncBus bus = fixture.host.services().find(SyncBus.class).orElseThrow();
-            assertTrue(bus.sinkNames().isEmpty(),
-                    "without a Velocity adapter there is no sink to register");
-
-            Path adapterJar = FixtureModules.buildVelocityTransportJar(
-                    tempDir, "velocity-fake", "1.0.0");
-            Path adapterZip = FixtureModules.buildPackageZip(
-                    tempDir, "velocity-fake", "1.0.0", "stable", adapterJar, null);
-            List<PackageChange> adapterActivation =
-                    fixture.runtime.installLocal(adapterZip, false);
-            assertTrue(adapterActivation.get(0).isSuccess(),
-                    () -> "velocity adapter activation failed: "
-                            + adapterActivation.get(0).message());
-            assertEquals(Set.of("velocity"), bus.sinkNames(),
-                    "the sink must attach when the Velocity adapter appears");
-
-            fixture.runtime.removeLocal("velocity-fake", "1.0.0", "stable", false);
-            assertTrue(bus.sinkNames().isEmpty(),
-                    "unloading the Velocity adapter must remove the sink");
-
-            fixture.runtime.removeLocal("sync-velocity-core", "1.0.0", "stable", false);
-            assertTrue(bus.sinkNames().isEmpty(),
-                    "unloading sync-velocity-core must unregister its sink");
-        }
-    }
-
-    @Test
     void installsSyncSocketPackageAndRegistersConfiguredSinks() throws Exception {
         Path transportZip = packageFromProperty("transport.package");
         Path commonZip = packageFromProperty("sync-common.package");
