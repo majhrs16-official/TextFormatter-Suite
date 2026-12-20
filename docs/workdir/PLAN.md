@@ -41,7 +41,9 @@ Estado verificado:
   `sync-socket`, `sync-bukkit` y `sync-fabric` están publicadas. La federación Velocity de ADR-039
   está en fase 1: puertos neutrales en `core-api`, `MessageCodec` lossless y retiro del sink/plugin
   viejo (`VelocitySink`, `VelocityConnection*`, `VelocitySettings`, default `* -> chat.hub`);
-  fases 2–6 (protocolo, host, proxy, cliente y distribución) pendientes.
+  fase 2 implementada en `sync-velocity-core` (frame/HMAC/replay, envelopes estrictos, dedup,
+  reintentos y ledger atómico de colas/resultados); fases 3–6 (host, proxy, cliente y
+  distribución) pendientes.
 - **Plataformas:** Spigot/Paper solo tiene un smoke test; Fabric compila y ejecuta el probe. El
   plugin/sink Velocity viejo fue retirado en la fase 1 de la federación; no hay paquete Velocity
   activo hasta completar sus fases 2–6. No hay E2E real; cualquier combinación no listada es
@@ -86,7 +88,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | Ninguno | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
-| **Velocity — federación** | Fase 1 implementada: puertos neutrales en `core-api`, `MessageCodec` lossless y retiro del plugin/sink viejo. Fases 2–6 pendientes (`sync-velocity-core` protocolo/seguridad, `host-velocity`, roles proxy/backend y distribución) | Implementar fase 2: protocolo `velocity-sync/1`, HMAC, dedup, reintentos y reservas con tests | Fase 1 cerrada; sin bloqueo externo | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` §11 |
+| **Velocity — federación** | Fases 1–2 implementadas: puertos neutrales, codec lossless, protocolo `TSV1` con HMAC/replay, envelopes estrictos, dedup multi-mundo, reintentos y ledger atómico de colas/resultados. Fases 3–6 pendientes (`host-velocity`, roles proxy/backend y distribución) | Implementar fase 3: `host-velocity` con `SuiteRuntime`, `PlatformPorts` de proxy y transporte Velocity real | Fase 2 cerrada; sin bloqueo externo | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` §11 |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
@@ -96,13 +98,15 @@ Estado verificado:
 
 ### Velocity — aceptación del contrato
 
-La fase 1 está implementada: puertos neutrales `VelocityProxyTransport`,
+Las fases 1–2 están implementadas. La fase 1 dejó los puertos neutrales `VelocityProxyTransport`,
 `VelocityBackendTransport` y `VelocityWorldDirectory` en `core-api`, `MessageCodec` lossless con
-round-trip de formatos, tooltips, idioma de actor y canal `SPECIFIC`, y retiro del sink/plugin
-viejo. Los criterios de bus (supresión por origen, `deliverTo`, ACK local y `Ordering.NONE`) tienen
-sus regresiones vigentes en `sync-bus`. La federación no se declara implementada hasta completar
-las fases 2–6; en particular los pares proxy→dos backends, servicios de proxy que fallan
-localmente, dedup multi-mundo en runtime y protocolo `velocity-sync/1` siguen pendientes.
+round-trip de formatos, tooltips, idioma de actor y canal `SPECIFIC`, y retiró el sink/plugin
+viejo. La fase 2 añadió en `sync-velocity-core` el frame `TSV1` con HMAC/replay, envelopes
+estrictos, límites, dedup multi-mundo, reintentos y el ledger atómico de colas y resultados.
+Los criterios de bus (supresión por origen, `deliverTo`, ACK local y `Ordering.NONE`) tienen sus
+regresiones vigentes en `sync-bus`. La federación no se declara implementada hasta completar las
+fases 3–6; los servicios de proxy que fallan localmente y la integración de los dos backends
+siguen pendientes.
 
 El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR-039.
 

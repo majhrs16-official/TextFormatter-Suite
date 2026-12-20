@@ -48,6 +48,8 @@ include 'src:sync-bukkit'
 project(':src:sync-bukkit').projectDir = file('src/sync/bukkit')
 include 'src:sync-fabric'
 project(':src:sync-fabric').projectDir = file('src/sync/fabric')
+include 'src:sync-velocity-core'
+project(':src:sync-velocity-core').projectDir = file('src/sync/velocity/core')
 include 'src:sync-discord'
 project(':src:sync-discord').projectDir = file('src/sync/discord/core')
 include 'src:sync-discord-jda'

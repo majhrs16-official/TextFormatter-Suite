@@ -32,6 +32,7 @@ TextFormatter Suite
 │   ├── common            → sync-common (DEPENDENCY)
 │   ├── bukkit            → sync-bukkit: Bukkit/Paper event capture + in-world
 │   ├── fabric            → sync-fabric: Fabric event capture + in-world
+│   ├── velocity/core     → sync-velocity-core: neutral Velocity protocol/security core
 │   ├── discord/{core,jda,jdk} → sync-discord, -jda, -jdk
 │   ├── telegram          → sync-telegram
 │   ├── http              → sync-http
@@ -96,6 +97,7 @@ TextFormatter Suite
 | `sync-discord-jdk` | JDK WebSocket/REST `discord-transport` adapter | `core-api`, `transport` | optional |
 | `sync-telegram` | Telegram sync sink | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
 | `sync-websocket` | WebSocket sync sink | `core-api` | `host-bukkit`, `host-fabric` |
+| `sync-velocity-core` | Neutral federation protocol, security, dedup, retry and queue/result ledger | `core-api`, `transport` | pending proxy/client roles |
 | `sync-bus` | Unified fan-out, deduplication, retries and sink lifecycle | `core-api` | `host-bukkit`, `host-fabric` |
 | `sync-common` | Shared YAML reader, config paths and neutral event helpers (`DEPENDENCY`) | `core-api`, `snakeyaml` | `sync-*`, `sync-bukkit`, `sync-fabric` |
 | `sync-bukkit` | Bukkit/Paper event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `spigot` | `core-api`, `sync-common`, Paper API | `host-bukkit` (instalado por el Manager) |
@@ -403,7 +405,7 @@ Module.initialize() called in order
 
 > ℹ️ **Current boundary**: `host` is feature-free and does not depend on `kernel`; package discovery and lifecycle live in `suite-runtime`/`kernel`.
 
-> ℹ️ **Velocity federation**: old `sync-velocity-core` sink removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`) and `MessageCodec` is lossless; implementation phases 2-6 (`sync-velocity-core` protocol, `host-velocity`, proxy/backend roles) remain pending. `host-velocity` will be the only module allowed to import `com.velocitypowered`.
+> ℹ️ **Velocity federation**: old `sync-velocity-core` sink removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`), `MessageCodec` is lossless, and `sync-velocity-core` implements protocol/security/dedup/retry/ledger primitives. Phases 3-6 (`host-velocity`, proxy/backend roles, distribution) remain pending. `host-velocity` will be the only module allowed to import `com.velocitypowered`.
 
 > ⚠️ **Duplicate MessageCodec**: Both `transport` and `sync-http`/`sync-socket`/`sync-discord` have `MessageCodec` classes. The `transport` one is the base abstraction; sync modules have their own (possibly for historical reasons).
 

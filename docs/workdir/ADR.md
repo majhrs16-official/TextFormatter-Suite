@@ -1979,8 +1979,9 @@ v3, no conserva alias de compatibilidad y no elimina `iflow-16` cuando `iflow-32
 nombres en ADR-043; el contrato funcional sigue vigente. Especificación técnica vinculante:
 `docs/prompts/diseno/velocity.md`. Reemplaza la implementación actual de `sync-velocity` en
 régimen pre-1.0; enmienda ADR-019 y ADR-025 en la inclusión de `velocity-host` como adaptador
-delgado. Fase 1 implementada (2026-12-19): puertos neutrales en `core-api`, `MessageCodec`
-lossless y retiro del sink/plugin viejo y sus tipos; fases 2–6 pendientes.
+delgado. Fases 1–2 implementadas (2026-12-19): puertos neutrales en `core-api`, `MessageCodec`
+lossless, retiro del sink/plugin viejo y núcleo `sync-velocity-core` con protocolo/seguridad,
+dedup, reintentos y ledger atómico; fases 3–6 pendientes.
 
 **Contexto.** El plugin actual mezcla host y sink dentro del proxy, no arranca `SuiteRuntime`, no
 tiene extremo backend real, descarta inbound y usa un mapeo `canal -> servidor` con default

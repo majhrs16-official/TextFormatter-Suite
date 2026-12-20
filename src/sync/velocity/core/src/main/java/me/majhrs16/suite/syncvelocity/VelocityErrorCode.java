@@ -1,0 +1,29 @@
+package me.majhrs16.suite.syncvelocity;
+
+/** Error codes of protocol {@code velocity-sync/1}. */
+public enum VelocityErrorCode {
+    UNKNOWN_SERVER,
+    SERVER_OFFLINE,
+    UNKNOWN_WORLD,
+    NO_ROUTE,
+    AMBIGUOUS_ROUTE,
+    NOT_REGISTERED,
+    CONFLICT,
+    UNSUPPORTED_VERSION,
+    UNSUPPORTED_CAPABILITY,
+    INVALID_FRAME,
+    INVALID_PAYLOAD,
+    UNAUTHENTICATED,
+    REPLAY,
+    PAYLOAD_TOO_LARGE,
+    OVERLOADED,
+    QUEUE_FULL,
+    RESERVATION_EXPIRED,
+    NO_CARRIER,
+    WORLD_QUERY_TIMEOUT,
+    WORLD_QUERY_FAILED,
+    DELIVERY_FAILED,
+    NO_LOCAL_BACKEND,
+    CLIENT_DISCONNECTED,
+    INTERNAL_ERROR
+}
