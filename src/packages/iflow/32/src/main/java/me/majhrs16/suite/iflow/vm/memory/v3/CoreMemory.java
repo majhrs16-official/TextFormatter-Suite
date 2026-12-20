@@ -280,7 +280,7 @@ public final class CoreMemory
         try {
             return machine.physical().readWord(physicalAddress);
         } catch (MemoryFault fault) {
-            throw MemoryFault.busError(virtualAddress,
+            throw new MemoryFault(fault.code(), virtualAddress,
                     "atomic read failed: " + fault.detail());
         }
     }
@@ -292,7 +292,7 @@ public final class CoreMemory
                 mmu.notePhysicalWrite(physicalAddress + index);
             }
         } catch (MemoryFault fault) {
-            throw MemoryFault.busError(virtualAddress,
+            throw new MemoryFault(fault.code(), virtualAddress,
                     "atomic write failed: " + fault.detail());
         }
     }
