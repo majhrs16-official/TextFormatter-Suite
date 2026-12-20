@@ -5,13 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import me.majhrs16.suite.api.config.ConfigConflictException;
 import me.majhrs16.suite.api.config.ConfigRegistration;
 import me.majhrs16.suite.api.config.ConfigSection;
 import me.majhrs16.suite.api.config.ConfigValue;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** F4d gate: lifecycle-bound configuration sections. */
 class RuntimeConfigRegistryTest {
@@ -90,6 +95,28 @@ class RuntimeConfigRegistryTest {
         assertTrue(registry.find("demo").isEmpty());
         assertTrue(registry.find("runtime").isPresent());
         assertFalse(registry.sections().isEmpty());
+    }
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void unregisteringSectionLeavesPersistedConfigurationUntouched() throws Exception {
+        ConfigDocument document = ConfigDocument.of(java.util.Map.of("greeting", "hola"));
+        try (StorageService storage = StorageBootstrap.open(tempDir, FixtureModules.logger())) {
+            storage.module("demo").write("config", document);
+        }
+
+        RuntimeConfigRegistry registry = new RuntimeConfigRegistry();
+        ConfigRegistration registration = registry.register("demo", section("demo", "greeting"));
+        registration.close();
+        assertTrue(registry.find("demo").isEmpty());
+
+        try (StorageService storage = StorageBootstrap.open(tempDir, FixtureModules.logger())) {
+            assertEquals(document, storage.module("demo").read("config"));
+        }
+        assertTrue(java.nio.file.Files.isRegularFile(
+                tempDir.resolve("config/demo/config.yml")));
     }
 
     private static TestSection section(String namespace, String key) {

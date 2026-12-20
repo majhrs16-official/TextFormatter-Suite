@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.ConfigDocument;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -103,6 +104,35 @@ class DefaultConfigInstallerTest {
         assertThat(canonical).hasContent("path: canonical\n");
         assertThat(previous).hasContent("path: previous\n");
         assertThat(legacy).hasContent("path: legacy\n");
+    }
+
+    @Test
+    void jsonBackendInstallsModuleDefaultsAsJsonAndKeepsHostYaml() throws Exception {
+        Path bootstrap = dir.resolve("config/storage/config.yml");
+        Files.createDirectories(bootstrap.getParent());
+        Files.writeString(bootstrap, """
+                backend: json
+                config-version: 1.0
+                """);
+
+        install(allDefaults());
+
+        assertThat(dir.resolve("config/suite/config.yml"))
+                .hasContent("quick-look: true\n");
+        assertThat(dir.resolve("config/textformatter/channels/chat.global.json"))
+                .exists();
+        assertThat(dir.resolve("config/textformatter/channels/chat.global.yml"))
+                .doesNotExist();
+        assertThat(dir.resolve("config/sync-discord/config.json")).exists();
+        assertThat(dir.resolve("config/sync-discord/config.yml")).doesNotExist();
+        try (var storage = me.majhrs16.suite.storage.StorageBootstrap.open(dir, logger)) {
+            assertThat(storage.backend())
+                    .isEqualTo(me.majhrs16.suite.storage.StorageFormat.JSON);
+            assertThat(storage.module("textformatter").read("channels/chat.global")
+                    .get("path")).isEqualTo("chat.global");
+            assertThat(storage.module("iflow").read("grants"))
+                    .isEqualTo(ConfigDocument.of(Map.of("grants", List.of())));
+        }
     }
 
     @Test

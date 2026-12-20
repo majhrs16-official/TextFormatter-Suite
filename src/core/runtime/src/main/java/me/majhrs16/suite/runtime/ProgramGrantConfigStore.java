@@ -1,8 +1,5 @@
 package me.majhrs16.suite.runtime;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,13 +11,11 @@ import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.sync.ProgramGrant;
 import me.majhrs16.suite.api.sync.ProgramGrantStore;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import me.majhrs16.suite.storage.ConfigStorage;
 
 /**
- * Operator grants for third-party iFlow programs, loaded from
- * {@code config/iflow/grants.yml}.
+ * Operator grants for third-party iFlow programs loaded through the active
+ * storage backend from the module key {@code grants} under {@code config/iflow/}.
  *
  * <p>The file is indexed by the lowercase SHA-256 of the program image. A
  * missing file is a valid empty store (every program is denied). A malformed
@@ -44,8 +39,10 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * config-version: 1.0
  * </pre>
  */
-final class YamlProgramGrantStore implements ProgramGrantStore {
+final class ProgramGrantConfigStore implements ProgramGrantStore {
 
+    private static final String KEY = "grants";
+    private static final String SOURCE = "config/iflow/grants";
     private static final String GRANTS = "grants";
     private static final String DEFAULTS = "defaults";
     private static final String CAPABILITIES = "capabilities";
@@ -53,37 +50,45 @@ final class YamlProgramGrantStore implements ProgramGrantStore {
     private static final String CALLS_PER_MINUTE = "calls-per-minute";
     private static final String MAX_PAYLOAD_BYTES = "max-payload-bytes";
 
-    private final Path file;
+    private final ConfigStorage storage;
     private final PluginLogger logger;
     private volatile Map<String, ProgramGrant> grants = Map.of();
 
-    private YamlProgramGrantStore(Path file, PluginLogger logger) {
-        this.file = Objects.requireNonNull(file, "file");
+    private ProgramGrantConfigStore(ConfigStorage storage, PluginLogger logger) {
+        this.storage = Objects.requireNonNull(storage, "storage");
         this.logger = Objects.requireNonNull(logger, "logger");
     }
 
     /**
-     * Loads the store. A missing file is an empty store; a malformed file is
+     * Loads the store. A missing key is an empty store; an invalid document is
      * reported and leaves the store empty (fail-closed).
      *
-     * @param file   canonical {@code config/iflow/grants.yml}
-     * @param logger diagnostic sink
+     * @param storage module storage for {@code iflow}
+     * @param logger  diagnostic sink
      * @return a store with the last valid snapshot
      */
-    static YamlProgramGrantStore load(Path file, PluginLogger logger) {
-        YamlProgramGrantStore store = new YamlProgramGrantStore(file, logger);
+    static ProgramGrantConfigStore load(ConfigStorage storage, PluginLogger logger) {
+        ProgramGrantConfigStore store = new ProgramGrantConfigStore(storage, logger);
         store.reload();
         return store;
     }
 
-    /** Re-reads the file, replacing the snapshot atomically. */
+    /** Re-reads the key through storage, replacing the snapshot atomically. */
     void reload() {
-        if (!Files.isRegularFile(file)) {
+        Optional<me.majhrs16.suite.storage.ConfigDocument> document;
+        try {
+            document = storage.readIfPresent(KEY);
+        } catch (RuntimeException failure) {
+            logger.error("iflow grants: cannot read " + SOURCE + ": " + failure.getMessage());
+            grants = Map.of();
+            return;
+        }
+        if (document.isEmpty()) {
             grants = Map.of();
             return;
         }
         List<String> errors = new ArrayList<>();
-        Map<String, ProgramGrant> parsed = parse(errors);
+        Map<String, ProgramGrant> parsed = parse(document.get().asMap(), errors);
         for (String error : errors) {
             logger.error("iflow grants: " + error);
         }
@@ -101,23 +106,9 @@ final class YamlProgramGrantStore implements ProgramGrantStore {
                 : Optional.ofNullable(grants.get(sha256));
     }
 
-    private Map<String, ProgramGrant> parse(List<String> errors) {
-        Object root;
+    private Map<String, ProgramGrant> parse(Map<?, ?> map, List<String> errors) {
         try {
-            LoaderOptions options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            root = new Yaml(new SafeConstructor(options))
-                    .load(Files.readString(file));
-        } catch (IOException | RuntimeException failure) {
-            errors.add("cannot read " + file + ": " + failure.getMessage());
-            return Map.of();
-        }
-        if (!(root instanceof Map<?, ?> map)) {
-            errors.add("root of " + file + " must be a map");
-            return Map.of();
-        }
-        try {
-            ConfigVersion.require(map, file);
+            ConfigVersion.require(map, SOURCE);
         } catch (RuntimeException invalidVersion) {
             errors.add(invalidVersion.getMessage());
             return Map.of();

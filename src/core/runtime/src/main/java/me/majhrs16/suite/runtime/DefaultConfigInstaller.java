@@ -10,6 +10,10 @@ import java.util.function.Function;
 
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.host.config.HostPaths;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageDefaults;
+import me.majhrs16.suite.storage.StorageFormat;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * First-boot installer for the bundled configuration defaults.
@@ -17,7 +21,8 @@ import me.majhrs16.suite.host.config.HostPaths;
  * <p>Host settings are written under {@code config/suite/}; module-owned
  * settings are written under {@code config/<module>/}, the same root that
  * {@code ModuleHost} passes to each activator. Existing canonical files are
- * never overwritten.</p>
+ * never overwritten. Module defaults follow the active storage backend; host
+ * suite files stay on their YAML contract.</p>
  *
  * <p>Las rutas {@code config/manager/<module>/}, {@code manager/config/<module>/}
  * y las rutas planas en la raíz del data folder no se leen, no se migran y no
@@ -44,37 +49,59 @@ public final class DefaultConfigInstaller {
         Objects.requireNonNull(resources, "resources");
         Objects.requireNonNull(logger, "logger");
 
-        install(resources, logger, "defaults/config.yml",
-                HostPaths.canonicalSuiteConfig(dataFolder));
-        install(resources, logger, "defaults/commands.yml",
-                HostPaths.canonicalSuiteCommands(dataFolder));
-        install(resources, logger, "defaults/messages.yml",
-                HostPaths.canonicalSuiteMessages(dataFolder));
+        try (StorageService storage = StorageBootstrap.open(dataFolder, logger)) {
+            install(resources, logger, "defaults/config.yml",
+                    HostPaths.canonicalSuiteConfig(dataFolder));
+            install(resources, logger, "defaults/commands.yml",
+                    HostPaths.canonicalSuiteCommands(dataFolder));
+            install(resources, logger, "defaults/messages.yml",
+                    HostPaths.canonicalSuiteMessages(dataFolder));
 
-        for (String name : CHANNELS) {
-            Path canonical = HostPaths.moduleConfigDir(dataFolder, "textformatter")
-                    .resolve("channels/" + name + ".yml");
-            install(resources, logger, "defaults/channels/" + name + ".yml", canonical);
+            for (String name : CHANNELS) {
+                installModule(storage, dataFolder, resources, logger,
+                        "defaults/channels/" + name + ".yml",
+                        "textformatter", "channels/" + name);
+            }
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/translators/google.yml",
+                    "chattranslator", "translators/google");
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/sync/discord.yml", "sync-discord", "config");
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/sync/websocket.yml", "sync-websocket", "config");
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/rules.yml", "iflow-firewall", "rules");
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/iflow.yml", "iflow", "config");
+            installModule(storage, dataFolder, resources, logger,
+                    "defaults/iflow-grants.yml", "iflow", "grants");
         }
-        Path googleTranslator = HostPaths.moduleConfigDir(dataFolder, "chattranslator")
-                .resolve("translators/google.yml");
-        install(resources, logger, "defaults/translators/google.yml", googleTranslator);
+    }
 
-        Path discord = HostPaths.moduleConfigDir(dataFolder, "sync-discord").resolve("config.yml");
-        install(resources, logger, "defaults/sync/discord.yml", discord);
-
-        Path websocket = HostPaths.moduleConfigDir(dataFolder, "sync-websocket").resolve("config.yml");
-        install(resources, logger, "defaults/sync/websocket.yml", websocket);
-
-        Path firewallRules = HostPaths.moduleConfigDir(dataFolder, "iflow-firewall")
-                .resolve("rules.yml");
-        install(resources, logger, "defaults/rules.yml", firewallRules);
-
-        Path iflowHub = HostPaths.moduleConfigDir(dataFolder, "iflow").resolve("config.yml");
-        install(resources, logger, "defaults/iflow.yml", iflowHub);
-
-        Path iflowGrants = HostPaths.moduleConfigDir(dataFolder, "iflow").resolve("grants.yml");
-        install(resources, logger, "defaults/iflow-grants.yml", iflowGrants);
+    private static void installModule(StorageService storage, Path dataFolder,
+                                      Function<String, InputStream> resources,
+                                      PluginLogger logger, String resourcePath,
+                                      String moduleId, String key) {
+        Path canonical = HostPaths.moduleConfigDir(dataFolder, moduleId)
+                .resolve(key + storage.backend().extension());
+        if (Files.exists(canonical)) {
+            return;
+        }
+        try (InputStream in = resources.apply("/" + resourcePath)) {
+            if (in == null) {
+                return;
+            }
+            if (storage.backend() == StorageFormat.YAML) {
+                Files.createDirectories(canonical.getParent());
+                Files.copy(in, canonical);
+                logger.info("Default file created: " + canonical);
+            } else {
+                StorageDefaults.installYaml(storage, moduleId, key, in,
+                        resourcePath, logger);
+            }
+        } catch (IOException exception) {
+            logger.warn("Cannot create " + canonical + ": " + exception.getMessage());
+        }
     }
 
     private static void install(Function<String, InputStream> resources, PluginLogger logger,

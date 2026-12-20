@@ -15,6 +15,7 @@ import me.majhrs16.suite.api.spi.PlaceholderResolver;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.sync.HostActionHandler;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Runtime activator of the {@code textformatter} package.
@@ -39,10 +40,14 @@ public final class TextFormatterActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) throws Exception {
+        StorageService storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "servicio storage no disponible; no se puede cargar textformatter"));
         Path channelsDir = context.configDir().resolve("channels");
         Files.createDirectories(channelsDir);
 
-        ChannelConfig.LoadResult<ChannelRegistry> loaded = ChannelConfig.loadChannels(channelsDir);
+        ChannelConfig.LoadResult<ChannelRegistry> loaded =
+                ChannelConfig.load(storage.module("textformatter"));
         for (String error : loaded.errors()) {
             context.logger().warn(error);
         }

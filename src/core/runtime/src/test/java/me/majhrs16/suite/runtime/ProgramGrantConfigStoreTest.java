@@ -1,18 +1,24 @@
 package me.majhrs16.suite.runtime;
 
 import me.majhrs16.suite.api.sync.ProgramGrant;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+
+import me.majhrs16.suite.storage.ConfigDocument;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class YamlProgramGrantStoreTest {
+class ProgramGrantConfigStoreTest {
 
     private static final String SHA = "a".repeat(64);
     private static final String OTHER = "b".repeat(64);
@@ -24,23 +30,44 @@ class YamlProgramGrantStoreTest {
         return dir.resolve("config/iflow/grants.yml");
     }
 
-    private YamlProgramGrantStore load(String yaml) throws Exception {
+    private ProgramGrantConfigStore openStore() {
+        StorageService storage = StorageBootstrap.open(dir, FixtureModules.logger());
+        return ProgramGrantConfigStore.load(storage.module("iflow"), FixtureModules.logger());
+    }
+
+    private ProgramGrantConfigStore load(String yaml) throws Exception {
         Files.createDirectories(grantsFile().getParent());
         Files.writeString(grantsFile(), yaml);
-        return YamlProgramGrantStore.load(grantsFile(), FixtureModules.logger());
+        return openStore();
     }
 
     @Test
     void missingFileIsAValidEmptyStore() {
-        YamlProgramGrantStore store =
-                YamlProgramGrantStore.load(grantsFile(), FixtureModules.logger());
+        ProgramGrantConfigStore store = openStore();
 
         assertTrue(store.find(SHA).isEmpty());
     }
 
     @Test
+    void loadsGrantsFromJsonBackend() throws Exception {
+        Path bootstrap = dir.resolve("config/storage/config.yml");
+        Files.createDirectories(bootstrap.getParent());
+        Files.writeString(bootstrap, "backend: json\nconfig-version: 1.0\n");
+        try (StorageService storage = StorageBootstrap.open(dir, FixtureModules.logger())) {
+            storage.module("iflow").write("grants", ConfigDocument.of(Map.of(
+                    "grants", Map.of(SHA, Map.of(
+                            "capabilities", List.of("sync.discord.*"))),
+                    "config-version", "1.0")));
+            ProgramGrantConfigStore store = ProgramGrantConfigStore.load(
+                    storage.module("iflow"), FixtureModules.logger());
+
+            assertTrue(store.find(SHA).orElseThrow().allows("sync.discord.channel.create"));
+        }
+    }
+
+    @Test
     void loadsCapabilitiesAndPerGrantQuotas() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 defaults:
                   calls-per-minute: 10
                   max-payload-bytes: 2048
@@ -73,7 +100,7 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void unknownKeysDisableTheWholeStore() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:
@@ -88,7 +115,7 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void duplicateGrantKeysAreRejected() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:
@@ -104,7 +131,7 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void invalidCapabilityPatternDisablesTheStore() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:
@@ -117,7 +144,7 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void uppercaseOrMalformedHashIsRejected() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:
@@ -130,7 +157,7 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void wrongConfigVersionDisablesTheStore() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:
@@ -143,14 +170,14 @@ class YamlProgramGrantStoreTest {
 
     @Test
     void malformedYamlDisablesTheStore() throws Exception {
-        YamlProgramGrantStore store = load("grants: [unclosed\n");
+        ProgramGrantConfigStore store = load("grants: [unclosed\n");
 
         assertTrue(store.find(SHA).isEmpty());
     }
 
     @Test
     void reloadReplacesTheSnapshotAndAnAbsentFileClearsIt() throws Exception {
-        YamlProgramGrantStore store = load("""
+        ProgramGrantConfigStore store = load("""
                 grants:
                   "%s":
                     capabilities:

@@ -3,7 +3,7 @@ package me.majhrs16.suite.api.config;
 /**
  * Error de versión de esquema en un archivo de configuración.
  *
- * <p>No es un error de sintaxis YAML: el archivo puede ser válido pero
+ * <p>No es un error de sintaxis del formato: el archivo puede ser válido pero
  * pertenecer a un esquema que la suite ya no interpreta.</p>
  */
 public final class ConfigVersionException extends RuntimeException {

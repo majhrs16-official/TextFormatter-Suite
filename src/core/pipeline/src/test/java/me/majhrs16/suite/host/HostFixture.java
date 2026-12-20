@@ -46,6 +46,8 @@ import me.majhrs16.suite.iflow.vm.isa.ProgramImage;
 import me.majhrs16.suite.textformatter.ChannelConfig;
 import me.majhrs16.suite.textformatter.FormatStage;
 import me.majhrs16.suite.textformatter.TextFormatter;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.textformatter.TextFormatters;
 
 import net.kyori.adventure.text.Component;
@@ -180,8 +182,17 @@ final class HostFixture {
         }
         HostConfig config = configResult.config();
 
-        ChannelConfig.LoadResult<ChannelRegistry> channelsResult =
-                ChannelConfig.load(configDir);
+        PluginLogger storageLogger = logger != null ? logger : new PluginLogger() {
+            @Override public void info(String m, Object... a) {}
+            @Override public void warn(String m, Object... a) {}
+            @Override public void error(String m, Object... a) {}
+            @Override public void error(String m, Throwable t) {}
+            @Override public void debug(String m, Object... a) {}
+        };
+        ChannelConfig.LoadResult<ChannelRegistry> channelsResult;
+        try (StorageService storage = StorageBootstrap.open(configDir, storageLogger)) {
+            channelsResult = ChannelConfig.load(storage.module("textformatter"));
+        }
         if (!channelsResult.isValid() && logger != null) {
             channelsResult.errors().forEach(error -> logger.error("Channel config error: " + error));
         }

@@ -49,6 +49,9 @@ import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
 import me.majhrs16.suite.manager.apt.ManagerFacade;
+import me.majhrs16.suite.storage.StorageException;
+import me.majhrs16.suite.storage.StorageFormat;
+import me.majhrs16.suite.storage.StorageService;
 
 import net.kyori.adventure.text.Component;
 
@@ -564,6 +567,21 @@ class SuiteRuntimeTest {
         Path zip = Path.of(dir, name + "-" + version + ".zip");
         assertTrue(Files.isRegularFile(zip), "missing dependency package: " + zip);
         return zip;
+    }
+
+    @Test
+    void publishesStorageServiceAndClosesItWithTheRuntime() throws Exception {
+        StorageService service;
+        try (SuiteRuntime runtime = new SuiteRuntime(tempDir.resolve("data"), ports, logger)) {
+            runtime.start();
+
+            service = runtime.services().find(StorageService.class).orElseThrow();
+            assertEquals(StorageFormat.YAML, service.backend());
+            assertTrue(Files.isRegularFile(
+                    tempDir.resolve("data/config/storage/config.yml")));
+        }
+
+        assertThrows(StorageException.class, () -> service.module("demo"));
     }
 
     @Test

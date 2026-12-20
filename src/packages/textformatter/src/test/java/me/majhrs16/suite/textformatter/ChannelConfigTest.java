@@ -2,6 +2,9 @@ package me.majhrs16.suite.textformatter;
 
 import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
+import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,10 +22,24 @@ class ChannelConfigTest {
     @TempDir
     Path dir;
 
+    private static final PluginLogger LOGGER = new PluginLogger() {
+        @Override public void info(String message, Object... args) { }
+        @Override public void warn(String message, Object... args) { }
+        @Override public void error(String message, Object... args) { }
+        @Override public void error(String message, Throwable throwable) { }
+        @Override public void debug(String message, Object... args) { }
+    };
+
     private Path canonicalChannels() throws Exception {
         Path channels = dir.resolve("config/textformatter/channels");
         Files.createDirectories(channels);
         return channels;
+    }
+
+    private ChannelConfig.LoadResult<ChannelRegistry> load() {
+        try (StorageService storage = StorageBootstrap.open(dir, LOGGER)) {
+            return ChannelConfig.load(storage);
+        }
     }
 
     @Test
@@ -35,7 +52,7 @@ class ChannelConfigTest {
             config-version: 1.0
             """);
 
-        ChannelRegistry registry = ChannelConfig.load(dir).config();
+        ChannelRegistry registry = load().config();
         Channel chat = registry.get("chat").orElseThrow();
 
         // Las plantillas van al array de formatos; si van a los textos el
@@ -63,7 +80,7 @@ class ChannelConfigTest {
             config-version: 1.0
             """);
 
-        ChannelRegistry registry = ChannelConfig.load(dir).config();
+        ChannelRegistry registry = load().config();
 
         for (String name : new String[]{"absent", "blank"}) {
             Channel channel = registry.get(name).orElseThrow();
@@ -87,7 +104,7 @@ class ChannelConfigTest {
             config-version: 1.0
             """);
 
-        Channel channel = ChannelConfig.load(dir).config().get("private.owner").orElseThrow();
+        Channel channel = load().config().get("private.owner").orElseThrow();
 
         assertEquals("cht.chat", channel.permission());
         assertEquals("cht.chat.send", channel.sendPolicy());
@@ -106,7 +123,7 @@ class ChannelConfigTest {
             config-version: 1.0
             """);
 
-        Channel channel = ChannelConfig.load(dir).config().get("weird").orElseThrow();
+        Channel channel = load().config().get("weird").orElseThrow();
 
         assertEquals(Channel.Type.CHAT, channel.type());
         assertEquals("weird", channel.name());
@@ -125,7 +142,7 @@ class ChannelConfigTest {
             config-version: 1.0
             """);
 
-        Channel chat = ChannelConfig.load(dir).config().get("chat").orElseThrow();
+        Channel chat = load().config().get("chat").orElseThrow();
 
         assertEquals(2, chat.sounds().size());
         assertEquals("entity.experience_orb.pickup", chat.sounds().get(0).name());
@@ -145,7 +162,7 @@ class ChannelConfigTest {
 
         assertEquals(dir.resolve("config/textformatter/channels"),
             ChannelConfig.resolveChannelsDir(dir));
-        assertFalse(ChannelConfig.load(dir).config().get("chat").isPresent());
+        assertFalse(load().config().get("chat").isPresent());
     }
 
     @Test
@@ -158,7 +175,7 @@ class ChannelConfigTest {
         Files.writeString(legacy.resolve("chat.yml"),
             "name: chat\nmessages:\n  - legacy\nconfig-version: 1.0\n");
 
-        Channel chat = ChannelConfig.load(dir).config().get("chat").orElseThrow();
+        Channel chat = load().config().get("chat").orElseThrow();
 
         assertEquals("canónica", chat.messages().format(0));
     }
@@ -168,7 +185,7 @@ class ChannelConfigTest {
         Path channels = canonicalChannels();
         Files.writeString(channels.resolve("chat.yml"), "name: chat\n");
 
-        ChannelConfig.LoadResult<ChannelRegistry> result = ChannelConfig.load(dir);
+        ChannelConfig.LoadResult<ChannelRegistry> result = load();
 
         assertFalse(result.isValid());
         assertTrue(result.config().get("chat").isEmpty());
@@ -178,7 +195,7 @@ class ChannelConfigTest {
 
     @Test
     void missingDirectoryYieldsEmptyRegistryWithError() {
-        ChannelConfig.LoadResult<ChannelRegistry> result = ChannelConfig.load(dir);
+        ChannelConfig.LoadResult<ChannelRegistry> result = load();
 
         assertFalse(result.isValid());
         assertTrue(result.config().all().isEmpty());

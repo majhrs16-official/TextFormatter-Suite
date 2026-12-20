@@ -12,7 +12,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 
 **Problema que resuelve:** Los plugins de chat tradicionales mezclan formateo, traducción, permisos, sincronización cross-server y lógica de negocio en una única base de código acoplada a la plataforma (Bukkit/Fabric). TextFormatter Suite separa estas responsabilidades en módulos reemplazables, testeables en aislamiento y desplegables selectivamente.
 
-**Enfoque:** Núcleo puro Java (JDK 17/21, cero dependencias externas) + adaptadores de plataforma delgados (`host-bukkit`, `host-fabric`) que implementan los puertos del núcleo. Los módulos de funcionalidad (`textformatter`, `iflow-16`, `iflow-32`, `iflow-wasm`, `iflow-firewall`, `gtranslate`, `ltranslate`, `sync-*`, `transport`, `observability`, `presets`, `manager-spi`, etc.) dependen de `core-api` y, cuando aplica, de contratos compartidos (`transport`, `messages`).
+**Enfoque:** Núcleo Java (JDK 17/21; contratos neutrales sin SDK de plataforma, con codecs YAML/JSON aislados en `storage`) + adaptadores de plataforma delgados (`host-bukkit`, `host-fabric`) que implementan los puertos del núcleo. Los módulos de funcionalidad (`textformatter`, `iflow-16`, `iflow-32`, `iflow-wasm`, `iflow-firewall`, `gtranslate`, `ltranslate`, `sync-*`, `transport`, `observability`, `presets`, `manager-spi`, etc.) dependen de `core-api` y, cuando aplica, de contratos compartidos (`storage-core`, `transport`, `messages`).
 
 **Lo que NO es:**
 - Un plugin único "todo en uno" listo para descargar y usar
@@ -26,7 +26,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 
 | Funcionalidad | Estado | Evidencia |
 |---------------|--------|-----------|
-| **Arquitectura hexagonal (core-api + SPI)** | ✅ Implementada y probada | `core-api` compila sin dependencias; los puntos de extensión usan ServiceLoader; tests de kernel/module loading pasan |
+| **Arquitectura hexagonal (core-api + SPI)** | ✅ Implementada y probada | `storage-core`/`core-api` son contratos neutrales sin SDK de plataforma; `core-api` expone `api.config` de `storage-core`; los puntos de extensión usan ServiceLoader; tests de kernel/module loading pasan |
 | **Motor de formateo MiniMessage (`textformatter`)** | ✅ Implementada y probada | `TemplateRenderer`, `MiniEscape` (2 chars: `<`, `\`), `ChannelRegistry`, `<tr>` tags; 70 tests |
 | **Motor de reglas iFlow (VM)** | ✅ l16 soportada; l32 integrada (V4 cerrado) | `iflow-16`: VM 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2 y fuel (428 tests). `iflow-32`: VM v3 de 32 bits con ROM/ISA/MMU/`HOST` v3, quantum y watchdog, V3-2 multicore, V4 completo (loader + hub/Router, bus de eventos V4-2, V4-3a.1, V4-3b, V4-4 y aceptación V4), scheduler guest con timer IRQ 0 y round-robin (`GuestSchedulerTest`), backend `.flowasm` v3 `iflow-as -f iflow-32`, 354 tests |
 | **Traducción Google (gtranslate)** | ✅ Implementada y probada | Web scraping con UA rotation, rate limit, concatena todos segmentos; 32 tests |
@@ -47,7 +47,7 @@ TextFormatter Suite es una **plataforma modular de formateo, traducción y routi
 | **Extensiones (SDK)** | ✅ Implementada y probada | `ExtensionModule`, `Extension`, `ExtensionContext`, `ModuleActivator`, Capability system, ejemplo cargado por `ModuleHost`; tests de contrato e integración |
 | **Web Editor** | ⚠️ Funcional con deuda visual/funcional | Tests unitarios (StateStore, model, validate, version labels) + harnesses integración (canvas, preview, import/export ZIP, i18n EN/ES, undo/redo, docking); `npm run check` verde, pero la UI **no se considera estable** |
 | **Config schema v2.2 (single-source)** | ✅ Sincronizado | `ConfigPath` enum → `paths.json`/`js/paths.js`/`js/model.js` via `ConfigSchemaGenerator`; `verifySchema` en CI (56 paths) |
-| **Dependency Verification** | ✅ Activa con excepciones documentadas | 44 lockfiles (root + 43 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `host-fabric` quedan fuera porque Loom remapea artefactos localmente |
+| **Dependency Verification** | ✅ Activa con excepciones documentadas | 45 lockfiles (root + 44 subproyectos), `verification-metadata.xml` con 627 componentes, `checkLocks` bloqueante; 29 módulos desactivan la verificación en sus classpaths de test porque AssertJ 3.25.3 no está en el metadato, y los classpaths de `host-fabric` quedan fuera porque Loom remapea artefactos localmente |
 | **Security Sprint 3** | ✅ Controles implementados | Tokens en `Secret`/`char[]` con cierre explícito, MiniEscape 2 chars (`<`, `\`), PAPI dynamic check, SSRF (`getAllByName` + rechazo de `userinfo`), HTTPS obligatorio y origen validado en repositorios de paquetes, `SafeConstructor` en 6 cargas YAML, path traversal APT y límites de recursos; SpEL aislado en `iflow-firewall` con sandbox (ADR-001); sin hallazgos P0/P1 abiertos en la auditoría vigente |
 | **Tests E2E pipeline completo** | ❌ Pendiente | Chat → iFlow → format → delivery en servidor real; 12 tests E2E unitarios existen pero requieren servidor real para validación completa |
 | **GitHub Releases / publicación** | ❌ Denegado por decisión | No se publicarán releases ni tags mientras el proyecto siga en desarrollo; distribución vía source/build local. Ver [`docs/workdir/PLAN.md`](docs/workdir/PLAN.md) |
@@ -153,8 +153,10 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 ### Núcleo y contratos
 | Módulo | Propósito | Estado |
 |--------|-----------|--------|
-| `core-api` | Contratos SPI + modelo de dominio (`Module`, `Message`, `TranslationService`, `SyncSink`, `ActorDirectory`, `TranslatorProvider`, semver, capabilities) | ✅ Probado |
-| `core-render` | Puertos neutrales de renderizado y entrega con Adventure (`MessageComponentRenderer`, `ChatDelivery`); mantiene `core-api` sin dependencias | ✅ Compila (sin tests propios) |
+| `core-api` | Contratos SPI + modelo de dominio (`Module`, `Message`, `TranslationService`, `SyncSink`, `ActorDirectory`, `TranslatorProvider`, semver, capabilities); reexpone `api.config` de `storage-core` | ✅ Probado |
+| `storage-core` | Contrato neutral de configuración: `ConfigDocument`, puertos `StorageCodec`/`StorageService`/`ConfigStorage`, `StorageFormat` y `api.config` (secciones, valores, esquema, validación y versión) | ✅ Probado |
+| `storage` | Implementación de persistencia: codecs YAML/JSON estrictos, bootstrap `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y layout sin doble backend | ✅ Probado (backend YAML completo; JSON con defaults y primer consumidor `textformatter`; resto de consumidores pendientes de migrar) |
+| `core-render` | Puertos neutrales de renderizado y entrega con Adventure (`MessageComponentRenderer`, `ChatDelivery`); mantiene `core-api` sin dependencias externas | ✅ Compila (sin tests propios) |
 | `kernel` | Module loading, dependency graph (Tarjan), SPI resolution, `Environment` | ✅ Probado (17 tests) |
 | `logger` | Logger centralizado (niveles, flags DEBUG, integración con `PluginLogger`) | ✅ Probado (20 tests) |
 | `host` | Composition root: `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader` (enum `ConfigPath`), `ConfigValidator` | ✅ Probado |
@@ -363,7 +365,7 @@ cd src/tools/web-editor && npm run check
 | Paquetes iFlow (4 motores) | `./gradlew publishIflowEngines --no-daemon` | Publica `suite-iflow-16`, `suite-iflow-32`, `suite-iflow-firewall` y `suite-iflow-wasm` por separado en `build/repo/` |
 | Mod Fabric | `./gradlew :src:host-fabric:build --no-daemon` | En `src/core/pipeline/fabric/build/libs/` |
 | Javadoc | `./gradlew javadocAll --no-daemon` | En `**/build/docs/javadoc/` |
-| Lockfiles auditoría | `./gradlew checkLocks --no-daemon` | 44 lockfiles, 0 missing; falla si falta alguno |
+| Lockfiles auditoría | `./gradlew checkLocks --no-daemon` | 45 lockfiles, 0 missing; falla si falta alguno |
 | Verificación dependencias | `gradle/verification-metadata.xml` + `--dependency-verification=strict` en CI | Activa; 627 componentes; excepciones documentadas: classpaths de test (AssertJ 3.25.3) y classpaths de `host-fabric` (artefactos remapeados por Loom) |
 | Web editor check | `cd src/tools/web-editor && npm run check` | Format + lint + tests unitarios + integración |
 | Web editor tests integración | `cd src/tools/web-editor && npm run test:integration` | Harnesses func/interact/click/chain/undo/diffing/bind/roms/suite |

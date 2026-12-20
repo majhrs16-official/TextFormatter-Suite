@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Contrato mínimo de versión para los archivos YAML de configuración.
+ * Contrato mínimo de versión para los archivos de configuración (YAML o JSON).
  *
  * <p>Todo archivo de configuración declara {@code config-version: 1.0} en la
  * raíz. La versión identifica el esquema, no la versión de la suite. Un archivo
@@ -12,7 +12,7 @@ import java.util.Map;
  */
 public final class ConfigVersion {
 
-    /** Clave obligatoria en la raíz del YAML. */
+    /** Clave obligatoria en la raíz del documento. */
     public static final String KEY = "config-version";
 
     /** Versión de esquema vigente durante el régimen pre-1.0. */
@@ -28,7 +28,7 @@ public final class ConfigVersion {
     /**
      * Exige la versión vigente en un mapa ya parseado.
      *
-     * @param root   raíz YAML
+     * @param root   raíz del documento
      * @param source archivo de origen para el diagnóstico
      * @throws ConfigVersionException si falta la clave o la versión no es la vigente
      */
@@ -39,7 +39,7 @@ public final class ConfigVersion {
     /**
      * Exige la versión vigente en un mapa ya parseado.
      *
-     * @param root   raíz YAML
+     * @param root   raíz del documento
      * @param source descripción del origen para el diagnóstico
      * @throws ConfigVersionException si falta la clave o la versión no es la vigente
      */

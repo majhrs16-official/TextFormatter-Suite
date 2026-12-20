@@ -32,6 +32,7 @@ dependencies {
 
     // The removed host bootstrap lives only in the test fixture now.
     testImplementation project(':src:textformatter')
+    testImplementation project(':src:storage')
     testImplementation project(':src:chattranslator')
     testImplementation project(':src:iflow')
     testImplementation project(':src:iflow-16')

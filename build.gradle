@@ -118,6 +118,7 @@ tasks.register('checkArchitecture') {
         def neutral = [
             'core-api', 'core-render', 'kernel', 'textformatter', 'tester', 'messages',
             'iflow', 'iflow-16', 'iflow-32', 'iflow-firewall', 'iflow-wasm', 'logger', 'transport',
+            'storage-core', 'storage',
             'chattranslator', 'gtranslate', 'ltranslate', 'sync-bus',
             'sync-common', 'sync-discord', 'sync-discord-jdk', 'sync-http',
             'sync-socket', 'sync-telegram', 'sync-websocket', 'sync-velocity-core',

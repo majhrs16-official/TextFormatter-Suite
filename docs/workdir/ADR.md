@@ -2130,7 +2130,8 @@ actualiza la taxonomía de C12.
 **Decisión.** Nombres canónicos: `host-bukkit`, `host-fabric`, `host-velocity`; `sync-bukkit`,
 `sync-fabric`; `sync-velocity-core`, `sync-velocity-proxy`, `sync-velocity-client`. Renombrar
 `velocity-host` a `host-velocity` es cambio breaking pre-1.0, sin alias. La taxonomía de `src/`:
-`core/` (api, render, kernel, runtime, pipeline, logger, transport), `manager/` (spi, core, apt),
+`core/` (api, render, kernel, runtime, pipeline, logger, transport; ADR-044 añade storage-core,
+storage), `manager/` (spi, core, apt),
 `host/` (bukkit, fabric, velocity), `sync/` (bus, common, bukkit, fabric, velocity/{core,proxy,client},
 discord/{core,jda,jdk}, telegram, http, websocket, socket), `packages/` (textformatter, messages,
 translation/{chattranslator,gtranslate,ltranslate,coretranslator}, iflow/{hub,16,32,wasm,firewall},
@@ -2144,17 +2145,33 @@ cambios semánticos.
 
 ## ADR-044 — `storage-core` y `storage`: persistencia de configuración YAML/JSON
 
-**Estado:** Aceptada (2026-12-19), sin implementar. Enmienda la interpretación de ADR-021 y los
-contratos genéricos de `storage.md`/`config-schema-v2.2.md`.
+**Estado:** Aceptada e implementada (2026-12-19) en el alcance STG-1 aprobado: infraestructura,
+runtime, defaults de módulos y primer consumidor `textformatter`. Enmienda la interpretación de
+ADR-021 y los contratos genéricos de `storage.md`/`config-schema-v2.2.md`.
 
 **Decisión.** `storage-core` es el contrato neutral (modelo canónico, secciones, esquemas,
-validación, recarga y puertos de persistencia, sin formato ni plataforma). `storage` es el módulo que
-implementa persistencia y selecciona backend YAML o JSON. Cada módulo conserva su esquema y defaults.
-Rutas canónicas `config/suite/` y `config/<module>/`; un backend activo por instalación;
-`config/storage/config.yml` es bootstrap mínimo y no depende de sí mismo. Sin doble lectura ni
-migración en runtime: cambiar de backend exige export/import explícito o ruta nueva. Lo no
-representable en JSON se rechaza, no se degrada. La configuración persistida no se borra al
-desregistrar secciones. Detalle: `docs/prompts/diseno/storage-module.md`.
+validación, recarga y puertos de persistencia, sin formato ni plataforma). El contrato
+`me.majhrs16.suite.api.config` se movió a `src/core/storage-core`; `core-api` lo reexpone con
+dependencia `api`. `storage` es el módulo que implementa persistencia y selecciona backend YAML o
+JSON. Cada módulo conserva su esquema y defaults. Rutas canónicas `config/suite/` y
+`config/<module>/`; el host conserva `config/suite/` en YAML; un backend activo por instalación y
+la extensión del archivo de módulo depende del backend (`config/<module>/<key>.yml` o `.json`).
+`config/storage/config.yml` es bootstrap mínimo siempre YAML, con `backend` y `config-version: 1.0`;
+se instala en el primer arranque y bloquea backend desconocido. Sin doble lectura ni migración en
+runtime: cambiar de backend exige export/import explícito a ruta nueva y el layout mixto se rechaza.
+Lo no representable en JSON (comentarios, anclas/alias, etiquetas, números no finitos) se rechaza con
+error explícito, no se degrada; los defaults propiedad de la suite pueden descartar sus comentarios
+al convertirse a JSON. La configuración persistida no se borra al desregistrar secciones.
+
+**Implementación verificada.** `SuiteRuntime` publica `StorageService` y lo cierra después de los
+módulos; `DefaultConfigInstaller` crea el bootstrap y escribe defaults de módulo en el backend activo;
+`textformatter` carga `channels/<canal>` mediante `ConfigStorage` sin importar YAML/JSON; el runtime
+carga `config/iflow/grants` por storage. Los codecs son estrictos, la escritura es atómica y la
+recarga reemplaza caché solo tras un decodificado válido. Tests cubren equivalencia YAML/JSON,
+constructos no representables, backend desconocido/archivo inválido, ausencia de doble lector, rutas
+canónicas, recarga atómica, conservación al desregistrar, bootstrap, export/import y conversión de
+defaults. Los demás módulos conservan por ahora sus lectores YAML propios: el backend JSON aún no
+está probado E2E para ellos y su migración queda pendiente.
 
 ---
 

@@ -1,6 +1,6 @@
 # core-api — Core Contracts & SPI
 
-> **Purpose**: Defines all platform-agnostic interfaces, domain types, and Service Provider Interfaces (SPI) for the TextFormatter Suite. This module has **zero dependencies** on other modules — it is the foundation everything else builds upon.
+> **Purpose**: defines all platform-agnostic interfaces, domain types and Service Provider Interfaces (SPI) for the TextFormatter Suite. It exposes the neutral configuration contracts (`api.config`) owned by `storage-core` and has no platform SDK dependencies.
 
 ---
 
@@ -28,7 +28,8 @@
 
 - **No feature implementations** — contracts, value types and small thread-safe utilities only
 - **No platform-specific code** — no Bukkit, Fabric, JDA, HTTP clients, etc.
-- **No configuration loading** — that belongs in the feature packages
+- **Configuration metadata** — `api.config.ConfigRegistry`, `ConfigSection`, `ConfigValue`, `ConfigVersion` and lifecycle registration exceptions are owned by `storage-core` and re-exposed through `core-api` (`api project(':src:storage-core')`). Modules still declare/write sections, defaults, schema and validators through this package.
+- **No configuration loading** — parsing and persistence belong to `storage`; feature schemas belong to each module.
 - **No module loading logic** — that belongs in `kernel`/`suite-runtime`
 
 ---
@@ -37,7 +38,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| *(none)* | — | Foundation module; zero dependencies |
+| `storage-core` | API | Neutral `api.config` sections, schema values and version contract re-exposed to all modules |
 
 ---
 
@@ -100,6 +101,7 @@
 | `Actor` | Message sender/recipient (player, console, webhook, etc.) |
 | `Channel` | Logical chat channel (global, local, team, etc.) |
 | `MessageEvent` | Event fired when message is processed |
+| `ConfigRegistry` / `ConfigSection` / `ConfigValue` / `ConfigVersion` | Configuration metadata contracts owned by `storage-core` and exposed by `core-api` |
 
 ### Sync action surface
 

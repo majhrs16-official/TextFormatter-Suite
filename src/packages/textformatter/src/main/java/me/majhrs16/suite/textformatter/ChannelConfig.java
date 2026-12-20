@@ -6,29 +6,22 @@ import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.message.Formats;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.SoundSpec;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.LoaderOptions;
-
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Carga la configuración de canales desde {@code config/textformatter/channels/*.yml}.
+ * Carga la configuración de canales desde el storage del módulo {@code textformatter}.
  * <p>
- * Este componente es propiedad del módulo {@code textformatter} y reemplaza
- * a {@code ConfigLoader.loadChannels()} del host, siguiendo el principio de ownership
- * de configuración por módulo.
+ * Las claves lógicas {@code channels/<canal>} se resuelven mediante el backend activo;
+ * este componente no conoce YAML, JSON ni la extensión del archivo.
  * </p>
  */
 public final class ChannelConfig {
-
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
 
     private ChannelConfig() {
     }
@@ -59,13 +52,13 @@ public final class ChannelConfig {
     }
 
     /**
-     * Carga el registro de canales desde {@code dir/config/textformatter/channels/}.
+     * Carga el registro de canales usando el módulo {@code textformatter}.
      *
-     * @param dir directorio base del suite (ej. plugin data folder)
+     * @param service servicio de storage activo
      * @return LoadResult con ChannelRegistry y errores
      */
-    public static LoadResult<ChannelRegistry> load(Path dir) {
-        return loadChannels(resolveChannelsDir(dir));
+    public static LoadResult<ChannelRegistry> load(StorageService service) {
+        return load(service.module("textformatter"));
     }
 
     /** @return la ruta canónica del directorio de canales. */
@@ -74,47 +67,44 @@ public final class ChannelConfig {
     }
 
     /**
-     * Carga el registro de canales desde un directorio específico.
-     * Método package-private para tests y migración gradual.
+     * Carga el registro de canales desde el storage de un módulo.
+     *
+     * @param storage storage del módulo propietario
+     * @return LoadResult con ChannelRegistry y errores
      */
-    static LoadResult<ChannelRegistry> loadChannels(Path channelsDir) {
+    public static LoadResult<ChannelRegistry> load(ConfigStorage storage) {
         ChannelRegistry.Builder builder = ChannelRegistry.builder();
         var errors = new ArrayList<String>();
 
-        if (!Files.isDirectory(channelsDir)) {
-            errors.add("directorio de canales no encontrado: " + channelsDir + "; registro vacío");
+        if (!storage.hasDirectory("channels")) {
+            errors.add("directorio de canales no encontrado: "
+                    + storage.moduleId() + "/channels; registro vacío");
             return new LoadResult<>(builder.build(), errors);
         }
 
-        try (var stream = Files.list(channelsDir)) {
-            stream.filter(p -> p.toString().endsWith(".yml"))
-                .forEach(p -> {
-                    try {
-                        Channel channel = readChannel(p);
-                        builder.register(channel);
-                    } catch (IOException | RuntimeException e) {
-                        errors.add("Error cargando canal " + p.getFileName() + ": " + e.getMessage());
-                    }
-                });
-        } catch (IOException e) {
+        try {
+            for (String key : storage.keys("channels")) {
+                try {
+                    Channel channel = readChannel(storage, key);
+                    builder.register(channel);
+                } catch (RuntimeException e) {
+                    errors.add("Error cargando canal " + key + ": " + e.getMessage());
+                }
+            }
+        } catch (RuntimeException e) {
             errors.add("Error listando directorio de canales: " + e.getMessage());
         }
 
         return new LoadResult<>(builder.build(), errors);
     }
 
-    private static Channel readChannel(Path file) throws IOException {
-        Object root = YAML.load(Files.readString(file));
-        if (!(root instanceof Map)) {
-            throw new IllegalArgumentException("Canal YAML inválido: raíz no es un mapa");
-        }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> map = (Map<String, Object>) root;
-        ConfigVersion.require(map, file);
+    private static Channel readChannel(ConfigStorage storage, String key) {
+        Map<String, Object> map = storage.read(key).asMap();
+        ConfigVersion.require(map, key);
 
         String configuredName = str(map.get("name"), null);
         String name = configuredName == null || configuredName.isBlank()
-            ? fileName(file)
+            ? fileName(key)
             : configuredName.trim();
         // null/vacío = ACCEPT en Channel; una cadena en blanco haría fallar todo chequeo.
         String permission = permissionOf(map.get("permission"));
@@ -233,9 +223,8 @@ public final class ChannelConfig {
         return def;
     }
 
-    private static String fileName(Path file) {
-        String n = file.getFileName().toString();
-        int dot = n.lastIndexOf('.');
-        return dot > 0 ? n.substring(0, dot) : n;
+    private static String fileName(String key) {
+        int slash = key.lastIndexOf('/');
+        return slash >= 0 ? key.substring(slash + 1) : key;
     }
 }

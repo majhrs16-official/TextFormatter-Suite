@@ -23,6 +23,10 @@ include 'src:logger'
 project(':src:logger').projectDir = file('src/core/logger')
 include 'src:transport'
 project(':src:transport').projectDir = file('src/core/transport')
+include 'src:storage-core'
+project(':src:storage-core').projectDir = file('src/core/storage-core')
+include 'src:storage'
+project(':src:storage').projectDir = file('src/core/storage')
 
 include 'src:manager-spi'
 project(':src:manager-spi').projectDir = file('src/manager/spi')

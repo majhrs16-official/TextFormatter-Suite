@@ -41,5 +41,6 @@ org.ow2.asm:asm:9.7=jacocoAnt
 org.springframework:spring-core:6.1.12=testRuntimeClasspath
 org.springframework:spring-expression:6.1.12=testRuntimeClasspath
 org.springframework:spring-jcl:6.1.12=testRuntimeClasspath
-org.yaml:snakeyaml:2.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.yaml:snakeyaml:2.2=compileClasspath,runtimeClasspath,testCompileClasspath
+org.yaml:snakeyaml:2.3=testRuntimeClasspath
 empty=annotationProcessor,testAnnotationProcessor

@@ -22,7 +22,7 @@
 - **No inline scripts/SpEL** — templates are data, not executable expressions
 - **No translation providers** — `gtranslate`/`ltranslate` implement `TranslationService`
 - **No platform-specific code** — pure Java, uses Adventure/MinMessage
-- **No configuration loading** — formats come from `host` config via `ChannelRegistry`
+- **No direct file-format parsing** — channel configuration (`channels/<name>`) is read through the neutral `StorageService`/`ConfigStorage` contract; the module never imports YAML or JSON codecs
 
 ---
 
@@ -31,9 +31,11 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `Channel`, `Message`, `TranslationService`, SPI types |
+| `storage-core` | Compile | Neutral `StorageService`/`ConfigStorage`/`ConfigDocument` contract for channel config |
 | `net.kyori:adventure-text-minimessage` | Compile | MiniMessage parsing/rendering |
 | `net.kyori:adventure-text-serializer-plain` | Compile | Plain text serialization |
 | `kernel` | Test | Test fixtures |
+| `storage` | Test | Real YAML/JSON storage service for channel tests |
 
 ---
 
@@ -63,7 +65,8 @@ The package provides the `channel-api` and `formatter` capabilities.
 | `TemplateRenderer` | Renders `Template` with `TemplateContext` (placeholders + variables) |
 | `TemplateContext` | Context for rendering: placeholders, variables, actor info |
 | `Channel` | Channel definition (name, format template, color mode, etc.) |
-| `ChannelRegistry` | Registry of channels; loads from config; `getChannel(name)` |
+| `ChannelRegistry` | Registry of channels; `getChannel(name)` |
+| `ChannelConfig` | Loads `channels/<name>` through the module's `ConfigStorage`; validates `config-version: 1.0` and reports per-channel errors |
 | `TextFormatterModule` | `Module` implementation; registers the module descriptor |
 | `MiniEscape` | Utility for escaping MiniMessage tags |
 
@@ -141,7 +144,7 @@ Templates intentionally have no `<expr>` or `${...}` scripting step. Policy deci
 | Extension Point | How to Extend |
 |-----------------|---------------|
 | Custom `TextFormatter` | Implement `TextFormatter` interface, register via a custom `Module` |
-| Custom channel formats | Configure via `ChannelRegistry` (YAML config in `host`) |
+| Custom channel formats | Configure the module's `channels/<name>` keys through the active storage backend |
 | Custom template variables | Add entries to `TemplateContext.variables()` |
 | Custom placeholders | Implement `PlaceholderResolver` in the platform adapter |
 

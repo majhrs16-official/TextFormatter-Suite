@@ -40,6 +40,8 @@ dependencies {
     implementation project(':src:host')
     implementation project(':src:kernel')
     implementation project(':src:manager-spi')
+    implementation project(':src:storage-core')
+    implementation project(':src:storage')
     implementation 'org.yaml:snakeyaml:2.2'
 
     testImplementation project(':src:manager-core')

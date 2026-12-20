@@ -26,6 +26,8 @@ import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.PackageOperationException;
 import me.majhrs16.suite.manager.spi.PackageType;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -1240,16 +1242,19 @@ class PackageRuntimeTest {
                 PlatformInfo.current(platform, "1.0"),
                 logger,
                 new RuntimeStateStore(managerDir.resolve("runtime"), logger));
+        StorageService storage = StorageBootstrap.open(suiteRoot, logger);
+        host.services().register(StorageService.class, storage);
         PackageRuntime runtime = new PackageRuntime(manager, host, logger);
-        return new Fixture(manager, host, runtime, configRoot);
+        return new Fixture(manager, host, runtime, configRoot, storage);
     }
 
     private record Fixture(ManagerFacade manager, ModuleHost host, PackageRuntime runtime,
-                           Path configRoot) implements AutoCloseable {
+                           Path configRoot, StorageService storage) implements AutoCloseable {
 
         @Override
         public void close() {
             host.close();
+            storage.close();
         }
     }
 }

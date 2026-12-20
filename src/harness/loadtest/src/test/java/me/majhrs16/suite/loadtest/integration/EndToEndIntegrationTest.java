@@ -9,6 +9,8 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.host.PipelineOutcome;
 import me.majhrs16.suite.api.render.ChatDelivery;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.textformatter.ChannelConfig;
 import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
@@ -66,11 +68,7 @@ class EndToEndIntegrationTest {
     static void setup() throws Exception {
         tempDir = Files.createTempDirectory("suite-e2e-test-");
         createDefaultConfigs(tempDir);
-        
-        // Load config
-        var configResult = ConfigLoader.loadConfig(tempDir, logger);
-        channels = ChannelConfig.load(tempDir).config();
-        
+
         // Create mock logger
         logger = new PluginLogger() {
             @Override public void info(String m, Object... a) { System.out.println("[INFO] " + String.format(m, a)); }
@@ -79,7 +77,13 @@ class EndToEndIntegrationTest {
             @Override public void error(String m, Throwable t) { System.err.println("[ERROR] " + m + " :: " + t); }
             @Override public void debug(String m, Object... a) { System.out.println("[DEBUG] " + String.format(m, a)); }
         };
-        
+
+        // Load config
+        var configResult = ConfigLoader.loadConfig(tempDir, logger);
+        try (StorageService storage = StorageBootstrap.open(tempDir, logger)) {
+            channels = ChannelConfig.load(storage.module("textformatter")).config();
+        }
+
         // Create dummy translation service
         Translator dummyTranslator = new Translator() {
             @Override public String name() { return "dummy"; }
@@ -89,11 +93,11 @@ class EndToEndIntegrationTest {
         };
         TranslatorManager tm = new TranslatorManager().add(dummyTranslator);
         TranslationService translation = new TranslationService(tm);
-        
+
         host = HostFixture.bootstrap(
-            tempDir, 
-            (actor, perm) -> true, 
-            null, 
+            tempDir,
+            (actor, perm) -> true,
+            null,
             logger
         );
     }
@@ -158,7 +162,7 @@ class EndToEndIntegrationTest {
         Files.createDirectories(dir.resolve("config/suite"));
         Files.createDirectories(dir.resolve("config/textformatter/channels"));
         Files.createDirectories(dir.resolve("config/chattranslator/translators"));
-        
+
         String configYaml = """
             quick-look: true
             general:
@@ -193,7 +197,7 @@ class EndToEndIntegrationTest {
             config-version: 1.0
             """;
         Files.writeString(dir.resolve("config/textformatter/channels/chat.global.yml"), channelYaml);
-        
+
         String translatorYaml = """
             provider: google
             active: true
@@ -213,7 +217,7 @@ class EndToEndIntegrationTest {
     // Mock ChatDelivery for testing
     private static class TestChatDelivery implements ChatDelivery {
         private final AtomicInteger deliverCount = new AtomicInteger(0);
-        
+
         @Override public void deliver(Actor recipient, net.kyori.adventure.text.Component rendered, Message original) {
             deliverCount.incrementAndGet();
         }
@@ -232,14 +236,14 @@ class EndToEndIntegrationTest {
     void testMessagePipeline(String message, String description) {
         Actor sender = createTestPlayer("TestPlayer", Language.EN);
         Actor recipient = createRecipient("Player1", Language.EN);
-        
+
         Message msg = Message.builder()
             .sender(sender)
             .direction(Direction.specific(me.majhrs16.suite.api.message.Channel.CHAT, recipient))
             .text(message)
             .channel("chat.global")
             .build();
-        
+
         PipelineOutcome result = host.dispatch(msg);
         assertNotNull(result);
     }
@@ -249,14 +253,14 @@ class EndToEndIntegrationTest {
     void testChannelRouting(String channel, String type, boolean shouldRoute) {
         Actor sender = createTestPlayer("TestPlayer", Language.EN);
         Actor recipient = createRecipient("Player1", Language.EN);
-        
+
         Message msg = Message.builder()
             .sender(sender)
             .direction(Direction.specific(me.majhrs16.suite.api.message.Channel.CHAT, recipient))
             .text("test")
             .channel(channel)
             .build();
-        
+
         PipelineOutcome result = host.dispatch(msg);
         assertNotNull(result);
     }
@@ -266,7 +270,7 @@ class EndToEndIntegrationTest {
     void testTranslationPipeline(String fromLang, String toLang) {
         Actor sender = createTestPlayer("TestPlayer", Language.EN);
         Actor recipient = createRecipient("Player2", Language.fromCode(toLang).orElse(Language.ES));
-        
+
         Message msg = Message.builder()
             .sender(sender)
             .direction(Direction.specific(me.majhrs16.suite.api.message.Channel.CHAT, recipient))
@@ -275,7 +279,7 @@ class EndToEndIntegrationTest {
             .langSource(Language.fromCode(fromLang).orElse(Language.EN))
             .langTarget(Language.fromCode(toLang).orElse(Language.ES))
             .build();
-        
+
         PipelineOutcome result = host.dispatch(msg);
         assertNotNull(result);
     }
@@ -288,7 +292,7 @@ class EndToEndIntegrationTest {
     @Disabled("Mock ChatDelivery not wired correctly - needs real Spigot for integration")
     void testConcurrentMessageDispatch() throws InterruptedException {
         TestChatDelivery delivery = new TestChatDelivery();
-        
+
         // Create a separate host for this test with our test delivery
         Translator dummyTranslator = new Translator() {
             @Override public String name() { return "dummy"; }
@@ -298,13 +302,13 @@ class EndToEndIntegrationTest {
         };
         TranslatorManager tm = new TranslatorManager().add(dummyTranslator);
         TranslationService translation = new TranslationService(tm);
-        
+
         // No-op placeholder resolver
         me.majhrs16.suite.api.spi.PlaceholderResolver noopResolver = new me.majhrs16.suite.api.spi.PlaceholderResolver() {
             @Override public String resolve(me.majhrs16.suite.api.message.Actor actor, String input) { return input; }
             @Override public boolean available() { return false; }
         };
-        
+
         HostFixture.Pipeline testHost = HostFixture.bootstrap(
             tempDir,
             (actor, perm) -> true,
@@ -312,13 +316,13 @@ class EndToEndIntegrationTest {
             logger,
             delivery
         );
-        
+
         try {
             int threadCount = 10;
             int messagesPerThread = 100;
             CountDownLatch latch = new CountDownLatch(threadCount);
             AtomicInteger errorCount = new AtomicInteger(0);
-            
+
             ExecutorService executor = Executors.newFixedThreadPool(threadCount);
             try {
                 for (int i = 0; i < threadCount; i++) {
@@ -328,7 +332,7 @@ class EndToEndIntegrationTest {
                             for (int j = 0; j < messagesPerThread; j++) {
                                 Actor sender = createTestPlayer("Player" + threadIdx, Language.EN);
                                 Actor recipient = createRecipient("Player1", Language.EN);
-                                
+
                                 Message msg = Message.builder()
                                     .sender(sender)
                                     .direction(Direction.specific(
@@ -336,7 +340,7 @@ class EndToEndIntegrationTest {
                                     .text("Concurrent message " + threadIdx + "-" + j)
                                     .channel("chat.global")
                                     .build();
-                                
+
                                 testHost.dispatch(msg);
                             }
                         } catch (Exception e) {
@@ -350,7 +354,7 @@ class EndToEndIntegrationTest {
                 executor.shutdown();
             }
             latch.await(30, TimeUnit.SECONDS);
-            
+
             assertEquals(0, errorCount.get());
             assertEquals(threadCount * messagesPerThread, delivery.getDeliverCount());
         } finally {
@@ -362,7 +366,7 @@ class EndToEndIntegrationTest {
     @Disabled("Mock ChatDelivery not wired correctly - needs real Spigot for integration")
     void testHighThroughputDispatch() throws InterruptedException {
         TestChatDelivery delivery = new TestChatDelivery();
-        
+
         Translator dummyTranslator = new Translator() {
             @Override public String name() { return "dummy"; }
             @Override public String translate(String text, String from, String to) throws TranslationException { return "[TR] " + text; }
@@ -371,13 +375,13 @@ class EndToEndIntegrationTest {
         };
         TranslatorManager tm = new TranslatorManager().add(dummyTranslator);
         TranslationService translation = new TranslationService(tm);
-        
+
         // No-op placeholder resolver
         me.majhrs16.suite.api.spi.PlaceholderResolver noopResolver = new me.majhrs16.suite.api.spi.PlaceholderResolver() {
             @Override public String resolve(me.majhrs16.suite.api.message.Actor actor, String input) { return input; }
             @Override public boolean available() { return false; }
         };
-        
+
         HostFixture.Pipeline testHost = HostFixture.bootstrap(
             tempDir,
             (actor, perm) -> true,
@@ -385,13 +389,13 @@ class EndToEndIntegrationTest {
             logger,
             delivery
         );
-        
+
         try {
             int messageCount = 10000;
             long startTime = System.nanoTime();
             Actor sender = createTestPlayer("Player", Language.EN);
             Actor recipient = createRecipient("Player1", Language.EN);
-            
+
             for (int i = 0; i < messageCount; i++) {
                 Message msg = Message.builder()
                     .sender(sender)
@@ -402,12 +406,12 @@ class EndToEndIntegrationTest {
                     .build();
                 testHost.dispatch(msg);
             }
-            
+
             long endTime = System.nanoTime();
             double durationMs = (endTime - startTime) / 1_000_000.0;
             double throughput = messageCount / (durationMs / 1000.0);
             System.out.printf("Throughput: %.0f msg/s (%.2f ms total)%n", throughput, durationMs);
-            
+
             assertTrue(throughput > 10000);
         } finally {
             testHost.close();

@@ -57,6 +57,8 @@ import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.PackageManager;
 import me.majhrs16.suite.manager.spi.PackageOperationException;
 import me.majhrs16.suite.manager.spi.RemoveResult;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Neutral composition root of the suite.
@@ -101,6 +103,7 @@ public final class SuiteRuntime implements AutoCloseable {
     private RuntimeStateStore stateStore;
     private RuntimeCommandRegistry commands;
     private RuntimeConfigRegistry configs;
+    private StorageService storage;
     private PlatformPorts.Registration commandRegistration;
     private boolean commandRootRestartRequired;
     private final Map<Class<?>, Object> pendingPlatformServices = new LinkedHashMap<>();
@@ -112,7 +115,7 @@ public final class SuiteRuntime implements AutoCloseable {
     private ServiceRegistry.Registration deliveryRegistration;
     private DebugEndpoint debugEndpoint;
     private HostConfig config;
-    private YamlProgramGrantStore programGrants;
+    private ProgramGrantConfigStore programGrants;
     private AppendOnlyActionAudit actionAudit;
     private long pipelinePlanVersion;
     private String pipelineError = "pipeline has not been built";
@@ -201,11 +204,14 @@ public final class SuiteRuntime implements AutoCloseable {
         configs = new RuntimeConfigRegistry();
         moduleHost = new ModuleHost(
                 libraryRoot, configRoot, ports.info(), logger, stateStore, commands, configs);
+        storage = StorageBootstrap.open(dataDir, logger);
+        platformRegistrations.add(moduleHost.services().register(
+                StorageService.class, storage));
         platformRegistrations.add(moduleHost.services().register(
             MessageDispatch.class, messageDispatch));
         Path iflowConfig = HostPaths.moduleConfigDir(dataDir, "iflow");
-        programGrants = YamlProgramGrantStore.load(
-                iflowConfig.resolve("grants.yml"), logger);
+        programGrants = ProgramGrantConfigStore.load(
+                storage.module("iflow"), logger);
         actionAudit = new AppendOnlyActionAudit(
                 iflowConfig.resolve("audit.log"), logger);
         platformRegistrations.add(moduleHost.services().register(
@@ -493,6 +499,10 @@ public final class SuiteRuntime implements AutoCloseable {
             moduleHost.close();
         }
         moduleHost = null;
+        if (storage != null) {
+            storage.close();
+            storage = null;
+        }
         packageRuntime = null;
         stateStore = null;
         commands = null;

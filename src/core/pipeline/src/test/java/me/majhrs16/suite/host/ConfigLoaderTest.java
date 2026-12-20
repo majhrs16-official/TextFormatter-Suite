@@ -7,6 +7,9 @@ import me.majhrs16.suite.api.pipeline.ParallelMode;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.host.config.ConfigLoader;
 import me.majhrs16.suite.host.config.HostConfig;
+import me.majhrs16.suite.storage.DefaultStorageService;
+import me.majhrs16.suite.storage.StorageFormat;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.textformatter.ChannelConfig;
 import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
@@ -172,7 +175,10 @@ class ConfigLoaderTest {
         Path cfg = Path.of(ConfigLoaderTest.class
             .getResource("/editor-default").toURI());
         ConfigLoader.LoadResult<HostConfig> configResult = ConfigLoader.loadConfig(cfg, quietLogger());
-        ChannelConfig.LoadResult<ChannelRegistry> channelsResult = ChannelConfig.load(cfg);
+        ChannelConfig.LoadResult<ChannelRegistry> channelsResult;
+        try (StorageService storage = new DefaultStorageService(cfg, StorageFormat.YAML)) {
+            channelsResult = ChannelConfig.load(storage.module("textformatter"));
+        }
         HostConfig config = configResult.config();
         ChannelRegistry registry = channelsResult.config();
 

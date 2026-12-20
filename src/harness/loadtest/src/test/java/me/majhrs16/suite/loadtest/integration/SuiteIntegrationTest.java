@@ -14,6 +14,8 @@ import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.host.PipelineOutcome;
 import me.majhrs16.suite.loadtest.HostFixture;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.textformatter.ChannelConfig;
 
 import org.junit.jupiter.api.AfterAll;
@@ -47,9 +49,6 @@ class SuiteIntegrationTest {
         // Create default config files
         createDefaultConfigs(tempDir);
 
-        // Load config
-        channels = ChannelConfig.load(tempDir).config();
-
         // Create mock logger
         logger = new PluginLogger() {
             @Override public void info(String m, Object... a) { System.out.println("[INFO] " + String.format(m, a)); }
@@ -58,6 +57,11 @@ class SuiteIntegrationTest {
             @Override public void error(String m, Throwable t) { System.err.println("[ERROR] " + m + " :: " + t); }
             @Override public void debug(String m, Object... a) { System.out.println("[DEBUG] " + String.format(m, a)); }
         };
+
+        // Load config
+        try (StorageService storage = StorageBootstrap.open(tempDir, logger)) {
+            channels = ChannelConfig.load(storage.module("textformatter")).config();
+        }
 
         // Create the real pipeline with a permissive permission checker
         pipeline = HostFixture.bootstrap(tempDir, (PermissionChecker) (actor, perm) -> true,

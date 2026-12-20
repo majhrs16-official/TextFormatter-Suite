@@ -19,11 +19,12 @@ java {
 dependencies {
     implementation project(':src:core-api')
     implementation project(':src:core-render')
+    implementation project(':src:storage-core')
     implementation 'net.kyori:adventure-text-minimessage:4.17.0'
     implementation 'net.kyori:adventure-text-serializer-plain:4.17.0'
-    implementation 'org.yaml:snakeyaml:2.2'
 
     testImplementation project(':src:kernel')
+    testImplementation project(':src:storage')
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -73,6 +74,5 @@ tasks.named('check') { dependsOn 'jacocoTestCoverageVerification' }
 
 // F5 — distribution ZIP for the manager: JAR + METADATA/package.list
 ext.moduleVersion = '1.0.0'
-ext.moduleDependencies = 'snakeyaml@>=2.2.0'
 apply from: rootProject.file('gradle/module-package.gradle')
 

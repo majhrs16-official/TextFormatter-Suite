@@ -1,6 +1,8 @@
 # This is a Gradle generated file for dependency locking.
 # Manual edits can break the build and are not advised.
 # This file is expected to be part of source control.
+com.google.code.gson:gson:2.11.0=testRuntimeClasspath
+com.google.errorprone:error_prone_annotations:2.27.0=testRuntimeClasspath
 net.jqwik:jqwik-api:1.8.5=testCompileClasspath,testRuntimeClasspath
 net.jqwik:jqwik-engine:1.8.5=testRuntimeClasspath
 net.jqwik:jqwik-time:1.8.5=testCompileClasspath,testRuntimeClasspath
@@ -31,5 +33,5 @@ org.opentest4j:opentest4j:1.3.0=testCompileClasspath,testRuntimeClasspath
 org.ow2.asm:asm-commons:9.7=jacocoAnt
 org.ow2.asm:asm-tree:9.7=jacocoAnt
 org.ow2.asm:asm:9.7=jacocoAnt
-org.yaml:snakeyaml:2.2=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.yaml:snakeyaml:2.2=runtimeClasspath,testRuntimeClasspath
 empty=annotationProcessor,testAnnotationProcessor

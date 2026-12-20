@@ -49,6 +49,14 @@ Estado verificado:
   guard de empaquetado. El arranque prioriza manager instalado validando estado/hashes; fallo
   instalado es explícito y nunca cae al seed. Actualizaciones de manager o `host-*` usan las etapas
   normales y quedan `RESTART_REQUIRED`.
+- **Configuración modular (ADR-044, STG-1):** `storage-core` (contrato neutral con `api.config`,
+  `ConfigDocument` y puertos) y `storage` (codecs YAML/JSON estrictos, bootstrap
+  `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y rechazo de layout
+  mixto) implementados y enlazados al runtime. `SuiteRuntime` publica `StorageService`;
+  `DefaultConfigInstaller` instala defaults con el backend activo; `textformatter` carga
+  `channels/<canal>` y el runtime carga `config/iflow/grants` a través de storage. El alcance
+  aprobado es infraestructura + runtime + defaults + primer consumidor: los demás módulos conservan
+  lectores YAML propios y el backend JSON no está probado E2E para ellos (migración pendiente).
 - **Cobertura:** objetivo ≥ 70 % en producción y ≥ 90 % en SPI/API pública. El snapshot y los gaps
   vigentes se regeneran con `tools/project-metrics/`.
 - **Auditoría vigente:** `docs/workdir/AUDITORIA.md` contiene la auditoría agéntica vigente; las
@@ -58,7 +66,6 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **STG-1 — storage-core/storage** | Documentado ADR-044; sin implementar | Contratos neutrales y backend YAML/JSON | Orden de consolidación (ADR-046) | ADR-044; `docs/prompts/diseno/storage-module.md` |
 | **SYN-1 — ingreso sync** | Documentado ADR-045; sin implementar | `MessageOrigin` genérico, anti-eco y ACK | Orden de consolidación (ADR-046) | ADR-045; `docs/prompts/diseno/sync-ingress.md` |
 | **VM-1 — bloques hardware** | Documentado ADR-040; sin implementar | Separar bloques de VM y capa suite con tests | Orden de consolidación (ADR-046) | ADR-040; `docs/prompts/diseno/iflow-vm-blocks.md` |
 | **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | VM-1 | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
@@ -94,16 +101,13 @@ de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR
 La consolidación precede a cualquier feature nueva (ADR-046). Los planes siguientes siguen
 **documentados, sin implementar** y no autorizan por sí solos cambios de código:
 
-1. **STG-1 — configuración modular:** `storage-core` neutral y módulo `storage` con backend YAML o
-   JSON, una fuente de verdad y cambio explícito. Referencia: ADR-044 y
-   `docs/prompts/diseno/storage-module.md`.
-2. **SYN-1 — ingreso sync común:** el bus ya es bidireccional; generalizar `MessageOrigin`, exclusión
+1. **SYN-1 — ingreso sync común:** el bus ya es bidireccional; generalizar `MessageOrigin`, exclusión
    del origen, entrega local, dedup/ACK y nombre de conector. Referencia: ADR-045 y
    `docs/prompts/diseno/sync-ingress.md`.
-3. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
+2. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
    memoria/MMU/MMIO, bus/IRQ y ROM/loader; integración TextFormatter separada. Referencia: ADR-040 y
    `docs/prompts/diseno/iflow-vm-blocks.md`.
-4. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
+3. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
    pruebas; no altera ADR-037/ADR-038 antes de su fase. Referencia: ADR-041 y
    `docs/prompts/diseno/iflow-vm-blocks.md`.
 

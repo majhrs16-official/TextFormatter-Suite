@@ -10,6 +10,8 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.textformatter.template.TemplateRenderer;
 import me.majhrs16.suite.textformatter.template.TemplateContext;
 import me.majhrs16.suite.textformatter.template.Template;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.textformatter.ChannelConfig;
 import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
@@ -164,7 +166,10 @@ public class MessageProcessingBenchmark {
         Files.writeString(tempDir.resolve("config/suite/config.yml"),
             "general:\n  language: en\npipeline:\n  - route\n  - format\n  - sync\nconfig-version: 1.0\n");
         ConfigLoader.LoadResult<HostConfig> configResult = ConfigLoader.loadConfig(tempDir, mockLogger);
-        ChannelConfig.LoadResult<ChannelRegistry> channelsResult = ChannelConfig.load(tempDir);
+        ChannelConfig.LoadResult<ChannelRegistry> channelsResult;
+        try (StorageService storage = StorageBootstrap.open(tempDir, mockLogger)) {
+            channelsResult = ChannelConfig.load(storage.module("textformatter"));
+        }
 
         // Create mock ChatDelivery using plain text components
         ChatDelivery mockDelivery = new ChatDelivery() {

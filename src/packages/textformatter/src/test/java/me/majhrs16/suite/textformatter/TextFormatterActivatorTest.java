@@ -21,6 +21,8 @@ import me.majhrs16.suite.api.spi.MessageRenderer;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.sync.HostActionHandler;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,19 +37,33 @@ class TextFormatterActivatorTest {
 
     @Test
     void registersFormatterAndCreatesItsChannelDirectory() throws Exception {
-        FakeRegistry registry = new FakeRegistry();
-        FakeContext context = new FakeContext(tempDir.resolve("textformatter"), registry);
+        try (StorageService storage = StorageBootstrap.open(tempDir, noopLogger())) {
+            FakeRegistry registry = new FakeRegistry();
+            registry.register(StorageService.class, storage);
+            FakeContext context = new FakeContext(
+                    tempDir.resolve("config/textformatter"), registry);
 
-        new TextFormatterActivator().start(context);
+            new TextFormatterActivator().start(context);
 
-        assertTrue(Files.isDirectory(context.configDir().resolve("channels")));
-        assertTrue(registry.find(TextFormatter.class).isPresent());
-        assertTrue(registry.find(MessageRenderer.class).isPresent());
-        assertTrue(registry.find(MessageComponentRenderer.class).isPresent());
-        assertTrue(registry.find(ChannelRegistry.class).isPresent());
-        assertTrue(registry.find(HostActionHandler.class).isPresent());
-        assertEquals("textformatter.channel.set",
-                registry.find(HostActionHandler.class).orElseThrow().canonicalName());
+            assertTrue(Files.isDirectory(context.configDir().resolve("channels")));
+            assertTrue(registry.find(TextFormatter.class).isPresent());
+            assertTrue(registry.find(MessageRenderer.class).isPresent());
+            assertTrue(registry.find(MessageComponentRenderer.class).isPresent());
+            assertTrue(registry.find(ChannelRegistry.class).isPresent());
+            assertTrue(registry.find(HostActionHandler.class).isPresent());
+            assertEquals("textformatter.channel.set",
+                    registry.find(HostActionHandler.class).orElseThrow().canonicalName());
+        }
+    }
+
+    private static PluginLogger noopLogger() {
+        return new PluginLogger() {
+            @Override public void info(String message, Object... args) { }
+            @Override public void warn(String message, Object... args) { }
+            @Override public void error(String message, Object... args) { }
+            @Override public void error(String message, Throwable throwable) { }
+            @Override public void debug(String message, Object... args) { }
+        };
     }
 
     private static final class FakeRegistry implements ServiceRegistry {
