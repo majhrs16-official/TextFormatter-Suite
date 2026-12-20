@@ -103,7 +103,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales; contrato v3 implementado en ADR-047 | ADR-036, PL-4 |
+| **PL-4 — decisiones** | Editor web implementado, incluidos v2, `FLOWROM` v4 y `.wasm`; exclusiones v3 resueltas | Recalibrar límites anti-bomba | Requiere datos reales | ADR-036, ADR-047, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |

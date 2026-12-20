@@ -12,8 +12,8 @@ memoria, `start` y tamaño, y permite instanciar con `ImportValues`. El `TlvCode
 `core-api` implementa los buffers; `PolicySession` mantiene el journal read-your-writes y la
 decisión única; `PolicyHost` enlaza las host functions `iflow.*`; `WasmPolicyEngine` evalúa un
 `.wasm` y devuelve un `PolicyOutcome`. `WasmPolicyRouter` conecta ese resultado con `Router`, exige
-SHA-256 del artefacto y recarga automáticamente al cambiar el archivo. La matriz de paridad `.flow`
-v3 sigue pendiente (W3.5).
+SHA-256 del artefacto y recarga automáticamente al cambiar el archivo. La matriz ejecutable de
+paridad v3 (W3.5) está cubierta por `IflowEngineParityTest` y `SyncBridgeParityTest`.
 
 | Pieza | Estado |
 |---|---|
@@ -29,7 +29,7 @@ v3 sigue pendiente (W3.5).
 | `WasmPolicyRouter` conectado a `Router` | ✅ W3 |
 | SHA-256 obligatorio del `.wasm` y hot-reload automático | ✅ W3 |
 | Backend `iflow-wasm` para el hub `iflow` | ✅ W3 |
-| Matriz de paridad `.flow` v3 vs `.wasm` | ⏳ W3.5 |
+| Matriz de paridad `.flow` v3 vs `.wasm` | ✅ W3.5 (`IflowEngineParityTest`, `SyncBridgeParityTest`) |
 
 ## Estructura
 
@@ -313,6 +313,9 @@ Cobertura actual:
 - `WasmPolicyEngineTest`: módulos binarios que llaman a `decision`, `write_property`,
   `transform_apply` y `sync_invoke`, incluyendo memoria lineal y data segments; rechazo del import
   retirado `set_channel`; mutación por el bus, `UNSUPPORTED` sin bus y mapeo de todos los estados.
+- `IflowEngineParityTest`: matriz ejecutable W3.5; el motor v3 de referencia y el motor Wasm
+  evalúan el mismo corpus de mensajes y producen la misma decisión, mensaje observable y metadatos
+  TLV, incluido el conflicto de una segunda decisión.
 - `SyncBridgeParityTest`: suite cruzada VM v3/Wasm de `SYNC_SURFACE`/`SYNC_INVOKE` con las mismas
   peticiones TLV, respuestas idénticas, los nueve estados de `SyncResult`, peticiones inválidas,
   límites de buffer y ausencia de puente.
@@ -326,16 +329,15 @@ Para añadir un caso de contrato, usa `WasmTestModule` para emitir el módulo bi
 
 ## Próximos pasos
 
-1. Construir la matriz de paridad `.flow` v3 (ROM) vs `.wasm` con el mismo resultado observable
-   (W3.5), sin usar el ISA v2 como contrato.
-2. Ejemplos en al menos dos lenguajes y guía de autoría (W4).
-3. Añadir firma de autor (no solo integridad) si el modelo de confianza lo requiere.
+1. Ejemplos en al menos dos lenguajes y guía de autoría (W4).
+2. Añadir firma de autor (no solo integridad) si el modelo de confianza lo requiere.
 
 ## Relación con las líneas VM
 
 - `iflow-16`: VM legacy de 16 bits y 64 KB, ISA/formato `.flow` v2 y ABI `HOST` v2.
-- `iflow-32`: VM de 32 bits, ISA/formato `.flow` v3, MMU, scheduler y ABI `HOST` v3. Su
-  especificación técnica de referencia v3 vive en [`docs/prompts/diseno/iflow-cpu-implement.md`](../../../../docs/prompts/diseno/iflow-cpu-implement.md).
+- `iflow-32`: VM de 32 bits, ISA v3, `FLOWROM` v4 con ROM de programas y BIOS/XIP, MMU, scheduler y
+  ABI `HOST` v3. Su contrato vigente vive en [`docs/prompts/diseno/iflow-32-contract.md`](../../../../docs/prompts/diseno/iflow-32-contract.md)
+  y en ADR-047.
 - `iflow-wasm`: este módulo. No hereda requisitos, ISA ni ABI de ninguna línea VM.
 
 La convivencia y la selección de motor se resuelven con el hub `iflow` (ADR-032): los motores
