@@ -1,14 +1,11 @@
 package me.majhrs16.suite.iflow.vm.execution;
 
-import me.majhrs16.suite.logger.DebugConfig;
-import me.majhrs16.suite.logger.LoggerUtils;
 import me.majhrs16.suite.iflow.vm.isa.Opcode;
 import me.majhrs16.suite.iflow.vm.isa.ProgramImage;
 import me.majhrs16.suite.iflow.vm.isa.RegisterFile;
 import me.majhrs16.suite.iflow.vm.isa.VmException;
 import me.majhrs16.suite.iflow.vm.irq.VmPic;
 import me.majhrs16.suite.iflow.vm.memory.SoftMMU;
-import me.majhrs16.suite.iflow.vm.service.HostServiceRegistry;
 import me.majhrs16.suite.iflow.vm.service.ServiceResult;
 
 import java.util.Objects;
@@ -36,17 +33,28 @@ public final class VmInterpreter {
     private static final int MAX_INSTRUCTION_COST = 1000; // Safety limit
 
     private final ProgramImage program;
-    private final HostServiceRegistry serviceRegistry;
+    private final HostCallPort hostCalls;
+    private final VmDebug debug;
+
+    /**
+     * Creates a silent interpreter for a program.
+     */
+    public VmInterpreter(ProgramImage program, HostCallPort hostCalls) {
+        this(program, hostCalls, VmDebug.NONE);
+    }
 
     /**
      * Creates an interpreter for a program. The interpreter is immutable and
      * stateless: it reads the execution's bus/MMU from the {@link ExecutionContext}
      * passed to {@link #execute(ExecutionContext)}, so one instance can be reused
      * for every execution of the same program (and across threads).
+     *
+     * @param debug optional trace sink; {@link VmDebug#NONE} disables tracing
      */
-    public VmInterpreter(ProgramImage program, HostServiceRegistry serviceRegistry) {
+    public VmInterpreter(ProgramImage program, HostCallPort hostCalls, VmDebug debug) {
         this.program = Objects.requireNonNull(program);
-        this.serviceRegistry = Objects.requireNonNull(serviceRegistry);
+        this.hostCalls = Objects.requireNonNull(hostCalls);
+        this.debug = Objects.requireNonNull(debug);
     }
 
     /**
@@ -95,13 +103,14 @@ public final class VmInterpreter {
                 throw VmException.invalidOperand("Truncated instruction at IP=0x" + Integer.toHexString(ip), ip);
             }
 
-            // Debug: log the full VM cycle state before execution. Lazy on purpose:
-            // the register dump is only built if the DEBUG guard *inside*
-            // LoggerUtils.Module.debug passes, so nothing is computed when debug
-            // is compiled out — no external `if (DebugConfig.DEBUG)` needed here.
-            LoggerUtils.Module.debug("iflow", () -> String.format(
-                "VM_CYCLE IP=0x%04X OP=0x%02X(%s) REGS=%s FUEL=%d",
-                ip, opcode, Opcode.name(opcode), formatRegisters(context.registers()), context.fuelRemaining()));
+            // Trace only when the injected sink is enabled: formatting is not
+            // paid on the hot path when tracing is off.
+            if (debug.enabled()) {
+                debug.cycle(String.format(
+                    "VM_CYCLE IP=0x%04X OP=0x%02X(%s) REGS=%s FUEL=%d",
+                    ip, opcode, Opcode.name(opcode), formatRegisters(context.registers()),
+                    context.fuelRemaining()));
+            }
 
             // Execute
             boolean ipModifiedByInstruction;
@@ -113,13 +122,9 @@ public final class VmInterpreter {
                 throw new VmException(VmException.Code.HOST_ERROR, "Execution error: " + e.getMessage(), ip, e);
             }
 
-            // Debug: sparse memory trace. Only memory/block instructions emit an
-            // extra line, recording just the touched address(es) and value(s) —
-            // never a full memory dump. Unlike the VM-cycle line, this one keeps an
-            // external DEBUG guard: it is NOT redundant with the guard inside
-            // LoggerUtils.Module.debug, because it also skips the per-cycle dispatch
-            // and the O(len) block checksums when debug is off.
-            if (DebugConfig.DEBUG) {
+            // Sparse memory/block trace. It also skips the O(len) block
+            // checksums when tracing is disabled.
+            if (debug.enabled()) {
                 logMemoryTrace(context, opcode, ip);
             }
 
@@ -571,7 +576,7 @@ public final class VmInterpreter {
         int base = regs.get(RegisterFile.R2);
         int length = regs.get(RegisterFile.R3);
 
-        ServiceResult result = serviceRegistry.invoke(ctx, serviceId, base, length, options);
+        ServiceResult result = hostCalls.invoke(ctx, serviceId, base, length, options);
 
         regs.set(RegisterFile.R0, result.status().code());
         regs.set(RegisterFile.R3, result.bytesTransferred());
@@ -611,22 +616,26 @@ public final class VmInterpreter {
             case Opcode.LDB -> {
                 int rd = fetch(ctx, ip + 1);
                 int addr = u16(ctx, ip + 2);
-                LoggerUtils.Module.debug("iflow", "MEM RD8  [0x%04X]=0x%02X -> R%d", addr, regs.get(rd) & 0xFF, rd);
+                debug.cycle(String.format("MEM RD8  [0x%04X]=0x%02X -> R%d",
+                    addr, regs.get(rd) & 0xFF, rd));
             }
             case Opcode.LDW -> {
                 int rd = fetch(ctx, ip + 1);
                 int addr = u16(ctx, ip + 2);
-                LoggerUtils.Module.debug("iflow", "MEM RD16 [0x%04X]=0x%04X -> R%d", addr, regs.get(rd) & 0xFFFF, rd);
+                debug.cycle(String.format("MEM RD16 [0x%04X]=0x%04X -> R%d",
+                    addr, regs.get(rd) & 0xFFFF, rd));
             }
             case Opcode.STB -> {
                 int rs = fetch(ctx, ip + 1);
                 int addr = u16(ctx, ip + 2);
-                LoggerUtils.Module.debug("iflow", "MEM WR8  [0x%04X]<-0x%02X (R%d)", addr, regs.get(rs) & 0xFF, rs);
+                debug.cycle(String.format("MEM WR8  [0x%04X]<-0x%02X (R%d)",
+                    addr, regs.get(rs) & 0xFF, rs));
             }
             case Opcode.STW -> {
                 int rs = fetch(ctx, ip + 1);
                 int addr = u16(ctx, ip + 2);
-                LoggerUtils.Module.debug("iflow", "MEM WR16 [0x%04X]<-0x%04X (R%d)", addr, regs.get(rs) & 0xFFFF, rs);
+                debug.cycle(String.format("MEM WR16 [0x%04X]<-0x%04X (R%d)",
+                    addr, regs.get(rs) & 0xFFFF, rs));
             }
             case Opcode.LDBI, Opcode.LDWI, Opcode.STBI, Opcode.STWI -> {
                 int packed = fetch(ctx, ip + 1);
@@ -639,7 +648,8 @@ public final class VmInterpreter {
                     case Opcode.STBI -> "MEM WR8 ";
                     default -> "MEM WR16";
                 };
-                LoggerUtils.Module.debug("iflow", "%s [0x%04X] (indirect R%d) R%d", mnemonic, addr, r1, r0);
+                debug.cycle(String.format("%s [0x%04X] (indirect R%d) R%d",
+                    mnemonic, addr, r1, r0));
             }
             case Opcode.COPY, Opcode.MOVE -> {
                 String name = (opcode == Opcode.COPY) ? "COPY" : "MOVE";
@@ -647,14 +657,15 @@ public final class VmInterpreter {
                 int dst = u16(ctx, ip + 3);
                 int len = u16(ctx, ip + 5);
                 if (len == 0) {
-                    LoggerUtils.Module.debug("iflow", "MEM %s len=0 (no-op) src=0x%04X dst=0x%04X", name, src, dst);
+                    debug.cycle(String.format("MEM %s len=0 (no-op) src=0x%04X dst=0x%04X",
+                        name, src, dst));
                     return;
                 }
                 int sumSrc = blockChecksum(ctx, src, len);
                 int sumDst = blockChecksum(ctx, dst, len);
-                LoggerUtils.Module.debug("iflow",
+                debug.cycle(String.format(
                     "MEM %s [0x%04X..0x%04X] -> [0x%04X..0x%04X] len=%d sumSrc=0x%04X sumDst=0x%04X",
-                    name, src, src + len - 1, dst, dst + len - 1, len, sumSrc, sumDst);
+                    name, src, src + len - 1, dst, dst + len - 1, len, sumSrc, sumDst));
             }
             default -> { /* not a memory instruction: nothing to trace */ }
         }

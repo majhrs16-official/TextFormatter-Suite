@@ -78,7 +78,7 @@ class VmInterpreterTest {
             .executionId("test")
             .fuelBudget(10000)
             .softMMU(mm)
-            .serviceRegistry(hsr);
+            .hostCalls(hsr);
         ctx.initialize();
         return ctx;
     }

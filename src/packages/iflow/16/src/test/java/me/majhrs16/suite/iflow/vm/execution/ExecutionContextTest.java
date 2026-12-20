@@ -51,7 +51,7 @@ class ExecutionContextTest {
             .executionId("test")
             .fuelBudget(10000)
             .softMMU(mmu)
-            .serviceRegistry(new HostServiceRegistry());
+            .hostCalls(new HostServiceRegistry());
     }
 
     @Test
@@ -274,7 +274,7 @@ class ExecutionContextTest {
             .executionId("test")
             .fuelBudget(10000)
             .softMMU(mmu)
-            .serviceRegistry(hsr)
+            .hostCalls(hsr)
             .allowedCapabilities(new String[]{"property.read"});
         ctx.initialize();
         ctx.hostContext(new me.majhrs16.suite.iflow.vm.service.HostContext() {
@@ -317,7 +317,7 @@ class ExecutionContextTest {
             .maxCallDepth(32)
             .maxStackSize(8192)
             .softMMU(mmu)
-            .serviceRegistry(new HostServiceRegistry());
+            .hostCalls(new HostServiceRegistry());
         ctx.initialize();
         assertEquals("exec-123", ctx.executionId());
         assertEquals("prog-456", ctx.programId());

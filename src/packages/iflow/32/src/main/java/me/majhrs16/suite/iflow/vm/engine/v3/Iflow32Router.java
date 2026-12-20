@@ -642,7 +642,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
     private void load() {
         try {
             this.coreCount = CoreCountConfig.load(configDir);
-            this.watchdog = WatchdogConfig.load(configDir, logger);
+            this.watchdog = WatchdogConfig.load(configDir, logger::warn);
         } catch (RuntimeException failure) {
             unavailable("invalid configuration in " + configDir + ": " + message(failure));
             return;

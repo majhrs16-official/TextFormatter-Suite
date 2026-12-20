@@ -252,7 +252,7 @@ public final class VmPolicyEngine implements Router, AutoCloseable {
                    .softMMU(loaded.softMMU)
                    .pic(loaded.pic)
                    .nvram(loaded.nvram)
-                   .serviceRegistry(serviceRegistry)
+                   .hostCalls(serviceRegistry)
                    .allowedCapabilities(grantedCapabilities(
                        loaded.program.capabilities(), serviceRegistry.declaredCapabilities()));
 
@@ -804,7 +804,7 @@ public final class VmPolicyEngine implements Router, AutoCloseable {
         newMMU.attach(pic);
         // The interpreter is stateless (bus/MMU come from the execution context) and
         // the program is immutable, so build it once per program, not per message.
-        VmInterpreter interpreter = new VmInterpreter(program, serviceRegistry);
+        VmInterpreter interpreter = new VmInterpreter(program, serviceRegistry, new LoggerVmDebug());
         // Atomically publish program + memory + display + nvram + pic + interpreter
         loadedProgramRef.set(new LoadedProgram(program, newMMU, display, nvram, pic, interpreter));
     }

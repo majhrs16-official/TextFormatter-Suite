@@ -2066,8 +2066,8 @@ existan pruebas verdes para:
 
 ## ADR-040 — Estructura de VM por bloques hardware y separación de la suite
 
-**Estado:** Aceptada (2026-12-19). Sustituye la prohibición de organización por bloques de ADR-004;
-conserva de ADR-004 la advertencia de no simular ciclos/CPI sin ADR propio.
+**Estado:** Aceptada e implementada (2026-12-19). Sustituye la prohibición de organización por
+bloques de ADR-004; conserva de ADR-004 la advertencia de no simular ciclos/CPI sin ADR propio.
 
 **Decisión.** La VM iFlow se estructura por bloques de hardware reales: ejecución/CPU y registros,
 decodificación, operaciones/ALU, contexto, memoria/MMU/TLB, MMIO, bus/dispositivos, timer/IRQ,
@@ -2080,6 +2080,14 @@ clases internas de la VM. No se promete contabilidad de ciclos/CPI sin capacidad
 **Consecuencias.** Se puede aislar y probar CPU, memoria, bus y firmware sin el runtime de la suite;
 la reorganización de clases requiere actualizar código, tests y documentación en el mismo cambio.
 Detalle: `docs/prompts/diseno/iflow-vm-blocks.md`.
+
+**Implementación verificada.** `iflow-16` separa los bloques `isa`, `execution`, `irq`, `memory` y
+`video`; `iflow-32` separa `isa`, `execution`, `memory` y `rom`. La CPU 16 usa `HostCallPort` y
+`VmDebug` como puertos neutrales; el logger y el registro de servicios de la suite viven en la capa
+de integración. Las configuraciones de watchdog y cores de 32 validan su versión sin importar
+`core-api`. `VmCoreIsolationTest` de ambos módulos comprueba que los bloques núcleo no importan
+tipos del runtime de la suite; los tests de bloque y de integración de hardware corren sin levantar
+el runtime.
 
 ---
 

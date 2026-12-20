@@ -2,7 +2,6 @@ package me.majhrs16.suite.iflow.vm.execution;
 
 import me.majhrs16.suite.iflow.vm.isa.VmException;
 import me.majhrs16.suite.iflow.vm.memory.SoftMMU;
-import me.majhrs16.suite.iflow.vm.service.HostServiceRegistry;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -25,22 +24,22 @@ public final class ExecutionContextPool implements AutoCloseable {
 
     private final Queue<ExecutionContext> available = new ConcurrentLinkedQueue<>();
     private final int maxSize;
-    private final HostServiceRegistry serviceRegistry;
+    private final HostCallPort hostCalls;
     private final java.util.function.Consumer<ExecutionContext> configurator;
     private final AtomicInteger created = new AtomicInteger(0);
     private final AtomicInteger acquired = new AtomicInteger(0);
     private final AtomicInteger released = new AtomicInteger(0);
     private volatile boolean closed = false;
 
-    public ExecutionContextPool(HostServiceRegistry serviceRegistry,
+    public ExecutionContextPool(HostCallPort hostCalls,
                                  java.util.function.Consumer<ExecutionContext> configurator) {
-        this(serviceRegistry, configurator, 32);
+        this(hostCalls, configurator, 32);
     }
 
-    public ExecutionContextPool(HostServiceRegistry serviceRegistry,
+    public ExecutionContextPool(HostCallPort hostCalls,
                                  java.util.function.Consumer<ExecutionContext> configurator,
                                  int maxSize) {
-        this.serviceRegistry = serviceRegistry;
+        this.hostCalls = hostCalls;
         this.configurator = configurator;
         this.maxSize = maxSize;
     }

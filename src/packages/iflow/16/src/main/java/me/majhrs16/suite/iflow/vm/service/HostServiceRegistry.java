@@ -1,6 +1,7 @@
 package me.majhrs16.suite.iflow.vm.service;
 
 import me.majhrs16.suite.iflow.vm.execution.ExecutionContext;
+import me.majhrs16.suite.iflow.vm.execution.HostCallPort;
 import me.majhrs16.suite.iflow.vm.execution.ModificationJournal;
 import me.majhrs16.suite.iflow.vm.isa.RegisterFile;
 import me.majhrs16.suite.iflow.vm.isa.VmException;
@@ -56,7 +57,7 @@ import java.util.function.BiFunction;
  * transfer (base/length), so the DMA is the canonical host&harr;VM transfer path.
  * </p>
  */
-public final class HostServiceRegistry {
+public final class HostServiceRegistry implements HostCallPort {
 
     // ===== Service IDs (matching the ABI namespace) =====
     //

@@ -136,7 +136,7 @@ private RateLimiter createRateLimiter() {
                 .executionId("test")
                 .fuelBudget(10000)
                 .softMMU(mmu)
-                .serviceRegistry(new HostServiceRegistry());
+                .hostCalls(new HostServiceRegistry());
         ctx.initialize();
         
         interpreter.execute(ctx);
@@ -156,7 +156,7 @@ private RateLimiter createRateLimiter() {
                 .executionId("test")
                 .fuelBudget(10000)
                 .softMMU(mmu)
-                .serviceRegistry(hsr)
+                .hostCalls(hsr)
                 .allowedCapabilities(new String[]{"property.read"});
         ctx.initialize();
         ctx.hostContext(new me.majhrs16.suite.iflow.vm.service.HostContext() {
@@ -194,7 +194,7 @@ private RateLimiter createRateLimiter() {
                 .executionId("test")
                 .fuelBudget(10000)
                 .softMMU(mmu)
-                .serviceRegistry(hsr)
+                .hostCalls(hsr)
                 .allowedCapabilities(new String[]{"permission.check"});
         ctx.initialize();
         
@@ -220,7 +220,7 @@ private RateLimiter createRateLimiter() {
                 .executionId("test")
                 .fuelBudget(10000)
                 .softMMU(mmu)
-                .serviceRegistry(hsr)
+                .hostCalls(hsr)
                 .allowedCapabilities(new String[]{"routing.decide"});
         ctx.initialize();
         
@@ -282,7 +282,7 @@ private RateLimiter createRateLimiter() {
                 .executionId("test")
                 .fuelBudget(50)
                 .softMMU(mmu)
-                .serviceRegistry(hsr);
+                .hostCalls(hsr);
         ctx.initialize();
         
         assertThrows(me.majhrs16.suite.iflow.vm.isa.VmException.class, () -> {

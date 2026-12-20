@@ -6,8 +6,6 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 
-import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.config.ConfigVersionException;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -28,6 +26,7 @@ public record CoreCountConfig(int coreCount) {
     public static final int MIN_CORE_COUNT = 1;
     public static final int MAX_CORE_COUNT = 64;
 
+    private static final String CONFIG_VERSION = "1.0";
     private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
 
     public CoreCountConfig {
@@ -63,7 +62,7 @@ public record CoreCountConfig(int coreCount) {
                 throw new IllegalArgumentException(
                         "iflow-32 config must be a map: " + file);
             }
-            ConfigVersion.require(map, file);
+            requireConfigVersion(map, file);
 
             Object rawCoreCount = map.get(KEY);
             if (rawCoreCount == null) {
@@ -84,11 +83,25 @@ public record CoreCountConfig(int coreCount) {
                                 + ": " + rawCoreCount);
             }
             return new CoreCountConfig((int) parsed);
-        } catch (ConfigVersionException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             throw e;
         } catch (IOException e) {
             throw new IllegalStateException(
                     "Cannot read iflow-32 config " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static void requireConfigVersion(Map<?, ?> root, Path file) {
+        Object raw = root.get("config-version");
+        if (raw == null) {
+            throw new IllegalArgumentException(
+                    "version de configuracion no identificada (archivo editado o corrupto?) ["
+                            + file + "]");
+        }
+        String actual = String.valueOf(raw).trim();
+        if (!CONFIG_VERSION.equals(actual)) {
+            throw new IllegalArgumentException("config-version '" + actual
+                    + "' no soportada (se esperaba '" + CONFIG_VERSION + "') [" + file + "]");
         }
     }
 

@@ -58,6 +58,13 @@ Estado verificado:
   relectura del backend en cada `reload` del store de grants. El alcance
   aprobado es infraestructura + runtime + defaults + primer consumidor: los demás módulos conservan
   lectores YAML propios y el backend JSON no está probado E2E para ellos (migración pendiente).
+- **Bloques VM (VM-1, ADR-040):** los bloques de hardware de `iflow-16` (ISA, ejecución, IRQ,
+  memoria, vídeo) y `iflow-32` (ISA/ALU/CPU, memoria/MMU/MMIO, ejecución, ROM) no importan tipos
+  del runtime de la suite; `VmCoreIsolationTest` lo verifica en cada línea. La CPU 16 depende de
+  los puertos `HostCallPort` y `VmDebug`, con adaptador de logger en la capa de integración; las
+  configuraciones de watchdog y cores de 32 validan su versión sin depender de `core-api`.
+  Existen tests de bloque, de integración raw de hardware y de la línea 32 sin runtime de suite;
+  ROM/loader y dispositivos conservan sus contratos y pruebas propias.
 - **Ingreso sync (SYN-1, ADR-045):** `MessageOrigin(sinkBackend, remoteMessageId, sourceServer)`
   vive en `core-api` y se propaga inmutable; `SyncListener.onMessage` devuelve `SyncResult` y los
   conectores reconstruyen el origen y propagan ACK/NACK. El ingreso despacha por el pipeline
@@ -75,8 +82,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **VM-1 — bloques hardware** | Documentado ADR-040; sin implementar | Separar bloques de VM y capa suite con tests | Orden de consolidación (ADR-046) | ADR-040; `docs/prompts/diseno/iflow-vm-blocks.md` |
-| **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | VM-1 | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
+| **VM-2 — BIOS/XIP** | Diseño ADR-041; sin implementar | Modelo de amenaza, layout nuevo y XIP | Ninguno | ADR-041; `docs/prompts/diseno/iflow-vm-blocks.md` |
 | **Velocity — federación** | Contrato corregido; sin implementar. Sustituye plugin/sink actual por `host-velocity` + `sync-velocity-core` neutral + roles `sync-velocity-proxy`/`sync-velocity-client`; incluye `MessageOrigin`, codec lossless, ACK local, `deliverTo` y `Ordering.NONE` | Implementar fases de `docs/prompts/diseno/velocity.md` (§11) con tests, docs y gate | Bases consolidadas | ADR-039/ADR-043; `docs/prompts/diseno/velocity.md` |
 | **PL-4 — decisiones** | Editor web implementado en su alcance | Recalibrar límites anti-bomba; decidir exclusiones v3 | Requiere datos reales y contrato v3 | ADR-036, PL-4 |
 | **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
@@ -106,13 +112,10 @@ de existir. El detalle normativo vive en `docs/prompts/diseno/velocity.md` y ADR
 
 ### Programa de consolidación — planes activos
 
-La consolidación precede a cualquier feature nueva (ADR-046). Los planes siguientes siguen
-**documentados, sin implementar** y no autorizan por sí solos cambios de código:
+La consolidación precede a cualquier feature nueva (ADR-046). El plan siguiente sigue
+**documentado, sin implementar** y no autoriza por sí solo cambios de código:
 
-1. **VM-1 — VM iFlow por bloques hardware:** CPU/registros, decodificación, operaciones, contexto,
-   memoria/MMU/MMIO, bus/IRQ y ROM/loader; integración TextFormatter separada. Referencia: ADR-040 y
-   `docs/prompts/diseno/iflow-vm-blocks.md`.
-2. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
+1. **VM-2 — BIOS separado de ROM y XIP:** diseño sujeto a modelo de amenaza, MMU, layout nuevo y
    pruebas; no altera ADR-037/ADR-038 antes de su fase. Referencia: ADR-041 y
    `docs/prompts/diseno/iflow-vm-blocks.md`.
 

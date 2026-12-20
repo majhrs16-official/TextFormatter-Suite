@@ -47,7 +47,7 @@ class HostServiceRegistryTest {
             .executionId("test")
             .fuelBudget(10000)
             .softMMU(mmu)
-            .serviceRegistry(hsr)
+            .hostCalls(hsr)
             .allowedCapabilities(caps);
         ctx.initialize();
         return ctx;
@@ -337,7 +337,7 @@ class HostServiceRegistryTest {
             .fuelBudget(10000)
             .softMMU(contextMmu)
             .dmaController(new VmDmaController(dmaMmu))
-            .serviceRegistry(hsr)
+            .hostCalls(hsr)
             .allowedCapabilities(new String[]{"property.read"});
         ctx.initialize();
         ctx.hostContext(propertyContext("via-dma"));
@@ -380,7 +380,7 @@ class HostServiceRegistryTest {
             .fuelBudget(10000)
             .softMMU(contextMmu)
             .dmaController(new VmDmaController(dmaMmu))
-            .serviceRegistry(hsr)
+            .hostCalls(hsr)
             .allowedCapabilities(new String[]{"property.write"});
         ctx.initialize();
         ctx.hostContext(hc);

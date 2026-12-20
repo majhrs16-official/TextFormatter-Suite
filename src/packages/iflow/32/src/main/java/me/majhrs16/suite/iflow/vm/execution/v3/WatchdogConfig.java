@@ -5,10 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
-import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.config.ConfigVersionException;
-import me.majhrs16.suite.api.spi.PluginLogger;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -28,6 +26,7 @@ public record WatchdogConfig(boolean enabled) {
 
     public static final boolean DEFAULT_ENABLED = true;
 
+    private static final String CONFIG_VERSION = "1.0";
     private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
 
     public static WatchdogConfig defaults() {
@@ -39,11 +38,11 @@ public record WatchdogConfig(boolean enabled) {
      * presente pero inválido falla de forma explícita para no desactivar el watchdog por accidente.
      *
      * @param configDir directorio de configuración del módulo ({@code config/iflow-32})
-     * @param logger    logger opcional para avisar de un watchdog desactivado
+     * @param warning   sink opcional para avisar de un watchdog desactivado
      */
-    public static WatchdogConfig load(Path configDir, PluginLogger logger) {
+    public static WatchdogConfig load(Path configDir, Consumer<String> warning) {
         Objects.requireNonNull(configDir, "configDir");
-        return loadFile(resolveConfigFile(configDir), logger);
+        return loadFile(resolveConfigFile(configDir), warning);
     }
 
     /** @return ruta canónica {@code <configDir>/config.yml}. */
@@ -51,7 +50,7 @@ public record WatchdogConfig(boolean enabled) {
         return configDir.resolve("config.yml");
     }
 
-    static WatchdogConfig loadFile(Path file, PluginLogger logger) {
+    static WatchdogConfig loadFile(Path file, Consumer<String> warning) {
         if (!Files.isRegularFile(file)) {
             return defaults();
         }
@@ -61,7 +60,7 @@ public record WatchdogConfig(boolean enabled) {
                 throw new IllegalArgumentException(
                         "iflow-32 config must be a map: " + file);
             }
-            ConfigVersion.require(map, file);
+            requireConfigVersion(map, file);
 
             Object rawWatchdog = map.get("watchdog");
             if (rawWatchdog == null) {
@@ -72,16 +71,30 @@ public record WatchdogConfig(boolean enabled) {
                         "watchdog must be a map with 'enabled': " + file);
             }
             boolean enabled = bool(watchdog.get("enabled"), file);
-            if (!enabled && logger != null) {
-                logger.warn("iflow-32: watchdog disabled by " + file
+            if (!enabled && warning != null) {
+                warning.accept("iflow-32: watchdog disabled by " + file
                         + "; a guest step that never returns cannot be recovered");
             }
             return new WatchdogConfig(enabled);
-        } catch (ConfigVersionException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             throw e;
         } catch (IOException e) {
             throw new IllegalStateException(
                     "Cannot read iflow-32 config " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static void requireConfigVersion(Map<?, ?> root, Path file) {
+        Object raw = root.get("config-version");
+        if (raw == null) {
+            throw new IllegalArgumentException(
+                    "version de configuracion no identificada (archivo editado o corrupto?) ["
+                            + file + "]");
+        }
+        String actual = String.valueOf(raw).trim();
+        if (!CONFIG_VERSION.equals(actual)) {
+            throw new IllegalArgumentException("config-version '" + actual
+                    + "' no soportada (se esperaba '" + CONFIG_VERSION + "') [" + file + "]");
         }
     }
 

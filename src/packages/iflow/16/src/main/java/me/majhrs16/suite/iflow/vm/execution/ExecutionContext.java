@@ -11,7 +11,6 @@ import me.majhrs16.suite.iflow.vm.memory.VmDmaController;
 import me.majhrs16.suite.iflow.vm.memory.VmMemoryMap;
 import me.majhrs16.suite.iflow.vm.memory.VmNvram;
 import me.majhrs16.suite.iflow.vm.service.HostContext;
-import me.majhrs16.suite.iflow.vm.service.HostServiceRegistry;
 import me.majhrs16.suite.iflow.vm.service.ServiceResult;
 
 import java.util.HashMap;
@@ -71,7 +70,7 @@ public final class ExecutionContext {
      * from the BIOS-published table.
      */
     private VmNvram nvram;
-    private HostServiceRegistry serviceRegistry;
+    private HostCallPort hostCalls;
     /**
      * Validated instruction window (an I-cache line): the current 4KB code page
      * read through the data bus, plus the page base it was filled from. The CPU
@@ -178,7 +177,7 @@ public final class ExecutionContext {
         this.nvram = nvram;
         return this;
     }
-    public ExecutionContext serviceRegistry(HostServiceRegistry r) { this.serviceRegistry = r; return this; }
+    public ExecutionContext hostCalls(HostCallPort port) { this.hostCalls = port; return this; }
     public ExecutionContext nanoTimeSupplier(Supplier<Long> s) { this.nanoTimeSupplier = s; return this; }
     public ExecutionContext allowedCapabilities(String[] caps) { this.allowedCapabilities = caps != null ? caps.clone() : new String[0]; return this; }
 
@@ -515,10 +514,10 @@ public final class ExecutionContext {
     // ===== Host services =====
 
     public ServiceResult callHost(int serviceId, int argVAddr, int argLength, int options) {
-        if (serviceRegistry == null) {
-            throw new IllegalStateException("Service registry not configured");
+        if (hostCalls == null) {
+            throw new IllegalStateException("Host call port not configured");
         }
-        return serviceRegistry.invoke(this, serviceId, argVAddr, argLength, options);
+        return hostCalls.invoke(this, serviceId, argVAddr, argLength, options);
     }
 
     // ===== Timing =====

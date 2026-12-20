@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import me.majhrs16.suite.api.config.ConfigVersionException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -87,7 +86,7 @@ class CoreCountConfigTest {
     void rejectsAMissingConfigVersion() throws IOException {
         write("core-count: 1\n");
 
-        assertThrows(ConfigVersionException.class,
+        assertThrows(IllegalArgumentException.class,
                 () -> CoreCountConfig.load(configDir));
     }
 
