@@ -1,0 +1,11 @@
+{
+  "id": "textformatter-suite-velocity",
+  "name": "TextFormatter Suite",
+  "version": "${version}",
+  "description": "Velocity proxy host adapter for TextFormatter Suite",
+  "authors": [
+    "majhrs16"
+  ],
+  "dependencies": [],
+  "main": "me.majhrs16.suite.velocityhost.VelocityHostPlugin"
+}

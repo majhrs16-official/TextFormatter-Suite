@@ -1,0 +1,182 @@
+plugins {
+    id 'jacoco'
+    id 'java'
+    id 'com.github.johnrengelman.shadow' version '8.1.1'
+}
+
+base {
+    archivesName = 'textformatter-suite-velocity'
+}
+
+group = 'me.majhrs16'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+    maven { url 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+dependencies {
+    implementation project(':src:core-api')
+    implementation project(':src:core-render')
+    implementation project(':src:suite-runtime')
+    implementation 'net.kyori:adventure-api:4.17.0'
+
+    compileOnly 'com.velocitypowered:velocity-api:3.4.0'
+    compileOnly 'javax.inject:javax.inject:1'
+
+    testImplementation 'com.velocitypowered:velocity-api:3.4.0'
+    testImplementation 'javax.inject:javax.inject:1'
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.assertj:assertj-core:3.25.3'
+    testImplementation 'org.mockito:mockito-core:5.11.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+test {
+    useJUnitPlatform()
+}
+
+processResources {
+    filesMatching('velocity-plugin.json') {
+        expand(version: project.version)
+    }
+}
+
+tasks.jar {
+    archiveClassifier = 'thin'
+}
+
+shadowJar {
+    archiveClassifier = ''
+    archiveBaseName = 'textformatter-suite-velocity'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    relocate 'com.google.gson', 'me.majhrs16.suite.libs.gson'
+    relocate 'org.apache.commons.compress', 'me.majhrs16.suite.libs.compress'
+    relocate 'okhttp3', 'me.majhrs16.suite.libs.okhttp3'
+    relocate 'okio', 'me.majhrs16.suite.libs.okio'
+    relocate 'kotlin', 'me.majhrs16.suite.libs.kotlin'
+    configurations = [project.configurations.runtimeClasspath]
+    dependencies {
+        exclude(dependency('net.kyori:adventure-text-minimessage'))
+        exclude(dependency('org.yaml:snakeyaml'))
+    }
+    mergeServiceFiles()
+}
+
+tasks.register('verifyShadowJarHasNoFeatures') {
+    dependsOn 'shadowJar'
+    doLast {
+        def forbidden = [
+                'me/majhrs16/suite/textformatter/',
+                'me/majhrs16/suite/messages/',
+                'me/majhrs16/suite/chattranslator/',
+                'me/majhrs16/suite/gtranslate/',
+                'me/majhrs16/suite/ltranslate/',
+                'me/majhrs16/suite/iflow/',
+                'me/majhrs16/suite/sync',
+                'me/majhrs16/suite/observability/',
+                'me/majhrs16/suite/presets/',
+                'me/majhrs16/suite/inworld/',
+                'me/majhrs16/suite/tester/',
+                'com/velocitypowered/',
+                'net/fabricmc/',
+                'org/bukkit/',
+                'io/papermc/',
+        ]
+        forbidden.addAll([
+                'me/majhrs16/suite/manager/apt/',
+                'me/majhrs16/suite/manager/core/',
+                'me/majhrs16/suite/manager/ManagerAptModule.class',
+                'me/majhrs16/suite/manager/ManagerCoreModule.class',
+        ])
+        def seedModules = ['manager-spi.jar', 'manager-core.jar', 'manager-apt.jar']
+        forbidden.addAll([
+                'com/google/gson/',
+                'okhttp3/',
+                'okio/',
+                'kotlin/',
+                'org/apache/commons/compress/',
+        ])
+        def found = []
+        def seedEntries = [:]
+        new java.util.zip.ZipFile(tasks.named('shadowJar').get().archiveFile.get().asFile)
+                .withCloseable { zip ->
+                    zip.entries().each { entry ->
+                        if (forbidden.any { entry.name.startsWith(it) }) {
+                            found << entry.name
+                        }
+                        if (entry.name.startsWith('META-INF/suite/seed/')
+                                && !entry.isDirectory()) {
+                            seedEntries[entry.name.substring('META-INF/suite/seed/'.length())] =
+                                    zip.getInputStream(entry).bytes
+                        }
+                    }
+                }
+        if (!found.isEmpty()) {
+            throw new GradleException("Velocity shadow JAR contains forbidden SDK/feature classes: "
+                    + found.take(10).join(', '))
+        }
+        def checksumBytes = seedEntries['SHA256SUMS']
+        if (checksumBytes == null) {
+            throw new GradleException("Velocity shadow JAR lacks embedded manager seed SHA256SUMS")
+        }
+        def checksums = [:]
+        new String(checksumBytes, 'UTF-8').readLines().findAll { !it.trim().isEmpty() }.each { line ->
+            def parts = line.trim().split('\\s+', 2)
+            if (parts.length != 2) {
+                throw new GradleException("Malformed seed checksum line: " + line)
+            }
+            checksums[parts[1].trim()] = parts[0].trim()
+        }
+        seedModules.each { name ->
+            if (!checksums.containsKey(name)) {
+                throw new GradleException("Velocity seed manifest lacks required module: " + name)
+            }
+        }
+        checksums.each { name, expected ->
+            def bytes = seedEntries[name]
+            if (bytes == null) {
+                throw new GradleException("Velocity shadow JAR lacks embedded manager seed artifact: " + name)
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(bytes)
+            def actual = java.util.HexFormat.of().formatHex(digest)
+            if (expected != actual) {
+                throw new GradleException("Seed checksum mismatch for " + name)
+            }
+        }
+    }
+}
+tasks.named('check') { dependsOn 'verifyShadowJarHasNoFeatures' }
+
+tasks.named('test') { finalizedBy 'jacocoTestReport' }
+jacocoTestReport {
+    dependsOn test
+    reports { xml.required = true; html.required = true; csv.required = false }
+}
+
+configurations.configureEach {
+    if (name in ['testCompileClasspath', 'testRuntimeClasspath']) {
+        resolutionStrategy {
+            disableDependencyVerification()
+        }
+    }
+}

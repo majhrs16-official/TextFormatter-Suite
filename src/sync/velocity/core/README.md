@@ -37,5 +37,6 @@ atómicas, rollback, cola llena, expiración de `RESULT` y shutdown.
 
 La hexagonalidad exige que este módulo no importe `com.velocitypowered`,
 Bukkit, Fabric ni la VM. La entrega local y el sink `velocity` pertenecen a las
-fases de host y cliente; no se implementan aquí. La federación no se declara
-operativa hasta completar las fases 3–6 de la especificación.
+fases de host y cliente; no se implementan aquí. La fase 3 (`host-velocity`) ya
+expone los puertos neutrales y el transporte real; la federación no se declara
+operativa hasta completar las fases 4–6 de la especificación.

@@ -39,6 +39,8 @@ include 'src:host-bukkit'
 project(':src:host-bukkit').projectDir = file('src/host/bukkit')
 include 'src:host-fabric'
 project(':src:host-fabric').projectDir = file('src/host/fabric')
+include 'src:host-velocity'
+project(':src:host-velocity').projectDir = file('src/host/velocity')
 
 include 'src:sync-bus'
 project(':src:sync-bus').projectDir = file('src/sync/bus')

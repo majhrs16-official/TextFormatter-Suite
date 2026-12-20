@@ -113,7 +113,7 @@ tasks.register('checkArchitecture') {
         ]
         def host = [
             'me.majhrs16.suite.host.', 'me.majhrs16.suite.spigothost.',
-            'me.majhrs16.suite.fabrichost.'
+            'me.majhrs16.suite.fabrichost.', 'me.majhrs16.suite.velocityhost.'
         ]
         def neutral = [
             'core-api', 'core-render', 'kernel', 'textformatter', 'tester', 'messages',
@@ -149,6 +149,7 @@ tasks.register('checkArchitecture') {
         ]
         rules['host-bukkit'] = adapterForbidden
         rules['host-fabric'] = adapterForbidden
+        rules['host-velocity'] = adapterForbidden
 
         // F4c: platform event-capture packages may use their SDK, but never
         // host internals, the manager/kernel or a feature package.
@@ -180,7 +181,7 @@ tasks.register('checkArchitecture') {
         def legacyCommandNames = [
             'CommandsConfig.java', 'CommandsConfigLoader.java', 'CommandExecutor.java'
         ]
-        ['host', 'host-bukkit', 'host-fabric'].each { module ->
+        ['host', 'host-bukkit', 'host-fabric', 'host-velocity'].each { module ->
             def moduleProject = rootProject.findProject(":src:${module}")
             def sourceDir = moduleProject == null ? null : new File(moduleProject.projectDir, 'src/main/java')
             if (sourceDir == null || !sourceDir.isDirectory()) return
@@ -590,6 +591,7 @@ subprojects { project ->
                 ':src:host-bukkit'    : [line: 0.15, branch: 0.10],
                 ':src:transport'      : [line: 0.15, branch: 0.10],
                 ':src:host-fabric'    : [line: 0.10, branch: 0.05],
+                ':src:host-velocity'  : [line: 0.15, branch: 0.10],
 
                 // Módulos sin reporte aún → umbrales mínimos (T2 objetivo: 10/5)
                 ':src:core-api'       : [line: 0.10, branch: 0.05],

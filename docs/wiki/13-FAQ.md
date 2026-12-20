@@ -13,7 +13,7 @@ module manager and a web editor.
 
 - Spigot/Paper: 1.20.6+ (compiles against Paper API 1.21.4).
 - Fabric: 1.21+ (Fabric Loader 0.16+); compiles.
-- Velocity: contrato definido en ADR-039 y `docs/prompts/diseno/velocity.md`; implementación pendiente (`host-velocity`, `sync-velocity-proxy`, `sync-velocity-client`).
+- Velocity: `host-velocity` compila y supera tests automatizados de host/puertos/transporte (fase 3); `sync-velocity-proxy`, `sync-velocity-client` y la distribución siguen pendientes (fases 4–6, ADR-039).
 - BungeeCord: not implemented.
 
 ### What Java version is required?
@@ -180,10 +180,11 @@ config-version: 1.0
 
 ### How do I set up Velocity sync?
 
-Velocity sync is pending implementation under ADR-039/ADR-043. The old
-`sync-velocity` plugin was removed. The planned modules are `host-velocity`,
-`sync-velocity-proxy`, `sync-velocity-client` and the neutral
-`sync-velocity-core`.
+Velocity federation is under implementation under ADR-039/ADR-043. The old
+`sync-velocity` plugin was removed. Phase 3 provides `host-velocity`, the only
+module importing the Velocity API, and `sync-velocity-core` provides the neutral
+protocol/security primitives. `sync-velocity-proxy`, `sync-velocity-client` and
+distribution remain pending (phases 4–6), so federation is not operational yet.
 
 ### How do I set up WebSocket sync?
 

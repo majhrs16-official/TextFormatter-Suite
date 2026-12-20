@@ -48,7 +48,7 @@
 ## 2. Non-responsibilities
 
 - No contiene listeners de Bukkit/Fabric/Velocity: eso pertenece a
-  `host-bukkit`, `host-fabric` y `host-velocity` (planificado).
+  `host-bukkit`, `host-fabric` y `host-velocity`.
 - No implementa features de texto, traducción, iFlow ni sync.
 - No descarga paquetes: delega en `manager-apt`/`manager-core`.
 - No define la configuración de cada módulo: solo entrega su directorio.

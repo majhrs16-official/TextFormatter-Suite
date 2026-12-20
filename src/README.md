@@ -25,7 +25,8 @@ TextFormatter Suite
 │
 ├── host/
 │   ├── bukkit            → host-bukkit: Bukkit/Paper bootstrap (Java 21)
-│   └── fabric            → host-fabric: Fabric bootstrap (Java 21)
+│   ├── fabric            → host-fabric: Fabric bootstrap (Java 21)
+│   └── velocity          → host-velocity: Velocity proxy bootstrap (Java 21)
 │
 ├── sync/
 │   ├── bus               → sync-bus
@@ -54,7 +55,7 @@ TextFormatter Suite
 - `kernel` depends only on `core-api` — loads modules via SPI
 - `host` is the **neutral pipeline** — dispatch, config and message catalog; it does not depend on features or `kernel`
 - `suite-runtime` is the composition root — it builds the pipeline from installed packages and owns package lifecycle
-- Platform adapters (`host-bukkit`, `host-fabric`) depend only on `core-api`, `core-render`, `suite-runtime` and their SDK
+- Platform adapters (`host-bukkit`, `host-fabric`, `host-velocity`) depend only on `core-api`, `core-render`, `suite-runtime` and their SDK
 - Event capture lives in downloadable `sync-bukkit`/`sync-fabric` packages, not in the host JAR
 - Commands live in the neutral `api.command` tree; the hosts only register the root adapter (F4d)
 - Sync modules depend on `core-api`; technology adapters add `transport`, JDA or a platform SDK
@@ -104,6 +105,7 @@ TextFormatter Suite
 | `sync-fabric` | Fabric event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `fabric` | `core-api`, `sync-common`, Fabric API/Minecraft | `host-fabric` (instalado por el Manager) |
 | `host-bukkit` | Bukkit/Paper bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Paper API | — (leaf) |
 | `host-fabric` | Fabric bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Fabric API/Minecraft | — (leaf) |
+| `host-velocity` | Velocity proxy bootstrap, neutral ports and real proxy transport | `core-api`, `core-render`, `suite-runtime`, Velocity API | — (leaf) |
 | `example-extension` | Example extension implementation (`ExtensionModule` + `ModuleActivator` service) | `extension-api` | `suite-runtime` (test de integración) |
 | `loadtest` | Load testing utilities | — | `host-fabric` |
 | `tester` | Runtime pipeline test service behind the neutral `TestProbe`; packaged as `PACKAGE` | `core-api` | `host-bukkit` (`SpigotTestProbe`), `host-fabric` (`FabricTestProbe`), `suite-runtime` |
@@ -135,7 +137,8 @@ TextFormatter Suite
 | `manager-apt` | Repository/APT layer | Repositories, dependency resolution, download cache, batch commit | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller`, `PackageCache` | — | [manager-apt/README.md](manager/apt/README.md) |
 | `extension-api` | Extension system | Extension lifecycle & context | `Extension`, `ExtensionContext`, `ExtensionModule` | — | [extension-api/README.md](packages/extension-api/README.md) |
 | `host-bukkit` | Bukkit/Paper plugin | Thin platform adapter | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` | `TextFormatterSuitePlugin.onEnable()` | [host-bukkit/README.md](host/bukkit/README.md) |
-| `host-fabric` | Fabric mod | Thin platform adapter | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` | `TextFormatterSuiteMod.onInitialize()` | [host-fabric/README.md](host/fabric/README.md) |
+| `host-fabric` | Fabric mod | Thin platform adapter | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` | `TextFormatterSuiteMod.onInitialize()` |
+| `host-velocity` | Velocity proxy host | Thin platform adapter | `VelocityHostPlugin`, `VelocityPlatformPorts`, `VelocityActorDirectory`, `VelocityProxyTransportAdapter`, `VelocityChatDelivery` | `VelocityHostPlugin.onProxyInitialize()` | [host-velocity/README.md](host/velocity/README.md) |
 | `sync-bukkit` | Bukkit/Paper event capture | Platform package | `SyncBukkitActivator`, `BukkitChatListener`, `SyncBukkitConfig` | `SyncBukkitActivator` | [sync-bukkit/README.md](sync/bukkit/README.md) |
 | `sync-fabric` | Fabric event capture | Platform package | `SyncFabricActivator`, `FabricEventListener`, `FabricDeathTracker` | `SyncFabricActivator` | [sync-fabric/README.md](sync/fabric/README.md) |
 
@@ -174,6 +177,7 @@ TextFormatter Suite
   → SuiteRuntime.java (suite-runtime)
   → TextFormatterSuitePlugin.java (host-bukkit)
   → TextFormatterSuiteMod.java (host-fabric)
+  → VelocityHostPlugin.java (host-velocity)
   → PipelineEngine.java (host)
 ```
 
@@ -239,7 +243,7 @@ TextFormatter Suite
   → Implement Transport interface
   → Implement SyncSink (core-api SPI)
   → Create module (e.g., SyncXxxModule) registering SyncSink
-  → Add to host-bukkit/host-fabric dependencies
+  → Add to host-bukkit/host-fabric/host-velocity dependencies where applicable
 ```
 
 ### Add a New Platform Adapter
@@ -306,7 +310,7 @@ TextFormatter Suite
 | `core-api` → * | `core-api` is depended upon by all | Nothing depends on `core-api` internally | Pure contracts and shared value types; no feature dependencies |
 | `kernel` → `core-api` | `kernel` uses `core-api` SPI | `core-api` must not depend on `kernel` | Module loading mechanism |
 | `host` → core contracts | `host` consumes neutral contracts only | Core modules must not depend on `host` | Feature-free pipeline |
-| Platform adapters → `suite-runtime` | `host-bukkit`/`host-fabric` depend on `core-api`/`core-render`/`suite-runtime` | Adapters must not import features, `host`, `kernel` or `manager` | Bootstrap-only adapters |
+| Platform adapters → `suite-runtime` | `host-bukkit`/`host-fabric`/`host-velocity` depend on `core-api`/`core-render`/`suite-runtime` | Adapters must not import features, `host`, `kernel` or `manager` | Bootstrap-only adapters |
 | Sync modules → `core-api` + `transport` | Sync modules implement `SyncSink` SPI | `core-api` must not depend on sync modules | Transport abstraction |
 | `manager-apt`/`manager-core` → `manager-spi` | Implementations depend on the SPI | SPI must not depend on implementations | Standard API/impl separation |
 
@@ -396,6 +400,7 @@ Module.initialize() called in order
 | **Presets** | `presets` | `PresetManager`, `Preset` |
 | **Platform: Bukkit** | `host-bukkit` | `TextFormatterSuitePlugin`, `SpigotPlatformPorts`, `SpigotActorDirectory`, `SpigotChatDelivery` |
 | **Platform: Fabric** | `host-fabric` | `TextFormatterSuiteMod`, `FabricPlatformPorts`, `FabricActorDirectory`, `FabricChatDelivery` |
+| **Platform: Velocity** | `host-velocity` | `VelocityHostPlugin`, `VelocityPlatformPorts`, `VelocityActorDirectory`, `VelocityProxyTransportAdapter`, `VelocityChatDelivery` |
 | **Module Manager** | `manager-apt` | `ManagerFacade`, `RepositoryManager`, `DependencyResolver`, `AptInstaller` |
 | **Extensions** | `extension-api` | `ExtensionModule`, `Extension`, `ExtensionContext` |
 
@@ -405,7 +410,7 @@ Module.initialize() called in order
 
 > ℹ️ **Current boundary**: `host` is feature-free and does not depend on `kernel`; package discovery and lifecycle live in `suite-runtime`/`kernel`.
 
-> ℹ️ **Velocity federation**: old `sync-velocity-core` sink removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`), `MessageCodec` is lossless, and `sync-velocity-core` implements protocol/security/dedup/retry/ledger primitives. Phases 3-6 (`host-velocity`, proxy/backend roles, distribution) remain pending. `host-velocity` will be the only module allowed to import `com.velocitypowered`.
+> ℹ️ **Velocity federation**: old `sync-velocity-core` sink removed (ADR-039). Neutral ports live in `core-api` (`VelocityProxyTransport`, `VelocityBackendTransport`, `VelocityWorldDirectory`), `MessageCodec` is lossless, and `sync-velocity-core` implements protocol/security/dedup/retry/ledger primitives. Phase 3 adds `host-velocity` (the only module allowed to import `com.velocitypowered`): it bootstraps `SuiteRuntime`, exposes neutral proxy ports/services and a real origin-authenticated transport while rejecting local delivery and failing permissions closed. Phases 4-6 (`sync-velocity-proxy`, `sync-velocity-client`, distribution) remain pending.
 
 > ⚠️ **Duplicate MessageCodec**: Both `transport` and `sync-http`/`sync-socket`/`sync-discord` have `MessageCodec` classes. The `transport` one is the base abstraction; sync modules have their own (possibly for historical reasons).
 

@@ -9,7 +9,7 @@ TextFormatter Suite follows **Hexagonal Architecture** (Ports & Adapters) with a
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                        Platform Adapters                        │
-│  host-bukkit  │  host-fabric (compila)  │  host-velocity (futuro) │
+│  host-bukkit  │  host-fabric (compila)  │  host-velocity (compila)│
 ├─────────────────────────────────────────────────────────────────┤
 │                        Suite Host                               │
 │  ┌──────────┬──────────┬──────────┬──────────┬──────────────┐  │

@@ -195,8 +195,9 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | `sync-http` | Webhook + REST (`HttpServer` JDK), inbound/outbound | ✅ Probado (24 tests) |
 | `sync-socket` | TCP/UDP raw sinks, JSON línea/datagrama | ✅ Probado (14 tests) |
 | `sync-websocket` | WebSocket sync (SO_REUSEADDR, auth token, subs, log streaming) | ✅ Probado (7 tests) |
-| `sync-velocity-core` | Neutral Velocity sink — async queue, retry/backoff, métricas, health, dynamic discovery, mapping regex/per-type | ✅ Probado (11 tests) |
-| `host-velocity` / `sync-velocity-{proxy,client}` | Plugin Velocity y roles de proxy/cliente (ADR-039/043) | ⏳ Pendiente de implementación |
+| `sync-velocity-core` | Núcleo neutral Velocity: frame `TSV1`, HMAC/replay, envelopes, sesiones/catálogo, dedup multi-mundo, reintentos y ledger atómico | ✅ Probado (25 tests) |
+| `host-velocity` | Bootstrap Velocity (`SuiteRuntime`, `PlatformPorts`, transporte real y servicios fail-closed) | ✅ Compilación y tests automatizados (11 tests; sin E2E) |
+| `sync-velocity-{proxy,client}` | Roles proxy/cliente de federación y distribución (ADR-039/043), fases 4–6 | ⏳ Pendiente de implementación |
 
 ### Operación y extensibilidad
 | Módulo | Propósito | Estado |
@@ -216,6 +217,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 |--------|-----------|--------|
 | `host-bukkit` | Plugin Bukkit/Paper (`TextFormatterSuitePlugin`): `SpigotActorDirectory`, `SpigotChatDelivery`, bootstrap neutral, raíz de comandos configurable, fat-jar shadow | ✅ Compilación y tests automatizados (21 tests) |
 | `host-fabric` | Mod Fabric (`TextFormatterSuiteMod`): `FabricActorDirectory`, `FabricChatDelivery`, Brigadier, Fabric events, death detection tick-based | ⚠️ Compila (10 tests Java; verificación Loom local; no probado en servidor real) |
+| `host-velocity` | Plugin Velocity (`VelocityHostPlugin`): bootstrap `SuiteRuntime`, `PlatformPorts`, `VelocityProxyTransport` real, entrega local y permisos fail-closed, fat-jar shadow sin features | ✅ Compilación y tests automatizados (11 tests; sin E2E) |
 | `sync-bukkit` | Captura descargable de chat/join/quit/death en Spigot/Paper + in-world (signs, contenedores, libros, WORLD/RADIUS, click/hover, caché y glosario); listeners y despacho, sin vivir dentro de `host-bukkit` | ✅ Probado (tests automatizados) |
 | `sync-fabric` | Captura descargable de chat/join/quit/death en Fabric + in-world (signs, contenedores, libros, WORLD/RADIUS, click/hover, caché y glosario); callbacks y tracker de muerte, sin vivir dentro de `host-fabric` | ✅ Probado (tests automatizados) |
 

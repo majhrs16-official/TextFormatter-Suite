@@ -277,9 +277,9 @@ Service that persists each player's language preference in `storage.yml`.
 ## V
 
 **Velocity**
-Minecraft proxy planned through `host-velocity`,
-`sync-velocity-proxy`/`sync-velocity-client` and the neutral
-`sync-velocity-core` contract (implementation pending).
+Minecraft proxy implemented at the host layer by `host-velocity` (phase 3);
+`sync-velocity-proxy`, `sync-velocity-client` and distribution remain pending
+(phases 4–6) over the neutral `sync-velocity-core` contract.
 
 ## W
 
