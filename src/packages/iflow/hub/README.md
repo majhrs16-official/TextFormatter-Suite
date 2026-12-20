@@ -5,7 +5,7 @@ backend iFlow entre los instalados:
 
 - `iflow-firewall` — motor de reglas SpEL legacy.
 - `iflow-16` — VM propia legacy de 16 bits y 64 KB (ISA/formato v2).
-- `iflow-32` — VM propia moderna de 32 bits (ISA/formato v3, MMU, scheduler y HOST v3).
+- `iflow-32` — VM propia moderna de 32 bits (`FLOWROM` v4 con BIOS XIP separado por ADR-047, ISA v3, MMU, scheduler y HOST v3).
 - `iflow-wasm` — políticas WebAssembly con Chicory.
 
 El host no importa ninguno de esos paquetes. Solo consume `Router` y, para

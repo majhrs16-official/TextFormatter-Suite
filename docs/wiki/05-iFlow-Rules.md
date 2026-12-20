@@ -9,11 +9,11 @@ backends may be installed together; the hub activates exactly one and publishes
 | Backend | Package | Policy source |
 |---------|---------|---------------|
 | Firewall | `iflow-firewall` | SpEL rules in `config/iflow-firewall/rules.yml` |
-| VM | `iflow-16` | Binary `.flow` program in `config/iflow-16/policy.flow` |
+| VM | `iflow-16` | Binary `.flow` v2 program in `config/iflow-16/policy.flow` |
+| VM | `iflow-32` | `FLOWROM` v4 with BIOS XIP in `config/iflow-32/policy.flow` |
 | Wasm | `iflow-wasm` | WebAssembly module with a SHA-256 pin |
 
-`iflow-32` is a separate 32-bit v3 module, but it does not publish an
-`IflowBackend` yet; it becomes selectable in V4. The hub never crosses between
+`iflow-32` is selectable through the hub. The hub never falls back between
 `iflow-16` and `iflow-32`.
 
 `SuiteRuntime` requires the hub. An engine no longer publishes a `Router` that

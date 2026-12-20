@@ -21,10 +21,10 @@ are no runtime migrations from older layouts.
 - **Translation** — `chattranslator` facade with Google (`gtranslate`) and
   LibreTranslate (`ltranslate`) providers. It does not publish a pipeline stage;
   `textformatter` consumes it for `<tr>` spans.
-- **iFlow** — the `iflow` hub selects one of three coexisting backends:
-  `iflow-firewall` (SpEL rules), `iflow-16` (binary `.flow`) or `iflow-wasm`
-  (WebAssembly). The separate `iflow-32` module contains the 32-bit v3 core but
-  does not publish a backend yet; it is wired to the hub in V4.
+- **iFlow** — the `iflow` hub selects one of four coexisting backends:
+  `iflow-firewall` (SpEL rules), `iflow-16` (binary `.flow` v2), `iflow-32`
+  (`FLOWROM` v4 with separate BIOS XIP, ISA v3) or `iflow-wasm` (WebAssembly).
+  The hub never falls back across the `iflow-16`/`iflow-32` VM lines.
 - **Sync** — Discord, Telegram, HTTP, TCP/UDP, WebSocket, Velocity, Bukkit and
   Fabric event sinks.
 - **Module Manager** — content-addressed acquisition, journaled commit and
@@ -114,14 +114,14 @@ iFlow backend selection is separate:
 
 ```yaml
 # config/iflow/config.yml
-engine: iflow-firewall              # iflow-firewall | iflow-16 | iflow-wasm
+engine: iflow-firewall              # iflow-firewall | iflow-16 | iflow-32 | iflow-wasm
 fallback-on-unavailable: true
 config-version: 1.0
 ```
 
-`iflow.engine.kind` does not exist. The three backends may be installed
-together; the hub activates exactly one. `iflow-32` is not a selectable engine
-until V4, and the hub never falls back from one VM line to the other.
+`iflow.engine.kind` does not exist. The four backends may be installed
+together; the hub activates exactly one. `iflow-32` is selected explicitly, and
+the hub never falls back from one VM line to the other.
 
 ## Commands
 

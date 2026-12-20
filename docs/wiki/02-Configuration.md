@@ -136,12 +136,13 @@ fallback-on-unavailable: true       # Use the next installed backend if the sele
 config-version: 1.0
 ```
 
-The three engines may be installed together. The hub activates exactly one and
+The four engines may be installed together. The hub activates exactly one and
 publishes `IflowHub`; `SuiteRuntime` requires the hub and does not accept a
 `Router` published directly by an engine. Default selection order when the
 configured backend is unavailable: `iflow-firewall` → `iflow-16` →
-`iflow-wasm`. `iflow-32` has no `IflowBackend` until V4, so it is not part of
-that order and the hub never falls back between `iflow-16` and `iflow-32`.
+`iflow-wasm`. `iflow-32` is selectable but excluded from cross-line fallback:
+if `iflow-16` or `iflow-32` is configured and unavailable, the hub skips both
+VM lines before trying the remaining fallback candidates.
 
 ### Repository configuration
 

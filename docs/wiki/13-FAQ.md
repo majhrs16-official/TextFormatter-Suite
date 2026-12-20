@@ -156,11 +156,10 @@ the legacy firewall's `rules:` list.
 
 ### Can several iFlow engines be installed?
 
-Yes. `iflow-firewall`, `iflow-16` and `iflow-wasm` may coexist. The `iflow` hub
-activates exactly one and publishes `IflowHub`; `SuiteRuntime` requires the hub.
-There is no `iflow.engine.kind`. `iflow-32` is a separate 32-bit v3 module but
-does not publish a backend until V4; the hub never falls back between the 16-bit
-and 32-bit lines.
+Yes. `iflow-firewall`, `iflow-16`, `iflow-32` and `iflow-wasm` may coexist.
+The `iflow` hub activates exactly one and publishes `IflowHub`; `SuiteRuntime`
+requires the hub. There is no `iflow.engine.kind`. `iflow-32` is selectable, and
+the hub never falls back between the 16-bit and 32-bit VM lines.
 
 ## Sync
 

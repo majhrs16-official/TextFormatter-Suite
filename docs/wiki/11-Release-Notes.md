@@ -12,9 +12,8 @@ version. The project is pre-1.0 and there is no supported `2.x` line.
 - `textformatter` channels, `chattranslator` facade and provider packages
   (`gtranslate`, `ltranslate`). In-world domain lives in `sync-bukkit` and
   `sync-fabric`.
-- `iflow` hub with `iflow-firewall`, `iflow-16` and `iflow-wasm` backends. The
-  separate `iflow-32` module holds the 32-bit v3 core; its hub integration is
-  pending for V4.
+- `iflow` hub with `iflow-firewall`, `iflow-16`, `iflow-32` and `iflow-wasm`
+  backends. `iflow-32` uses `FLOWROM` v4 with separate BIOS XIP (ADR-047).
 - Sync sinks: Discord, Telegram, HTTP, TCP/UDP, Velocity, WebSocket, Bukkit and
   Fabric events.
 - Manager: staged install, dependency resolution, package status and runtime
