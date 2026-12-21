@@ -468,6 +468,22 @@ class CpuTest {
     }
 
     @Test
+    void csrWriteWithZeroRegisterDoesNotWrite() {
+        load(0, Opcode.CSRRW, InstructionForm.IMMEDIATE, 0, 0,
+                Csr.SCRATCH.address());
+        load(7, Opcode.CSRW, InstructionForm.IMMEDIATE, 0, 0,
+                Csr.SCRATCH.address());
+
+        cpu.csrs().write(Csr.SCRATCH, 0x1234_5678, 0);
+        step();
+        assertEquals(0x1234_5678, cpu.csrs().read(Csr.SCRATCH));
+
+        cpu.csrs().write(Csr.SCRATCH, 0x9ABC_DEF0, 0);
+        step();
+        assertEquals(0x9ABC_DEF0, cpu.csrs().read(Csr.SCRATCH));
+    }
+
+    @Test
     void coreIdCsrReadsThePrivateCoreIndex() {
         CsrFile csrs = new CsrFile(5);
         Cpu core = new Cpu(0, memory, memory, () -> timeNanos, null, null, csrs);
