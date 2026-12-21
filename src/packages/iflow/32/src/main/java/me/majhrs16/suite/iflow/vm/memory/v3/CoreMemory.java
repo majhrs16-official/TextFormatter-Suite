@@ -246,9 +246,7 @@ public final class CoreMemory
             throw MemoryFault.busError(address, "atomic access to MMIO");
         }
         int physicalAddress = translateBytes(address, MemorySize.WORD, access)[0];
-        if (machine.physical().isMmio(physicalAddress)) {
-            throw MemoryFault.busError(address, "atomic access to MMIO");
-        }
+        requireAtomicRam(physicalAddress, address);
         return physicalAddress;
     }
 
@@ -261,13 +259,27 @@ public final class CoreMemory
         }
         int low = translateBytes(address, MemorySize.WORD, access)[0];
         int high = translateBytes(address + Integer.BYTES, MemorySize.WORD, access)[0];
-        if (machine.physical().isMmio(low) || machine.physical().isMmio(high)) {
-            throw MemoryFault.busError(address, "atomic access to MMIO");
-        }
+        requireAtomicRam(low, address);
+        requireAtomicRam(high, address);
         if (high != low + Integer.BYTES) {
             throw MemoryFault.busError(address, "8-byte atomic access is not physically contiguous");
         }
         return new int[] { low, high };
+    }
+
+    private void requireAtomicRam(int physicalAddress, int virtualAddress) {
+        if (machine.physical().isRam(physicalAddress)) {
+            return;
+        }
+        if (machine.physical().isMmio(physicalAddress)) {
+            throw MemoryFault.busError(virtualAddress, "atomic access to MMIO");
+        }
+        if (machine.physical().isRom(physicalAddress)) {
+            throw MemoryFault.store(virtualAddress,
+                    "atomic operations are limited to RAM; firmware is read-only");
+        }
+        throw MemoryFault.busError(virtualAddress,
+                "atomic access outside ROM/RAM");
     }
 
     private int readAtomicWord(int physicalAddress, int virtualAddress) {

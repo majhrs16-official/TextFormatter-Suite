@@ -264,20 +264,25 @@ class MmuTest {
     }
 
     @Test
-    void atomicWritesToProgramRomAndBiosFailWithStoreFaultWithMmuOff() {
+    void atomicAccessesToProgramRomAndBiosFailWithStoreFaultWithMmuOff() {
         MachineFixture fixture = new MachineFixture(
                 new byte[]{0x11, 0x12, 0x13, 0x14},
                 new byte[]{0x21, 0x22, 0x23, 0x24});
 
-        assertEquals(0x1413_1211, fixture.memory.loadLinked(PhysicalMemory.ROM_BASE));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.loadLinked(PhysicalMemory.ROM_BASE));
         assertFault(MachineFault.Code.STORE_FAULT,
                 () -> fixture.memory.storeConditional(PhysicalMemory.ROM_BASE, 0));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.loadLinked(PhysicalMemory.BIOS_BASE));
         assertFault(MachineFault.Code.STORE_FAULT,
                 () -> fixture.memory.atomic(PhysicalMemory.ROM_BASE,
                         AtomicMemory.Operation.ADD, 1));
         assertFault(MachineFault.Code.STORE_FAULT,
                 () -> fixture.memory.atomic(PhysicalMemory.BIOS_BASE,
                         AtomicMemory.Operation.ADD, 1));
+        assertFault(MachineFault.Code.STORE_FAULT,
+                () -> fixture.memory.loadLinkedDouble(PhysicalMemory.ROM_BASE));
         assertFault(MachineFault.Code.STORE_FAULT,
                 () -> fixture.memory.atomicDouble(PhysicalMemory.BIOS_BASE,
                         AtomicMemory.Operation.ADD, 1L));
