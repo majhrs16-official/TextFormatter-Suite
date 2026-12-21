@@ -125,6 +125,7 @@ public final class DefaultSyncBus implements SyncBus {
     private final ConcurrentMap<String, Long> sentMessageIds = new ConcurrentHashMap<>();
     private final ConcurrentMap<InboundDedupKey, Long> inboundMessageIds =
             new ConcurrentHashMap<>();
+    private final Set<InboundDedupKey> inboundInFlight = ConcurrentHashMap.newKeySet();
     private ScheduledFuture<?> dedupCleanupTask;
 
     // Lifecycle
@@ -1460,48 +1461,82 @@ public final class DefaultSyncBus implements SyncBus {
                 ? new InboundDedupKey(sink.name(), origin.sourceServer(),
                         origin.remoteMessageId(), worldScope(message))
                 : null;
-        Long stamp = dedupKey == null ? null : reserveInbound(dedupKey);
-        if (dedupKey != null && stamp == null) {
-            return new SyncResult.Ok(Map.of("deduplicated", true));
+        if (dedupKey != null) {
+            InboundClaim claim = claimInbound(dedupKey);
+            if (claim == InboundClaim.COMPLETED_DUPLICATE) {
+                return new SyncResult.Ok(Map.of("deduplicated", true));
+            }
+            if (claim == InboundClaim.IN_FLIGHT) {
+                return new SyncResult.HostFailure(
+                        "inbound message from sink '" + sink.name()
+                                + "' is already being processed");
+            }
         }
 
         try {
             SyncResult result = listener.onMessage(sink, message);
             if (result == null) {
-                releaseInbound(dedupKey, stamp);
+                releaseInbound(dedupKey);
                 return new SyncResult.HostFailure(
                         "inbound listener returned no result for sink '" + sink.name() + "'");
             }
-            if (!result.isOk()) {
-                releaseInbound(dedupKey, stamp);
+            if (result.isOk()) {
+                completeInbound(dedupKey);
+            } else {
+                releaseInbound(dedupKey);
             }
             return result;
         } catch (Exception e) {
-            releaseInbound(dedupKey, stamp);
+            releaseInbound(dedupKey);
             logger.error("SyncBus: inbound listener error for sink '" + sink.name()
                     + "': " + e.getMessage(), e);
             return new SyncResult.HostFailure(describe(e));
         }
     }
 
-    private Long reserveInbound(InboundDedupKey key) {
+    private InboundClaim claimInbound(InboundDedupKey key) {
         long now = System.currentTimeMillis();
-        Long previous = inboundMessageIds.putIfAbsent(key, now);
-        if (previous != null && (now - previous) < DEDUP_WINDOW_MS) {
-            totalDeduped.incrementAndGet();
-            logger.debug("SyncBus: deduplicated inbound message " + key);
-            return null;
+        synchronized (inboundMessageIds) {
+            Long previous = inboundMessageIds.get(key);
+            if (previous != null) {
+                if ((now - previous) < DEDUP_WINDOW_MS) {
+                    totalDeduped.incrementAndGet();
+                    logger.debug("SyncBus: deduplicated inbound message " + key);
+                    return InboundClaim.COMPLETED_DUPLICATE;
+                }
+                inboundMessageIds.remove(key, previous);
+            }
+            if (!inboundInFlight.add(key)) {
+                logger.debug("SyncBus: inbound message already in flight " + key);
+                return InboundClaim.IN_FLIGHT;
+            }
+            return InboundClaim.RESERVED;
         }
-        if (previous != null) {
-            inboundMessageIds.put(key, now);
-        }
-        return now;
     }
 
-    private void releaseInbound(InboundDedupKey key, Long stamp) {
-        if (key != null && stamp != null) {
-            inboundMessageIds.remove(key, stamp);
+    private void completeInbound(InboundDedupKey key) {
+        if (key == null) {
+            return;
         }
+        synchronized (inboundMessageIds) {
+            inboundInFlight.remove(key);
+            inboundMessageIds.put(key, System.currentTimeMillis());
+        }
+    }
+
+    private void releaseInbound(InboundDedupKey key) {
+        if (key == null) {
+            return;
+        }
+        synchronized (inboundMessageIds) {
+            inboundInFlight.remove(key);
+        }
+    }
+
+    private enum InboundClaim {
+        RESERVED,
+        COMPLETED_DUPLICATE,
+        IN_FLIGHT
     }
 
     private record InboundDedupKey(String sinkBackend, String sourceServer,

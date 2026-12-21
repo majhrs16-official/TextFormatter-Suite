@@ -16,6 +16,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -144,6 +149,51 @@ class DefaultSyncBusIngressTest {
         assertFalse(sink.deliverInbound(inbound).isOk());
         assertTrue(sink.deliverInbound(inbound).isOk());
         assertEquals(2, calls.get());
+    }
+
+    @Test
+    void concurrentDuplicateIsNotAcknowledgedBeforeFirstDeliveryFinishes() throws Exception {
+        InboundSink sink = new InboundSink("velocity");
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        DefaultSyncBus current = start(sink);
+        current.setInboundListener(new SyncListener() {
+            @Override public SyncResult onMessage(SyncSink source, Message message) {
+                calls.incrementAndGet();
+                entered.countDown();
+                try {
+                    release.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return new SyncResult.HostFailure("interrupted while testing");
+                }
+                return new SyncResult.Ok(null);
+            }
+            @Override public void onDisconnect(SyncSink source, String reason) { }
+        });
+        UUID remote = UUID.randomUUID();
+        Message inbound = inbound("velocity", remote, "world", Message.builder().text("hello"));
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<SyncResult> first = executor.submit(() -> sink.deliverInbound(inbound));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+
+            SyncResult concurrent = sink.deliverInbound(inbound);
+            assertFalse(concurrent.isOk(),
+                    "an in-flight duplicate must not be acknowledged before the original finishes");
+
+            release.countDown();
+            assertTrue(first.get(5, TimeUnit.SECONDS).isOk());
+            SyncResult retry = sink.deliverInbound(inbound);
+            assertTrue(retry.isOk());
+            assertTrue(String.valueOf(retry).contains("deduplicated"));
+            assertEquals(1, calls.get());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
