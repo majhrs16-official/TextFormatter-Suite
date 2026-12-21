@@ -23,6 +23,8 @@ import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
+import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
+import me.majhrs16.suite.api.pipeline.ParallelMode;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -455,6 +457,37 @@ class DefaultSyncBusAuthorizationTest {
 
             assertTrue(result.isOk(),
                     "the official pipeline must not fail because the audit append failed");
+        } finally {
+            bus.stop();
+        }
+    }
+
+    @Test
+    void typedConveniencesAuditEveryDeliveredBackend() throws Exception {
+        RecordingAudit audit = new RecordingAudit();
+        SurfaceSink sink = new SurfaceSink("discord", call -> new SyncResult.Ok(null));
+        DefaultSyncBus bus = bus(Map.of(), audit);
+        bus.register(sink);
+        bus.start();
+        try {
+            assertTrue(bus.send(Message.builder().text("send").build()).get(0).isOk());
+            assertTrue(bus.sendTo("discord",
+                    Message.builder().text("sendTo").build()).get(0).isOk());
+            assertTrue(bus.deliver(DeliveryEnvelope.empty(
+                    Message.builder().text("deliver").build())).get(0).isOk());
+            assertTrue(bus.deliverTo(List.of("discord"),
+                    DeliveryEnvelope.empty(Message.builder().text("deliverTo").build()),
+                    ParallelMode.SEQUENTIAL).get(0).isOk());
+
+            assertEquals(4, audit.records.size(),
+                    "every typed bus delivery must append an audit entry");
+            assertEquals(List.of("message.send", "message.send",
+                            "message.deliver", "message.deliver"),
+                    audit.records.stream().map(ActionAuditRecord::action).toList());
+            assertTrue(audit.records.stream().allMatch(record ->
+                    "discord".equals(record.backend())
+                            && SyncBridgeCodec.STATUS_OK == record.status()),
+                    audit.records.toString());
         } finally {
             bus.stop();
         }

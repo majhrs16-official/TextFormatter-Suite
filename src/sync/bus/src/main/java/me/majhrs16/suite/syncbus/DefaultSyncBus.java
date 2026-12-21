@@ -633,8 +633,8 @@ public final class DefaultSyncBus implements SyncBus {
         try {
             List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
             for (SinkContext ctx : targets) {
-                outcomes.add(dispatchCall(ctx, messageSendCall(ctx.surface.backend(), message),
-                        sendSpec(ctx)));
+                outcomes.add(dispatchAuthorized(ctx,
+                        messageSendCall(ctx.surface.backend(), message)));
             }
 
             List<SyncResult> results = new ArrayList<>(outcomes.size());
@@ -708,9 +708,8 @@ public final class DefaultSyncBus implements SyncBus {
         try {
             List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
             for (SinkContext ctx : targets) {
-                outcomes.add(dispatchCall(ctx,
-                        messageDeliverCall(ctx.surface.backend(), envelope),
-                        deliverSpec(ctx)));
+                outcomes.add(dispatchAuthorized(ctx,
+                        messageDeliverCall(ctx.surface.backend(), envelope)));
             }
 
             List<SyncResult> results = new ArrayList<>(outcomes.size());
@@ -773,24 +772,49 @@ public final class DefaultSyncBus implements SyncBus {
     }
 
     private CompletableFuture<SyncResult> dispatchTo(String backend, SyncCall call) {
+        long startedNanos = System.nanoTime();
         SinkContext ctx = sinks.get(backend);
         if (ctx == null) {
             logger.warn("SyncBus: backend '" + backend + "' not found for directed '"
                     + call.action() + "'");
-            return CompletableFuture.completedFuture(new SyncResult.Unsupported(
-                    "backend '" + backend + "' is not registered"));
+            return CompletableFuture.completedFuture(recordAudit(call, null,
+                    new SyncResult.Unsupported(
+                            "backend '" + backend + "' is not registered"), startedNanos));
         }
         if (state.get() != LifecycleState.RUNNING) {
             return CompletableFuture.completedFuture(new SyncResult.HostFailure(
                     "sync bus is not running; backend '" + backend
                             + "' did not receive the action"));
         }
+        return dispatchAuthorized(ctx, call);
+    }
+
+    /**
+     * Authorizes, validates, dispatches and audits one sink action on the same
+     * path as {@link #invoke(SyncCall)}. Kept asynchronous so directed batches
+     * can enqueue all targets before waiting.
+     */
+    private CompletableFuture<SyncResult> dispatchAuthorized(SinkContext ctx, SyncCall call) {
+        long startedNanos = System.nanoTime();
         SyncActionSpec spec = ctx.surface.action(call.action()).orElse(null);
         if (spec == null) {
-            return CompletableFuture.completedFuture(new SyncResult.Unsupported(
-                    "action '" + call.canonicalName() + "' is not published"));
+            return CompletableFuture.completedFuture(recordAudit(call, null,
+                    new SyncResult.Unsupported(
+                            "action '" + call.canonicalName() + "' is not published"),
+                    startedNanos));
         }
-        return dispatchCall(ctx, call, spec);
+        SyncResult denied = authorize(call, spec);
+        if (denied != null) {
+            return CompletableFuture.completedFuture(
+                    recordAudit(call, spec, denied, startedNanos));
+        }
+        SyncResult invalid = validateArguments(call, spec);
+        if (invalid != null) {
+            return CompletableFuture.completedFuture(
+                    recordAudit(call, spec, invalid, startedNanos));
+        }
+        return dispatchCall(ctx, call, spec).thenApply(result ->
+                recordAudit(call, spec, result, startedNanos));
     }
 
     /** @return contexts in registration order, so results align with surfaces() */
@@ -828,20 +852,6 @@ public final class DefaultSyncBus implements SyncBus {
                 new Principal.Official("suite.pipeline"),
                 envelope.message().id() + "|" + SyncSurface.MESSAGE_DELIVER + "|" + backend,
                 "pipeline delivery");
-    }
-
-    private static SyncActionSpec sendSpec(SinkContext ctx) {
-        return ctx.surface.action(SyncSurface.MESSAGE_SEND)
-                .orElseThrow(() -> new IllegalStateException(
-                        "backend '" + ctx.surface.backend() + "' does not publish "
-                                + SyncSurface.MESSAGE_SEND));
-    }
-
-    private static SyncActionSpec deliverSpec(SinkContext ctx) {
-        return ctx.surface.action(SyncSurface.MESSAGE_DELIVER)
-                .orElseThrow(() -> new IllegalStateException(
-                        "backend '" + ctx.surface.backend() + "' does not publish "
-                                + SyncSurface.MESSAGE_DELIVER));
     }
 
     private long effectiveTimeout(SyncActionSpec spec) {
