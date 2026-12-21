@@ -303,6 +303,40 @@ class DefaultSyncBusTest {
     }
 
     @Test
+    void concurrentDuplicateSendIsNotSuppressedBeforeFirstDeliveryFinishes() throws Exception {
+        DefaultSyncBus bus = new DefaultSyncBus(logger, 10_000);
+        BlockingSink sink = new BlockingSink("blocked");
+        bus.register(sink);
+        bus.start();
+        ExecutorService callers = Executors.newSingleThreadExecutor();
+        try {
+            Message message = Message.builder().text("same emission").build();
+            Future<List<SyncResult>> first = callers.submit(() -> bus.send(message));
+            assertTrue(sink.firstSendEntered.await(5, TimeUnit.SECONDS),
+                    "the first emission must be in flight before sending the duplicate");
+
+            List<SyncResult> concurrent = bus.send(message);
+            assertEquals(1, concurrent.size(),
+                    "an in-flight duplicate must receive an explicit per-backend outcome");
+            assertTrue(concurrent.get(0) instanceof SyncResult.HostFailure,
+                    "an in-flight duplicate must fail until the original emission finishes");
+
+            sink.release.countDown();
+            List<SyncResult> firstResult = first.get(5, TimeUnit.SECONDS);
+            assertTrue(firstResult.get(0).isOk());
+
+            assertTrue(bus.send(message).isEmpty(),
+                    "after the original succeeds, the retry is a completed duplicate");
+            assertEquals(1L, bus.getTotalBroadcast());
+            assertEquals(1L, bus.getTotalDeduped());
+        } finally {
+            sink.release.countDown();
+            callers.shutdownNow();
+            bus.stop();
+        }
+    }
+
+    @Test
     void duplicateReturnsNoResultsAndDoesNotDeliverAgain() throws Exception {
         DefaultSyncBus bus = new DefaultSyncBus(logger, 10_000);
         RecordingSink sink = new RecordingSink("one");

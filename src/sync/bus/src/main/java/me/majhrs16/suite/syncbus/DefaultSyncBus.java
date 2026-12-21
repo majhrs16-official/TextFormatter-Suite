@@ -123,6 +123,7 @@ public final class DefaultSyncBus implements SyncBus {
 
     // Deduplication
     private final ConcurrentMap<String, Long> sentMessageIds = new ConcurrentHashMap<>();
+    private final Set<String> emissionsInFlight = ConcurrentHashMap.newKeySet();
     private final ConcurrentMap<InboundDedupKey, Long> inboundMessageIds =
             new ConcurrentHashMap<>();
     private final Set<InboundDedupKey> inboundInFlight = ConcurrentHashMap.newKeySet();
@@ -240,30 +241,43 @@ public final class DefaultSyncBus implements SyncBus {
     }
 
     /**
-     * Reserves the dedup slot for one emission.
+     * Claims the dedup slot for one emission.
      *
      * <p>Local messages keep their message-id key. Messages carrying an origin
      * are keyed by origin identity and target world; otherwise a legitimate
      * repeat for another world would be suppressed by the local message id.</p>
      *
-     * @return the timestamp stored for this emission, or {@code null} when the
-     *         message is a duplicate inside the active window
+     * @return the explicit claim state; only a completed duplicate suppresses
+     *         the emission as an acknowledged duplicate
      */
-    private Long reserveEmission(Message message) {
+    private EmissionClaim claimEmission(Message message) {
         String key = emissionDedupKey(message);
         long now = System.currentTimeMillis();
+        synchronized (sentMessageIds) {
+            Long previousTime = sentMessageIds.get(key);
+            if (previousTime != null) {
+                if ((now - previousTime) < DEDUP_WINDOW_MS) {
+                    totalDeduped.incrementAndGet();
+                    logger.debug("SyncBus: deduplicated message " + key);
+                    return EmissionClaim.COMPLETED_DUPLICATE;
+                }
+                sentMessageIds.remove(key, previousTime);
+            }
+            if (!emissionsInFlight.add(key)) {
+                logger.debug("SyncBus: emission already in flight " + key);
+                return EmissionClaim.IN_FLIGHT;
+            }
+            return EmissionClaim.RESERVED;
+        }
+    }
 
-        Long previousTime = sentMessageIds.putIfAbsent(key, now);
-        if (previousTime != null && (now - previousTime) < DEDUP_WINDOW_MS) {
-            totalDeduped.incrementAndGet();
-            logger.debug("SyncBus: deduplicated message " + key);
-            return null;
+    /** Marks an accepted emission as completed inside the dedup window. */
+    private void completeEmission(Message message) {
+        String key = emissionDedupKey(message);
+        synchronized (sentMessageIds) {
+            emissionsInFlight.remove(key);
+            sentMessageIds.put(key, System.currentTimeMillis());
         }
-        if (previousTime != null) {
-            // Expired dedup entry: refresh the window for this emission.
-            sentMessageIds.put(key, now);
-        }
-        return now;
     }
 
     private static String emissionDedupKey(Message message) {
@@ -286,11 +300,31 @@ public final class DefaultSyncBus implements SyncBus {
         return "no-world";
     }
 
-    /** Releases a reservation no sink accepted, so the emission can be retried. */
-    private void releaseEmission(Message message, long stamp) {
-        sentMessageIds.remove(emissionDedupKey(message), stamp);
+    /** Releases an in-flight reservation no sink accepted, so the emission can be retried. */
+    private void releaseEmission(Message message) {
+        String key = emissionDedupKey(message);
+        synchronized (sentMessageIds) {
+            emissionsInFlight.remove(key);
+        }
         logger.warn("SyncBus: broadcast accepted by no sink; message "
                 + message.id() + " was not delivered");
+    }
+
+    private static List<SyncResult> emissionInFlightFailure(List<SinkContext> targets,
+                                                             Message message) {
+        List<SyncResult> results = new ArrayList<>(targets.size());
+        for (SinkContext ctx : targets) {
+            results.add(new SyncResult.HostFailure(
+                    "backend '" + ctx.surface.backend() + "' did not receive message "
+                            + message.id() + " because an identical emission is in flight"));
+        }
+        return List.copyOf(results);
+    }
+
+    private enum EmissionClaim {
+        RESERVED,
+        COMPLETED_DUPLICATE,
+        IN_FLIGHT
     }
 
     @Override
@@ -584,31 +618,39 @@ public final class DefaultSyncBus implements SyncBus {
             return List.copyOf(stopped);
         }
 
-        Long stamp = reserveEmission(message);
-        if (stamp == null) {
+        EmissionClaim claim = claimEmission(message);
+        if (claim == EmissionClaim.COMPLETED_DUPLICATE) {
             // No delivery was attempted for this duplicate, so there is no
             // per-backend result to report.
             return List.of();
         }
+        if (claim == EmissionClaim.IN_FLIGHT) {
+            return emissionInFlightFailure(targets, message);
+        }
         totalBroadcast.incrementAndGet();
 
-        List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
-        for (SinkContext ctx : targets) {
-            outcomes.add(dispatchCall(ctx, messageSendCall(ctx.surface.backend(), message),
-                    sendSpec(ctx)));
-        }
-
-        List<SyncResult> results = new ArrayList<>(outcomes.size());
         boolean anyAccepted = false;
-        for (CompletableFuture<SyncResult> outcome : outcomes) {
-            SyncResult result = await(outcome);
-            results.add(result);
-            anyAccepted |= result.isOk();
+        try {
+            List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
+            for (SinkContext ctx : targets) {
+                outcomes.add(dispatchCall(ctx, messageSendCall(ctx.surface.backend(), message),
+                        sendSpec(ctx)));
+            }
+
+            List<SyncResult> results = new ArrayList<>(outcomes.size());
+            for (CompletableFuture<SyncResult> outcome : outcomes) {
+                SyncResult result = await(outcome);
+                results.add(result);
+                anyAccepted |= result.isOk();
+            }
+            return List.copyOf(results);
+        } finally {
+            if (anyAccepted) {
+                completeEmission(message);
+            } else {
+                releaseEmission(message);
+            }
         }
-        if (!anyAccepted) {
-            releaseEmission(message, stamp);
-        }
-        return List.copyOf(results);
     }
 
     @Override
@@ -651,32 +693,40 @@ public final class DefaultSyncBus implements SyncBus {
             return List.copyOf(stopped);
         }
 
-        Long stamp = reserveEmission(message);
-        if (stamp == null) {
+        EmissionClaim claim = claimEmission(message);
+        if (claim == EmissionClaim.COMPLETED_DUPLICATE) {
             // No delivery was attempted for this duplicate, so there is no
             // per-backend result to report.
             return List.of();
         }
+        if (claim == EmissionClaim.IN_FLIGHT) {
+            return emissionInFlightFailure(targets, message);
+        }
         totalBroadcast.incrementAndGet();
 
-        List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
-        for (SinkContext ctx : targets) {
-            outcomes.add(dispatchCall(ctx,
-                    messageDeliverCall(ctx.surface.backend(), envelope),
-                    deliverSpec(ctx)));
-        }
-
-        List<SyncResult> results = new ArrayList<>(outcomes.size());
         boolean anyAccepted = false;
-        for (CompletableFuture<SyncResult> outcome : outcomes) {
-            SyncResult result = await(outcome);
-            results.add(result);
-            anyAccepted |= result.isOk();
+        try {
+            List<CompletableFuture<SyncResult>> outcomes = new ArrayList<>(targets.size());
+            for (SinkContext ctx : targets) {
+                outcomes.add(dispatchCall(ctx,
+                        messageDeliverCall(ctx.surface.backend(), envelope),
+                        deliverSpec(ctx)));
+            }
+
+            List<SyncResult> results = new ArrayList<>(outcomes.size());
+            for (CompletableFuture<SyncResult> outcome : outcomes) {
+                SyncResult result = await(outcome);
+                results.add(result);
+                anyAccepted |= result.isOk();
+            }
+            return List.copyOf(results);
+        } finally {
+            if (anyAccepted) {
+                completeEmission(message);
+            } else {
+                releaseEmission(message);
+            }
         }
-        if (!anyAccepted) {
-            releaseEmission(message, stamp);
-        }
-        return List.copyOf(results);
     }
 
     @Override
