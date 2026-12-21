@@ -933,6 +933,9 @@
         if (dataEnd < dataOffset) {
           return fail('dataEnd de PRG3 menor que dataOffset');
         }
+        if (hasData && dataOffset === dataEnd) {
+          return fail('rango de datos PRG3 vacío debe ser 0/0');
+        }
         if (hasData) {
           if (dataOffset < FLOW32.PRG3_SIZE || dataEnd > size) {
             return fail('rango de datos PRG3 fuera del segmento');

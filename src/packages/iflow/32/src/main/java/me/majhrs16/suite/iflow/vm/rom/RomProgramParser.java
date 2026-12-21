@@ -38,6 +38,9 @@ final class RomProgramParser {
         if (dataEnd < dataOffset) {
             throw new InvalidRomException("PRG3 dataEnd is smaller than dataOffset");
         }
+        if (hasData && dataOffset == dataEnd) {
+            throw new InvalidRomException("PRG3 empty data range must be 0/0");
+        }
         if (hasData) {
             if (dataOffset < Prg3Header.HEADER_SIZE || dataEnd > size) {
                 throw new InvalidRomException("PRG3 data range is outside the segment");

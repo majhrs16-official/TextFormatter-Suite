@@ -70,8 +70,8 @@ function programBlob(options) {
   out.write('PRG3', 0, 'ascii');
   out.writeUInt32LE(codeOffset, 4);
   out.writeUInt32LE(codeOffset + code.length, 8);
-  out.writeUInt32LE(dataOffset, 12);
-  out.writeUInt32LE(dataEnd, 16);
+  out.writeUInt32LE(opts.dataOffset === undefined ? dataOffset : opts.dataOffset, 12);
+  out.writeUInt32LE(opts.dataEnd === undefined ? dataEnd : opts.dataEnd, 16);
   out.writeUInt32LE(opts.capsOffset === undefined ? capsOffset : opts.capsOffset, 20);
   out.writeUInt32LE(opts.capLength === undefined ? capLength : opts.capLength, 24);
   out.writeUInt32LE(opts.reserved || 0, 28);

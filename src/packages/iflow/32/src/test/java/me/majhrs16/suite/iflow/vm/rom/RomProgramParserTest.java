@@ -45,6 +45,15 @@ class RomProgramParserTest {
     }
 
     @Test
+    void rejectsNonZeroEmptyDataRange() {
+        mutateProgram(rom -> {
+            int offset = RomFixture.programOffset(rom);
+            RomFixture.putU32(rom, offset + 12, 36);
+            RomFixture.putU32(rom, offset + 16, 36);
+        });
+    }
+
+    @Test
     void rejectsDataOverlappingCode() {
         mutateProgram(rom -> {
             int offset = RomFixture.programOffset(rom);

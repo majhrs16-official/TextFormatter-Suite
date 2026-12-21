@@ -425,6 +425,9 @@ function parseProgram(segment: RomSegment): RomProgram {
   if (dataEnd < dataOffset) {
     invalid('PRG3 dataEnd is smaller than dataOffset');
   }
+  if (hasData && dataOffset === dataEnd) {
+    invalid('PRG3 empty data range must be 0/0');
+  }
   if (hasData) {
     if (dataOffset < PRG3_SIZE || dataEnd > size) {
       invalid('PRG3 data range is outside the segment');

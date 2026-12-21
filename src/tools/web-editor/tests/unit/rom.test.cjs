@@ -318,6 +318,12 @@ const badUtf8 = Flow32.buildFlow32({
   programs: [{ loadAddress: Flow32.USER_BASE, rawCapabilities: Buffer.from([1, 0, 2, 0, 0xff, 0xfe]) }],
 });
 assert(!Rom.validateFlow32(badUtf8).ok, 'rechaza capacidad UTF-8 inválida');
+const emptyDataRange = 32 + Flow32.encodeV3(2, 6, 0).length;
+const badEmptyData = Flow32.buildFlow32({
+  programs: [{ loadAddress: Flow32.USER_BASE, dataOffset: emptyDataRange, dataEnd: emptyDataRange }],
+});
+assert(!Rom.validateFlow32(badEmptyData).ok, 'rechaza rango de datos PRG3 vacío no 0/0');
+assert(/vacío debe ser 0\/0/.test(Rom.validateFlow32(badEmptyData).error), 'explica rango de datos vacío');
 
 console.log('\n--- .wasm ---');
 const wasm = validWasm();

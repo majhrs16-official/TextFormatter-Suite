@@ -517,6 +517,12 @@ test('rejects malformed PRG3 subheaders', () => {
   expectInvalid(bytes, /PRG3 data range is outside the segment/);
 
   bytes = rom(programExtra());
+  putU32(bytes, programOffset(bytes) + 12, u32(bytes, programOffset(bytes) + 8));
+  putU32(bytes, programOffset(bytes) + 16, u32(bytes, programOffset(bytes) + 8));
+  fixAllHashes(bytes);
+  expectInvalid(bytes, /PRG3 empty data range must be 0\/0/);
+
+  bytes = rom(programExtra());
   entry = tocEntry(bytes, SectionType.PROGRAM);
   putU32(bytes, programOffset(bytes) + 20, u32(bytes, entry + 8));
   putU32(bytes, programOffset(bytes) + 24, 2);
