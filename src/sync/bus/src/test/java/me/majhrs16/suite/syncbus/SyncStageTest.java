@@ -269,6 +269,20 @@ class SyncStageTest {
     }
 
     @Test
+    void originLocalOkWithoutDeliverySummaryIsAnError() {
+        bus.local("bukkit");
+        bus.surface("velocity");
+        bus.result("bukkit", new SyncResult.Ok(null));
+
+        StageResult result = stage().afterMessage(
+                PipelineMessage.of(originMessage("velocity", Direction.others())),
+                context(OutputPlan.inherit()));
+
+        assertEquals(StageResult.Kind.ERROR, result.kind());
+        assertEquals("DELIVERY_FAILED", result.detail());
+    }
+
+    @Test
     void externalFailureDoesNotInvalidateQueuedLocalSuccess() {
         bus.local("bukkit");
         bus.surface("velocity");

@@ -227,13 +227,11 @@ public final class SyncStage implements PipelineStage {
     }
 
     private static boolean isSuccessfulLocal(SyncResult result) {
-        if (!(result instanceof SyncResult.Ok ok)) {
+        if (!(result instanceof SyncResult.Ok ok)
+                || !(ok.value() instanceof DeliverySummary summary)) {
             return false;
         }
-        if (ok.value() instanceof DeliverySummary summary) {
-            return summary.failed() == 0 && summary.discarded() == 0;
-        }
-        return true;
+        return summary.failed() == 0 && summary.discarded() == 0;
     }
 
     private List<String> registeredBackends() {
