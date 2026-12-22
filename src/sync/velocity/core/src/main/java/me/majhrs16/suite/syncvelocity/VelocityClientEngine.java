@@ -1033,12 +1033,22 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                 "negative dispatch counters");
             return;
         }
-        if (outcome.discarded() > 0) {
+        long summaryFailed = 0L;
+        long summaryDiscarded = 0L;
+        for (OutputOutcome output : outcome.outputs()) {
+            if (output != null
+                    && output.result() instanceof SyncResult.Ok ok
+                    && ok.value() instanceof DeliverySummary summary) {
+                summaryFailed += summary.failed();
+                summaryDiscarded += summary.discarded();
+            }
+        }
+        if (outcome.discarded() > summaryDiscarded) {
             completeDelivery(stateValue, false, null, VelocityErrorCode.OVERLOADED,
                 "local delivery discarded recipients");
             return;
         }
-        if (outcome.failed() > 0) {
+        if (outcome.failed() > summaryFailed) {
             completeDelivery(stateValue, false, null, VelocityErrorCode.DELIVERY_FAILED,
                 "pipeline reported failures");
             return;
@@ -1055,6 +1065,10 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
         }
         boolean localOutcomePresent = false;
         boolean localSuccess = false;
+        boolean localFailure = false;
+        long localConsidered = 0L;
+        long localDelivered = 0L;
+        long localQueued = 0L;
         for (OutputOutcome output : outcome.outputs()) {
             if (output == null) {
                 continue;
@@ -1076,10 +1090,14 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                     && ok.value() instanceof DeliverySummary summary
                     && summary.failed() == 0 && summary.discarded() == 0) {
                 localSuccess = true;
-                break;
+                localConsidered += summary.total();
+                localDelivered += summary.delivered();
+                localQueued += summary.queued();
+            } else {
+                localFailure = true;
             }
         }
-        if (!localSuccess) {
+        if (!localSuccess || localFailure) {
             VelocityErrorCode code = localOutcomePresent
                 ? VelocityErrorCode.DELIVERY_FAILED
                 : VelocityErrorCode.NO_LOCAL_BACKEND;
@@ -1088,9 +1106,15 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                     : "NO_LOCAL_BACKEND");
             return;
         }
+        if (localConsidered > Integer.MAX_VALUE
+                || localDelivered > Integer.MAX_VALUE
+                || localQueued > Integer.MAX_VALUE) {
+            completeDelivery(stateValue, false, null, VelocityErrorCode.DELIVERY_FAILED,
+                "local delivery counters overflow");
+            return;
+        }
         VelocityEnvelopes.Counts counts = new VelocityEnvelopes.Counts(
-            outcome.considered(), outcome.delivered(), outcome.queued(),
-            outcome.failed(), outcome.discarded());
+            (int) localConsidered, (int) localDelivered, (int) localQueued, 0, 0);
         metrics.increment("delivery.local_success");
         completeDelivery(stateValue, true, counts, null, null);
     }

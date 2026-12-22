@@ -159,6 +159,30 @@ class VelocityEnginesTest {
     }
 
     @Test
+    void externalDeliverySummaryFailureDoesNotInvalidateSuccessfulLocalOutcome() throws Exception {
+        Fixture fixture = fixture(Map.of("chat.isolation", List.of(
+            new VelocityRoutes.Destination("survival", null))));
+        Backend survival = fixture.backend("survival", Set.of("world"));
+        Backend creative = fixture.backend("creative", Set.of("world"));
+        fixture.start(survival, creative);
+        survival.dispatch.responder = message -> new DispatchOutcome(
+            PipelineStatus.READY, 1, 2, 0, 0, 1, 0, 0,
+            List.of(
+                new OutputOutcome("sync.local",
+                    new SyncResult.Ok(new DeliverySummary(1, 0, 0, 0, 0, 0))),
+                new OutputOutcome("sync.discord",
+                    new SyncResult.Ok(new DeliverySummary(1, 0, 0, 1, 0, 0)))));
+
+        survival.state.send(message(UUID.randomUUID(), "chat.isolation"));
+
+        await(() -> fixture.proxy.metrics().count("result.ack") == 1L);
+        await(() -> survival.state.metrics().count("delivery.ack") == 1L);
+        assertEquals(1L, fixture.proxy.metrics().count("ack.delivery"));
+        assertEquals(0L, fixture.proxy.metrics().count("nack.delivery"));
+        assertEquals(0L, fixture.proxy.metrics().count("result.REJECTED"));
+    }
+
+    @Test
     void missingWorldQueriesBackendThenRejectsExplicitly() throws Exception {
         Fixture fixture = fixture(Map.of("chat.world", List.of(
             new VelocityRoutes.Destination("survival", "world_end"))));
