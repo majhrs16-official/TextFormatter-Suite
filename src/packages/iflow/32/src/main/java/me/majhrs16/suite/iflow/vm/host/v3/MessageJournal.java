@@ -35,6 +35,7 @@ public final class MessageJournal {
     private String decisionReason;
     private String decisionError;
     private State state = State.OPEN;
+    private boolean invalidated;
 
     public synchronized void write(PropertyWrite write) {
         requireOpen();
@@ -63,7 +64,12 @@ public final class MessageJournal {
                                     String reason, String error)
             throws HostServiceException {
         requireOpen();
+        if (invalidated) {
+            throw HostServiceException.conflict(
+                    "DECISION_CONFLICT: the unit was already invalidated");
+        }
         if (decisionTarget != null) {
+            invalidateProvisional();
             throw HostServiceException.conflict("ROUTE_DECISION already recorded");
         }
         decisionPident = pident;
@@ -71,6 +77,20 @@ public final class MessageJournal {
         decisionTarget = target;
         decisionReason = reason;
         decisionError = error;
+    }
+
+    private void invalidateProvisional() {
+        writes.clear();
+        decisionPident = 0;
+        decisionMident = 0;
+        decisionTarget = null;
+        decisionReason = null;
+        decisionError = null;
+        invalidated = true;
+    }
+
+    public synchronized boolean invalidated() {
+        return invalidated;
     }
 
     public synchronized OptionalInt decision() {

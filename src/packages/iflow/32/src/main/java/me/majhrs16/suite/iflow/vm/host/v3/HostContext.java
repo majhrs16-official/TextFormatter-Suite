@@ -130,6 +130,10 @@ final class HostContext implements HostBridge {
 
     void commit(HostBridge target) throws HostServiceException {
         try {
+            if (journal.invalidated()) {
+                journal.abort();
+                return;
+            }
             OptionalInt decision = journal.decision();
             if (decision.isEmpty()) {
                 journal.abort();

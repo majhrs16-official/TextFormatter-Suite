@@ -216,6 +216,13 @@ class HostAbiTest {
 
     @Test
     void routeDecisionIsLatchedPerExecutionAndAppliedOnCommit() throws Exception {
+        Map<String, TlvCodec.TlvValue> write = new LinkedHashMap<>();
+        write.put(HostAbi.KEY_SCOPE, TlvCodec.stringValue("world"));
+        write.put(HostAbi.KEY_PROPERTY, TlvCodec.stringValue("name"));
+        write.put(HostAbi.KEY_VALUE, TlvCodec.stringValue("Nether"));
+        assertEquals(HostStatus.OK, call(HostServiceId.PROPERTY_WRITE, write,
+                PIDENT, MIDENT, RESULT_CAPACITY).status());
+
         Map<String, TlvCodec.TlvValue> arguments = decisionArguments(
                 HostAbi.TARGET_DELIVER, "ok", null);
 
@@ -230,18 +237,18 @@ class HostAbiTest {
         assertEquals(0, bridge.decisions);
 
         abi.commitExecution(MIDENT);
-        assertEquals(1, bridge.decisions);
-        assertEquals(HostAbi.TARGET_DELIVER, bridge.lastTarget);
-        assertEquals("ok", bridge.lastReason);
+        assertEquals(0, bridge.decisions);
+        assertEquals(0, bridge.appliedWrites);
+        assertTrue(bridge.properties.isEmpty());
         assertFalse(abi.isExecutionOpen(MIDENT));
 
         abi.beginExecution(MIDENT);
         arguments = decisionArguments(HostAbi.TARGET_ERROR, "failed", "boom");
         assertEquals(HostStatus.OK, call(HostServiceId.ROUTE_DECISION, arguments,
                 PIDENT, MIDENT, RESULT_CAPACITY).status());
-        assertEquals(1, bridge.decisions);
+        assertEquals(0, bridge.decisions);
         abi.commitExecution(MIDENT);
-        assertEquals(2, bridge.decisions);
+        assertEquals(1, bridge.decisions);
         assertEquals(HostAbi.TARGET_ERROR, bridge.lastTarget);
         assertEquals("boom", bridge.lastError);
     }

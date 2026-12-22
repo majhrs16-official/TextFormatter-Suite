@@ -278,8 +278,8 @@ memoria se instancia con `withMemoryLimits(initial, max)` y la sección `start` 
 4. **Un ABI de host versionado.** No se replica el ABI `HOST` v2 de iFlow.
 5. **Autoría multi-lenguaje.** Cualquier toolchain que produzca `.wasm` (Rust, C/C++, Zig,
    AssemblyScript, TinyGo, WAT) es válida; el servidor no ejecuta toolchains nativas arbitrarias.
-6. **Una decisión por ejecución.** La segunda llamada a `decision` devuelve `CONFLICT`; no se
-   sobrescribe silenciosamente.
+6. **Una decisión por ejecución.** La segunda llamada a `decision` devuelve `CONFLICT` e
+   invalida la unidad: se descarta la decisión y el journal provisionales, y no se entrega nada.
 
 ## Build
 

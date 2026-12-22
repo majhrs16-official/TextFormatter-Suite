@@ -146,11 +146,11 @@ class Iflow32RouterTest {
 
     /**
      * LATE emits DELIVER and then CANCEL_EVENT for the same unit. The host
-     * rejects the second with {@code DECISION_CONFLICT}; the router must keep
-     * the first decision instead of applying the cancel or failing the unit.
+     * rejects the second with {@code DECISION_CONFLICT} and invalidates the
+     * unit: neither decision is delivered and the router fails closed.
      */
     @Test
-    void keepsFirstDecisionWhenSecondConflicts() throws IOException {
+    void secondDecisionInvalidatesUnitWithoutDelivery() throws IOException {
         Path configDir = policyDir(temp.resolve("iflow-32-conflict"));
         Iflow32Router router = newRouter(configDir);
         try {
@@ -159,9 +159,9 @@ class Iflow32RouterTest {
             RouteOutcome outcome = router.route(
                     message(Actor.unknown("emitter"), "double decision"),
                     Actor.unknown("recipient"));
-            assertEquals(PolicyTarget.LOG, outcome.decision().target(),
+            assertEquals(PolicyTarget.REJECT, outcome.decision().target());
+            assertEquals("iflow-32 policy produced no decision",
                     outcome.decision().reason());
-            assertEquals("policy", outcome.decision().reason());
         } finally {
             router.close();
         }

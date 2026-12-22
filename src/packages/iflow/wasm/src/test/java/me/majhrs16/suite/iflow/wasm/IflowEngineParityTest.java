@@ -44,7 +44,7 @@ import me.majhrs16.suite.iflow.vm.host.v3.V3HostBridge;
  * side is a minimal policy that reads {@code MESSAGE_CONTENT} through the v3
  * TLV ABI and emits the same decisions. The {@code double decision} case also
  * fixes the contract that a second {@code ROUTE_DECISION} returns
- * {@code DECISION_CONFLICT} without replacing the first one.</p>
+ * {@code DECISION_CONFLICT}, invalidates the unit and delivers nothing.</p>
  */
 class IflowEngineParityTest {
 
@@ -80,12 +80,16 @@ class IflowEngineParityTest {
 
                 assertEquals(testCase.target(), expected.decision().target(),
                         "reference target: " + testCase.text());
-                assertEquals(testCase.reason(), expected.decision().reason(),
-                        "reference reason: " + testCase.text());
+                if (testCase.reason() != null) {
+                    assertEquals(testCase.reason(), expected.decision().reason(),
+                            "reference reason: " + testCase.text());
+                }
                 assertEquals(expected.decision().target(), actual.decision().target(),
                         "target: " + testCase.text());
-                assertEquals(expected.decision().reason(), actual.decision().reason(),
-                        "reason: " + testCase.text());
+                if (testCase.reason() != null) {
+                    assertEquals(expected.decision().reason(), actual.decision().reason(),
+                            "reason: " + testCase.text());
+                }
                 assertEquals(expected.message().text(), actual.message().text(),
                         "message text: " + testCase.text());
                 assertEquals(expected.message().channel(), actual.message().channel(),
@@ -219,7 +223,7 @@ class IflowEngineParityTest {
         return List.of(
                 new Case("block me", PolicyTarget.DROP, "blocked"),
                 new Case("allow me", PolicyTarget.LOG, "policy"),
-                new Case("double decision", PolicyTarget.LOG, "policy"));
+                new Case("double decision", PolicyTarget.REJECT, null));
     }
 
     private static Message message(String text) {

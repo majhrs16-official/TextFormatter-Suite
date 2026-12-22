@@ -50,7 +50,7 @@ class WasmPolicyEngineTest {
     }
 
     @Test
-    void secondDecisionKeepsTheFirstDecision() {
+    void secondDecisionInvalidatesUnitWithoutDelivery() {
         WasmTestModule module = new WasmTestModule();
         int decisionType = module.functionType(
             new int[]{WasmTestModule.I32, WasmTestModule.I32, WasmTestModule.I32,
@@ -70,7 +70,8 @@ class WasmPolicyEngineTest {
 
         PolicyOutcome outcome = evaluate(module);
 
-        assertEquals(PolicyAction.DELIVER, outcome.action());
+        assertEquals(PolicyAction.ERROR, outcome.action());
+        assertEquals("sin decisión", outcome.reason());
         assertEquals("hola", outcome.message().text());
     }
 

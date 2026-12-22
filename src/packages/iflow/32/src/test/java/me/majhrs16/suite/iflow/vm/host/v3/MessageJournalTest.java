@@ -39,6 +39,12 @@ class MessageJournalTest {
         assertEquals(HostAbi.TARGET_ERROR, journal.decision().getAsInt());
         assertThrows(HostServiceException.class,
                 () -> journal.decide(PIDENT, MIDENT, HostAbi.TARGET_DELIVER, "ok", null));
+        assertTrue(journal.invalidated());
+        assertTrue(journal.decision().isEmpty());
+        assertTrue(journal.writes().isEmpty());
+        assertFalse(journal.contains("world", "name"));
+        assertThrows(HostServiceException.class,
+                () -> journal.decide(PIDENT, MIDENT, HostAbi.TARGET_DELIVER, "ok", null));
 
         journal.abort();
         assertEquals(MessageJournal.State.ABORTED, journal.state());

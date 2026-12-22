@@ -25,10 +25,10 @@ import java.util.function.Supplier;
  * <p>El journal es read-your-writes: una escritura se refleja inmediatamente en
  * el mensaje de trabajo y las lecturas posteriores la ven. El mensaje original
  * no se modifica. La decisión es única: la segunda llamada a {@link #decide}
- * devuelve {@link PolicyAbiV3#STATUS_CONFLICT} y no sobrescribe la primera. El
- * resultado final conserva la primera decisión; el conflicto no convierte la
- * unidad en un error. Un fallo de ejecución devuelve el mensaje original, no
- * las escrituras parciales del journal: el commit es todo o nada.</p>
+ * devuelve {@link PolicyAbiV3#STATUS_CONFLICT} e invalida la unidad; se
+ * descartan la decisión y el journal provisionales, y el resultado final no
+ * entrega nada. Un fallo de ejecución devuelve el mensaje original, no las
+ * escrituras parciales del journal: el commit es todo o nada.</p>
  *
  * <p>La sesión no conoce Wasm ni Chicory; {@link PolicyHost} traduce las host
  * functions a estos métodos y {@link WasmPolicyEngine} orquesta la instancia.</p>
@@ -45,6 +45,7 @@ public final class PolicySession {
     private final Message originalMessage;
     private Message message;
     private Decision decision;
+    private boolean invalidated;
 
     public PolicySession(PolicyRequest request) {
         this(request, null, () -> null);
@@ -153,7 +154,12 @@ public final class PolicySession {
         } catch (IllegalArgumentException e) {
             throw new PolicyException(PolicyAbiV3.STATUS_INVALID_ARGUMENT, e.getMessage(), e);
         }
-        if (decision != null) {
+        if (invalidated || decision != null) {
+            if (!invalidated) {
+                invalidated = true;
+                decision = null;
+                message = originalMessage;
+            }
             return PolicyAbiV3.STATUS_CONFLICT;
         }
         decision = new Decision(action, target == null ? "" : target, reason == null ? "" : reason);
@@ -263,7 +269,7 @@ public final class PolicySession {
      * Resultado final. Si no hubo decisión, la política deniega por defecto.
      */
     public PolicyOutcome outcome() {
-        if (decision == null) {
+        if (invalidated || decision == null) {
             return PolicyOutcome.error(originalMessage, "sin decisión");
         }
         return new PolicyOutcome(decision.action(), decision.target(), decision.reason(), message);
