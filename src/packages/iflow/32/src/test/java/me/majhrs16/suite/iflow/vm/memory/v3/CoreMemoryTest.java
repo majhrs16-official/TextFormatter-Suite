@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import org.junit.jupiter.api.Test;
 
 import me.majhrs16.suite.iflow.vm.isa.v3.Csr;
@@ -97,6 +102,70 @@ class CoreMemoryTest {
 
         assertThrows(IllegalArgumentException.class, () -> fixture.memory.core(-1));
         assertThrows(IllegalArgumentException.class, () -> fixture.memory.core(2));
+    }
+
+    @Test
+    void byteStoreCannotLetAReservationSlipBetweenInvalidationAndWrite() throws Exception {
+        MachineFixture fixture = new MachineFixture(2);
+        CoreMemory coreZero = fixture.memory.core(0);
+        CoreMemory coreOne = fixture.memory.core(1);
+        int target = 0x0205_0000;
+        fixture.memory.physical().writeByte(target, 0);
+        coreOne.loadLinked(target);
+
+        byte[] frame = ramFrameArray(fixture.memory.physical(), target);
+        AtomicBoolean storeFinished = new AtomicBoolean();
+        AtomicBoolean insertedBeforeStoreFinished = new AtomicBoolean();
+        CountDownLatch inserted = new CountDownLatch(1);
+
+        Thread store = new Thread(() -> {
+            coreZero.write(target, MemorySize.BYTE, 0x55);
+            storeFinished.set(true);
+        }, "byte-store");
+        Thread reserve = new Thread(() -> {
+            synchronized (fixture.memory.atomicLock()) {
+                insertedBeforeStoreFinished.set(!storeFinished.get());
+                fixture.memory.reservations().put(1, new Reservation(target, 4));
+                inserted.countDown();
+            }
+        }, "late-reservation");
+
+        synchronized (frame) {
+            store.start();
+            awaitBlocked(store);
+            reserve.start();
+            long deadline = System.nanoTime() + 2_000_000_000L;
+            while (inserted.getCount() != 0
+                    && reserve.getState() != Thread.State.BLOCKED
+                    && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+        }
+        store.join(2000);
+        reserve.join(2000);
+        assertFalse(store.isAlive());
+        assertFalse(reserve.isAlive());
+        assertFalse(insertedBeforeStoreFinished.get(),
+                "reservation cannot enter between byte-store invalidation and write");
+    }
+
+    private static void awaitBlocked(Thread thread) {
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (thread.getState() != Thread.State.BLOCKED
+                && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertEquals(Thread.State.BLOCKED, thread.getState());
+    }
+
+    private static byte[] ramFrameArray(PhysicalMemory physical, int address)
+            throws Exception {
+        Field field = PhysicalMemory.class.getDeclaredField("ramFrames");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Integer, byte[]> frames = (Map<Integer, byte[]>) field.get(physical);
+        int index = (address - PhysicalMemory.RAM_BASE) >>> PhysicalMemory.PAGE_SHIFT;
+        return frames.get(index);
     }
 
     @Test

@@ -89,9 +89,11 @@ public final class CoreMemory
         }
         for (int index = 0; index < physicalAddresses.length; index++) {
             int physicalAddress = physicalAddresses[index];
-            machine.invalidateOtherReservations(coreId(), physicalAddress);
-            machine.physical().writeByte(physicalAddress, value >>> (8 * index));
-            mmu.notePhysicalWrite(physicalAddress);
+            synchronized (machine.atomicLock()) {
+                machine.invalidateOtherReservations(coreId(), physicalAddress);
+                machine.physical().writeByte(physicalAddress, value >>> (8 * index));
+                mmu.notePhysicalWrite(physicalAddress);
+            }
         }
     }
 
