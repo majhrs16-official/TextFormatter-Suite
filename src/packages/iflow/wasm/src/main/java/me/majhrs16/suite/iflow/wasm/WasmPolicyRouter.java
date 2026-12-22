@@ -177,9 +177,9 @@ public final class WasmPolicyRouter implements Router, AutoCloseable {
         }
     }
 
-    /** @return {@code true} si hay una política verificada y validada. */
+    /** @return {@code true} si hay una política verificada y validada y el router está abierto. */
     public boolean isAvailable() {
-        return loaded != null;
+        return !closed && loaded != null;
     }
 
     /** @return último error de carga/verificación, o cadena vacía. */
@@ -204,6 +204,10 @@ public final class WasmPolicyRouter implements Router, AutoCloseable {
         if (!allowed(recipient, channel.receivePolicy())) {
             return outcome(PolicyTarget.DROP,
                     "recipient lacks receive permission on " + path, recipient, emitter, message);
+        }
+        if (closed) {
+            return outcome(PolicyTarget.REJECT,
+                    "iflow-wasm is closed", recipient, emitter, message);
         }
 
         LoadedPolicy policy = loaded;

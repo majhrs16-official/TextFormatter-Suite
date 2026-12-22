@@ -101,6 +101,25 @@ class WasmPolicyRouterTest {
     }
 
     @Test
+    void closeDisablesAvailabilityAndRouting() throws Exception {
+        writePolicy(decisionModule(PolicyAbiV3.ACTION_DELIVER).build());
+        WasmPolicyRouter router = router();
+        try {
+            assertTrue(router.isAvailable(), router.lastError());
+
+            router.close();
+
+            assertFalse(router.isAvailable());
+            RouteOutcome outcome = router.route(message(), RECIPIENT);
+            assertEquals(PolicyTarget.REJECT, outcome.decision().target());
+            assertTrue(outcome.decision().reason().contains("closed"),
+                    outcome.decision().reason());
+        } finally {
+            router.close();
+        }
+    }
+
+    @Test
     void watcherReloadsAutomatically() throws Exception {
         writePolicy(decisionModule(PolicyAbiV3.ACTION_DELIVER).build());
         try (WasmPolicyRouter router = router()) {
