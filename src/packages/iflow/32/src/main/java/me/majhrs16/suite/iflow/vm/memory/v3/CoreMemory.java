@@ -31,7 +31,7 @@ public final class CoreMemory
     CoreMemory(MachineMemory machine, CsrFile csrs) {
         this.machine = Objects.requireNonNull(machine, "machine");
         this.csrs = Objects.requireNonNull(csrs, "csrs");
-        this.mmu = new Mmu(machine.physical());
+        this.mmu = new Mmu(machine.physical(), machine.atomicLock());
     }
 
     public CsrFile csrs() {

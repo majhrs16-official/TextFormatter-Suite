@@ -100,6 +100,31 @@ class CoreMemoryTest {
     }
 
     @Test
+    void staleTlbDirtyUpdateDoesNotOverwriteNewerPte() {
+        MachineFixture fixture = new MachineFixture(2);
+        CoreMemory coreZero = fixture.memory.core(0);
+        int pte = map(fixture, CORE_ZERO_PTBR, MachineFixture.FRAME_A);
+        enableMmu(coreZero, CORE_ZERO_PTBR);
+        fixture.put32(MachineFixture.FRAME_A, 0x1111_1111);
+        assertEquals(0x1111_1111, coreZero.read(TARGET, MemorySize.WORD));
+        int initial = fixture.get32(pte);
+        assertTrue((initial & Mmu.PTE_A) != 0);
+        assertFalse((initial & Mmu.PTE_D) != 0);
+
+        int newer = MachineFixture.FRAME_B
+                | Mmu.PTE_V | Mmu.PTE_R | Mmu.PTE_W | Mmu.PTE_A;
+        fixture.put32(pte, newer);
+        fixture.put32(MachineFixture.FRAME_B, 0x2222_2222);
+
+        coreZero.write(TARGET, MemorySize.WORD, 0x3333_3333);
+
+        assertEquals(newer | Mmu.PTE_D, fixture.get32(pte));
+        assertEquals(0x3333_3333, fixture.get32(MachineFixture.FRAME_A));
+        coreZero.flushTlb();
+        assertEquals(0x2222_2222, coreZero.read(TARGET, MemorySize.WORD));
+    }
+
+    @Test
     void changingASharedPageTableDoesNotFlushAnotherCoreTlb() {
         MachineFixture fixture = new MachineFixture(2);
         CoreMemory coreOne = fixture.memory.core(1);

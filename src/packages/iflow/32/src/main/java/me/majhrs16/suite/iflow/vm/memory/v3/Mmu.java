@@ -47,12 +47,14 @@ public final class Mmu {
     private static final int PDE_RESERVED = 0x0000_0FFE;
 
     private final PhysicalMemory physical;
+    private final Object pteLock;
     private final Map<Integer, TlbEntry> tlb = new HashMap<>();
     private final Set<Integer> pageTableFrames = new HashSet<>();
     private int observedPtbr = -1;
 
-    public Mmu(PhysicalMemory physical) {
+    public Mmu(PhysicalMemory physical, Object pteLock) {
         this.physical = Objects.requireNonNull(physical, "physical");
+        this.pteLock = Objects.requireNonNull(pteLock, "pteLock");
     }
 
     public enum Access {
@@ -87,14 +89,16 @@ public final class Mmu {
             checkFirmwareRegion(cached.frame, cached.flags, access, virtualAddress);
             checkPermissions(cached.flags, access, status, virtualAddress);
             int flags = cached.flags;
+            int needed = 0;
             if ((flags & PTE_A) == 0) {
-                flags |= PTE_A;
+                needed |= PTE_A;
             }
-            if (access == Access.WRITE) {
-                flags |= PTE_D;
+            if (access == Access.WRITE && (flags & PTE_D) == 0) {
+                needed |= PTE_D;
             }
-            if (flags != cached.flags) {
-                writePhysicalWord(cached.pteAddress, flags, virtualAddress);
+            if (needed != 0) {
+                flags = updateAccessedDirty(
+                        cached.pteAddress, flags, needed, virtualAddress);
                 tlb.put(virtualPage, new TlbEntry(cached.frame, flags, cached.pteAddress));
             }
             return cached.frame | (virtualAddress & PAGE_MASK);
@@ -136,13 +140,10 @@ public final class Mmu {
         checkFirmwareRegion(frame, pte, access, virtualAddress);
         checkPermissions(pte, access, status, virtualAddress);
 
-        int updated = pte | PTE_A;
-        if (access == Access.WRITE) {
-            updated |= PTE_D;
-        }
-        if (updated != pte) {
-            writePhysicalWord(pteAddress, updated, virtualAddress);
-        }
+        int needed = PTE_A | (access == Access.WRITE ? PTE_D : 0);
+        int updated = (pte & needed) == needed
+                ? pte
+                : updateAccessedDirty(pteAddress, pte, needed, virtualAddress);
         tlb.put(virtualPage, new TlbEntry(frame, updated, pteAddress));
         return frame | (virtualAddress & PAGE_MASK);
     }
@@ -191,6 +192,18 @@ public final class Mmu {
                     "page walk failed at physical 0x" + Integer.toHexString(address)
                             + ": " + fault.detail());
         }
+    }
+
+    private int updateAccessedDirty(int address, int observed, int needed,
+                                    int virtualAddress) {
+        synchronized (pteLock) {
+            int current = readPhysicalWord(address, virtualAddress);
+            int updated = current | needed;
+            if (updated != current) {
+                writePhysicalWord(address, updated, virtualAddress);
+            }
+        }
+        return observed | needed;
     }
 
     private void writePhysicalWord(int address, int value, int virtualAddress) {
