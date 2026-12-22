@@ -7,6 +7,8 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.security.Secret;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
@@ -17,11 +19,6 @@ import me.majhrs16.suite.syncvelocity.VelocityClientEngine;
 import me.majhrs16.suite.syncvelocity.VelocityConfigException;
 import me.majhrs16.suite.syncvelocity.VelocityMetrics;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -49,10 +46,16 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) throws Exception {
-        installDefaultConfig(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+            .orElseThrow(() -> new IllegalStateException(
+                "sync-velocity-client requires the storage service"))
+            .module("sync-velocity-client");
+        if (!storage.exists("config")) {
+            storage.write("config", VelocityClientConfig.defaultDocument());
+        }
         VelocityClientConfig config;
         try {
-            config = VelocityClientConfig.loadFromConfigDir(context.configDir());
+            config = VelocityClientConfig.load(storage);
         } catch (VelocityConfigException invalid) {
             throw new IllegalStateException(
                 "sync-velocity-client configuration is invalid: " + invalid.getMessage(),
@@ -119,24 +122,5 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
             .filter(SyncSink::localDelivery)
             .map(SyncSink::name)
             .collect(Collectors.toUnmodifiableSet());
-    }
-
-    private static void installDefaultConfig(Path configDir) throws IOException {
-        Files.createDirectories(configDir);
-        Path target = configDir.resolve("config.yml");
-        if (Files.exists(target)) {
-            return;
-        }
-        try (InputStream input = SyncVelocityClientActivator.class
-                .getResourceAsStream("/defaults/config.yml")) {
-            if (input == null) {
-                throw new IOException("bundled sync-velocity-client default config is missing");
-            }
-            try {
-                Files.copy(input, target);
-            } catch (FileAlreadyExistsException raced) {
-                // Keep the file installed by the concurrent activation.
-            }
-        }
     }
 }

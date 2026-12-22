@@ -1,87 +1,48 @@
 package me.majhrs16.suite.chattranslator;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.config.ConfigVersionException;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
 
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.LoaderOptions;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Carga la configuración específica de {@code config/chattranslator/config.yml}.
+ * Carga la configuración específica del módulo {@code chattranslator} desde la
+ * clave lógica {@code config} del storage activo ({@code config/chattranslator/}).
  * <p>
- * Este archivo es independiente de {@code config.yml} (global) y
- * {@code translators/*.yml} (backends individuales).
+ * Este documento es independiente de {@code config/suite/} (global) y de las
+ * claves {@code translators/*} (backends individuales).
  * </p>
  */
 public final class ChatTranslatorConfig {
-
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
 
     private ChatTranslatorConfig() {
     }
 
     /**
-     * Carga la configuración desde {@code dir/config/chattranslator/config.yml}.
+     * Carga la configuración del módulo desde el storage activo.
      * No se leen rutas heredadas: el layout canónico es el único soportado.
      *
-     * @param dir directorio base del suite (ej. plugin data folder)
-     * @return configuración cargada, o defaults si no existe
+     * @param storage storage del módulo {@code chattranslator}
+     * @return configuración cargada, o defaults si el documento no existe
      */
-    public static Config load(Path dir) {
-        return loadFile(resolveConfigFile(dir));
-    }
-
-    /**
-     * Loads {@code <configDir>/config.yml} for a module-scoped configuration
-     * directory.
-     *
-     * @param configDir module config directory
-     * @return configuration, or defaults if the file is missing or invalid
-     */
-    static Config loadFromConfigDir(Path configDir) {
-        return loadFile(configDir.resolve("config.yml"));
-    }
-
-    private static Config loadFile(Path configFile) {
-        if (!Files.exists(configFile)) {
+    public static Config load(ConfigStorage storage) {
+        Optional<ConfigDocument> document = storage.readIfPresent("config");
+        if (document.isEmpty()) {
             return Config.defaults();
         }
-        try {
-            Object root = YAML.load(Files.readString(configFile));
-            if (!(root instanceof Map)) {
-                return Config.defaults();
-            }
-            @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) root;
-            ConfigVersion.require(map, configFile);
+        Map<String, Object> map = document.get().asMap();
+        ConfigVersion.require(map, storage.moduleId() + "/config");
 
-            String defaultBackend = str(map.get("default-backend"), null);
-            boolean contextOverrideEnabled = bool(map.get("context-override-enabled"), true);
-            int cacheMaxSize = intOf(map.get("cache-max-size"), 10_000);
-            int detectionCacheMaxSize = intOf(map.get("detection-cache-max-size"), 5_000);
-            long translationTimeoutMs = longOf(map.get("translation-timeout-ms"), 30_000L);
+        String defaultBackend = str(map.get("default-backend"), null);
+        boolean contextOverrideEnabled = bool(map.get("context-override-enabled"), true);
+        int cacheMaxSize = intOf(map.get("cache-max-size"), 10_000);
+        int detectionCacheMaxSize = intOf(map.get("detection-cache-max-size"), 5_000);
+        long translationTimeoutMs = longOf(map.get("translation-timeout-ms"), 30_000L);
 
-            return new Config(defaultBackend, contextOverrideEnabled, cacheMaxSize,
+        return new Config(defaultBackend, contextOverrideEnabled, cacheMaxSize,
                 detectionCacheMaxSize, translationTimeoutMs);
-        } catch (ConfigVersionException e) {
-            throw e;
-        } catch (IOException | RuntimeException e) {
-            // Config inválido → usar defaults
-            return Config.defaults();
-        }
-    }
-
-    /** @return la ruta canónica de {@code config/chattranslator/config.yml}. */
-    public static Path resolveConfigFile(Path dir) {
-        return dir.resolve("config").resolve("chattranslator").resolve("config.yml");
     }
 
     private static String str(Object o, String def) {

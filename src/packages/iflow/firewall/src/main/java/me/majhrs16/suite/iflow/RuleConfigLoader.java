@@ -7,22 +7,19 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.iflow.rule.Rule;
 import me.majhrs16.suite.iflow.rule.TransformOp;
 import me.majhrs16.suite.api.iflow.PolicyTarget;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageException;
 
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
- * Loads the executable iFlow rules from {@code rules.yml} into {@link Rule}
- * objects.
+ * Loads the executable iFlow rules from the module storage key {@code rules}
+ * into {@link Rule} objects.
  *
  * <p>La raíz debe ser un mapa con {@code config-version: 1.0} y una clave
  * {@code rules} que contenga la lista. Una raíz de lista no se acepta porque no
@@ -33,106 +30,79 @@ import java.util.Objects;
  */
 public final class RuleConfigLoader {
 
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
-
     private RuleConfigLoader() {
     }
 
-    /** @return archivo canónico, exista o no. */
-    public static Path canonicalRulesFile(Path dataFolder) {
-        return Objects.requireNonNull(dataFolder, "dataFolder")
-            .resolve("config").resolve("iflow-firewall").resolve("rules.yml");
-    }
-
-    /** Resuelve el archivo canónico, exista o no. */
-    public static Path rulesFile(Path dataFolder) {
-        return canonicalRulesFile(dataFolder);
-    }
-
     /**
-     * Loads rules from {@code rules.yml} in the given config directory.
-     * Returns an empty list if the file doesn't exist, is empty or only holds
-     * the web-editor graph.
+     * Loads rules from the module storage key {@code rules}. Returns an empty
+     * list if the document does not exist, is empty or only holds the
+     * web-editor graph. A document that exists but is invalid fails closed as
+     * an empty executable rule set with an explicit diagnostic.
      */
-    public static List<Rule> loadRules(Path dataFolder, PluginLogger logger) {
-        return loadRulesFile(rulesFile(dataFolder), logger);
-    }
-
-    /**
-     * Loads {@code <configDir>/rules.yml} for a module-scoped configuration
-     * directory.
-     */
-    public static List<Rule> loadRulesFromConfigDir(Path configDir, PluginLogger logger) {
-        return loadRulesFile(configDir.resolve("rules.yml"), logger);
-    }
-
-    private static List<Rule> loadRulesFile(Path rulesFile, PluginLogger logger) {
-        if (!Files.isRegularFile(rulesFile)) {
+    public static List<Rule> loadRules(ConfigStorage storage, PluginLogger logger) {
+        Objects.requireNonNull(storage, "storage");
+        String source = storage.moduleId() + "/rules";
+        Optional<ConfigDocument> document;
+        try {
+            document = storage.readIfPresent("rules");
+        } catch (StorageException exception) {
             if (logger != null) {
-                logger.debug("rules.yml not found at " + rulesFile + "; using empty rule set");
+                logger.error("Failed to read " + source + ": " + exception.getMessage(), exception);
+            }
+            return List.of();
+        }
+        if (document.isEmpty()) {
+            if (logger != null) {
+                logger.debug(source + " not found; using empty rule set");
             }
             return List.of();
         }
 
+        Map<String, Object> map = document.get().asMap();
         try {
-            String content = Files.readString(rulesFile);
-            Object root = YAML.load(content);
-            if (!(root instanceof Map<?, ?> map)) {
-                if (logger != null) {
-                    logger.error("rules.yml at " + rulesFile
-                        + " must be a map with config-version; using empty rule set");
-                }
-                return List.of();
-            }
-            ConfigVersion.require(map, rulesFile);
-            List<?> rawRules = extractRawRules(map);
-            if (rawRules == null) {
-                if (logger != null) {
-                    logger.info("rules.yml at " + rulesFile
-                        + " has no executable rule list (web-editor graph?); using empty rule set");
-                }
-                return List.of();
-            }
-
-            List<Rule> rules = new ArrayList<>();
-            for (int i = 0; i < rawRules.size(); i++) {
-                Object raw = rawRules.get(i);
-                if (!(raw instanceof Map<?, ?>)) {
-                    if (logger != null) {
-                        logger.warn("Skipping rule at index " + i + ": not a map");
-                    }
-                    continue;
-                }
-                @SuppressWarnings("unchecked")
-                Map<String, Object> ruleMap = (Map<String, Object>) raw;
-                try {
-                    Rule rule = parseRule(ruleMap, i);
-                    if (rule != null) {
-                        rules.add(rule);
-                    }
-                } catch (Exception e) {
-                    if (logger != null) {
-                        logger.warn("Failed to parse rule at index " + i + ": " + e.getMessage());
-                    }
-                }
-            }
-
-            if (logger != null) {
-                logger.info("Loaded " + rules.size() + " iFlow rules from " + rulesFile);
-            }
-            return rules;
-
+            ConfigVersion.require(map, source);
         } catch (ConfigVersionException exception) {
             if (logger != null) {
-                logger.error("Failed to read rules.yml: " + exception.getMessage(), exception);
-            }
-            return List.of();
-        } catch (IOException | RuntimeException e) {
-            if (logger != null) {
-                logger.error("Failed to read rules.yml: " + e.getMessage(), e);
+                logger.error("Failed to read " + source + ": " + exception.getMessage(), exception);
             }
             return List.of();
         }
+        List<?> rawRules = extractRawRules(map);
+        if (rawRules == null) {
+            if (logger != null) {
+                logger.info(source
+                    + " has no executable rule list (web-editor graph?); using empty rule set");
+            }
+            return List.of();
+        }
+
+        List<Rule> rules = new ArrayList<>();
+        for (int i = 0; i < rawRules.size(); i++) {
+            Object raw = rawRules.get(i);
+            if (!(raw instanceof Map<?, ?>)) {
+                if (logger != null) {
+                    logger.warn("Skipping rule at index " + i + ": not a map");
+                }
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> ruleMap = (Map<String, Object>) raw;
+            try {
+                Rule rule = parseRule(ruleMap, i);
+                if (rule != null) {
+                    rules.add(rule);
+                }
+            } catch (Exception e) {
+                if (logger != null) {
+                    logger.warn("Failed to parse rule at index " + i + ": " + e.getMessage());
+                }
+            }
+        }
+
+        if (logger != null) {
+            logger.info("Loaded " + rules.size() + " iFlow rules from " + source);
+        }
+        return rules;
     }
 
     /**

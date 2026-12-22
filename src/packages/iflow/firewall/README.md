@@ -8,8 +8,9 @@
 
 ## 1. Responsibilities
 
-- Cargar `config/iflow-firewall/rules.yml` (`RuleConfigLoader`,
-  `FirewallConfig`) con validación de esquema.
+- Cargar la clave `rules` del almacenamiento del módulo `iflow-firewall`
+  (`RuleConfigLoader`, `FirewallConfig`) con validación de esquema; el backend
+  activo decide si el documento canónico es YAML o JSON.
 - Evaluar reglas SpEL (`ExpressionEvaluator`, `RuleExpressionEvaluator`) y
   producir un `RuleGraph` navegable.
 - Enrutar mensajes con `DefaultRouter` aplicando la política por receptor/emisor.
@@ -31,16 +32,20 @@
 | `spring-expression` | Compile | Evaluación SpEL |
 | `jackson-databind` / `jackson-annotations` | Compile | Grafo de reglas |
 | `adventure-text-minimessage` / `-serializer-plain` | Compile | Render de plantillas |
-| `snakeyaml` | Compile | Lectura de `rules.yml` |
+| `storage-core` | Compile | Lectura de `rules` vía `ConfigStorage` |
 | `textformatter`, `kernel` | Test only | Fixtures de integración |
 
 ## 4. Configuration
 
 ```text
-<data>/config/iflow-firewall/rules.yml
+clave lógica: rules (módulo iflow-firewall)
+ruta canónica: <data>/config/iflow-firewall/rules.yml | rules.json
 ```
 
-La selección del motor vive en `<data>/config/iflow/config.yml`:
+La extensión la decide el backend activo en `config/storage/config.yml`. Todo
+documento presente declara `config-version: 1.0`; un documento ausente o
+inválido produce el fallback documentado del módulo con diagnóstico explícito.
+La selección del motor vive en la clave `config` del módulo `iflow`:
 
 ```yaml
 engine: iflow-firewall
@@ -57,7 +62,7 @@ disponible. No hay orden implícito por registro.
 | Component | Role |
 |-----------|------|
 | `IflowFirewallModule` / `IflowFirewallActivator` | Registro SPI y publicación de `IflowBackend` |
-| `RuleConfigLoader` / `FirewallConfig` | Lectura y validación de `rules.yml` |
+| `RuleConfigLoader` / `FirewallConfig` | Lectura y validación de la clave `rules` vía `ConfigStorage` |
 | `RuleGraph` / `Rule` | Modelo del grafo y de una regla |
 | `ExpressionEvaluator` | Evaluación SpEL con superficie controlada |
 | `DefaultRouter` | Router del backend |

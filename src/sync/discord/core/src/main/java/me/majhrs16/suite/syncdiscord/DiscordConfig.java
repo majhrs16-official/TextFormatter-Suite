@@ -1,9 +1,8 @@
 package me.majhrs16.suite.syncdiscord;
 
-import me.majhrs16.suite.synccommon.SyncConfigPaths;
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -36,30 +35,23 @@ public record DiscordConfig(boolean enabled, String token, long channelId, Strin
     }
 
     /**
-     * @param dataFolder carpeta de datos de la suite
-     * @return configuración con defaults si el archivo no existe o no es válido
+     * @param storage storage del módulo {@code sync-discord}
+     * @return configuración con defaults si la clave no existe
      */
-    public static DiscordConfig load(Path dataFolder) {
-        return loadFile(SyncConfigPaths.discord(dataFolder));
-    }
-
-    /**
-     * @param configDir carpeta privada del módulo ({@code config/sync-discord})
-     * @return configuración con defaults si el archivo no existe o no es válido
-     */
-    public static DiscordConfig loadFromConfigDir(Path configDir) {
-        return loadFile(configDir.resolve("config.yml"));
-    }
-
-    private static DiscordConfig loadFile(Path file) {
-        Map<String, Object> map = SyncYaml.readMap(file);
+    public static DiscordConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new DiscordConfig(
-            SyncYaml.bool(map, "enabled", false),
-            SyncYaml.string(map, "token", ""),
-            SyncYaml.longValue(map, "channel", 0L),
-            SyncYaml.string(map, "format", DEFAULT_FORMAT),
-            SyncYaml.string(map, "transport", DEFAULT_TRANSPORT)
+            SyncConfig.bool(map, "enabled", false),
+            SyncConfig.string(map, "token", ""),
+            SyncConfig.longValue(map, "channel", 0L),
+            SyncConfig.string(map, "format", DEFAULT_FORMAT),
+            SyncConfig.string(map, "transport", DEFAULT_TRANSPORT)
         );
+    }
+
+    /** @return configuración deshabilitada con valores por defecto. */
+    public static DiscordConfig defaults() {
+        return new DiscordConfig(false, "", 0L, DEFAULT_FORMAT, DEFAULT_TRANSPORT);
     }
 
     /** @return {@code true} si el sink puede conectar. */

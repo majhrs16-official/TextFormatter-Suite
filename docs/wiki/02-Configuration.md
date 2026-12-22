@@ -1,10 +1,14 @@
 # Configuration Guide
 
-TextFormatter Suite uses YAML files under the plugin/mod data directory. The
-layout is canonical: the global host configuration lives in `config/suite/` and
-every module owns its own `config/<module>/` directory. Flat files in the root
-of the data directory (`config.yml`, `channels/`, `translators/`, `sync/`,
-`rules.yml`, …) are **not** read and are **not** migrated.
+TextFormatter Suite stores configuration under the plugin/mod data directory.
+The layout is canonical: the global host configuration lives in `config/suite/`
+as YAML, the bootstrap `config/storage/config.yml` selects the module backend
+(`yaml` by default or `json`), and every module owns its own
+`config/<module>/` directory. Module documents use the extension of the active
+backend (`.yml` in the examples below, `.json` when JSON is active); no module
+reads the inactive format. Flat files in the root of the data directory
+(`config.yml`, `channels/`, `translators/`, `sync/`, `rules.yml`, …) are **not**
+read and are **not** migrated.
 
 ```
 plugins/TextFormatterSuite/          # Spigot/Paper data directory
@@ -51,8 +55,10 @@ manager/
 storage.yml                          # UserLanguageStore (uuid -> language)
 ```
 
-Every runtime configuration YAML under `config/` and `manager/` declares
-`config-version: 1.0` at the root, preferably as the last key. `plugin.yml` is
+Every runtime configuration document under `config/` and `manager/` (YAML or
+JSON) declares `config-version: 1.0` at the root, preferably as the last key.
+Custom presets under `config/presets/` and exporter output are configuration
+documents too; they include the same key. `plugin.yml` is
 the only platform file excluded. A configuration file without the key is
 rejected with `version de configuracion no identificada (archivo editado o
 corrupto?)`; the parser logs the error and applies its documented fallback.

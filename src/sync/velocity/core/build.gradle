@@ -21,8 +21,9 @@ dependencies {
     implementation project(':src:core-api')
     implementation project(':src:transport')
     implementation 'org.json:json:20240303'
-    implementation 'org.yaml:snakeyaml:2.2'
+    implementation project(':src:storage-core')
 
+    testImplementation project(':src:storage')
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -69,5 +70,5 @@ publishing {
 
 ext.moduleVersion = '1.0.0'
 ext.moduleType = 'DEPENDENCY'
-ext.moduleDependencies = 'transport@>=1.0.0,json@>=2024.3.3,snakeyaml@>=2.2.0'
+ext.moduleDependencies = 'transport@>=1.0.0,json@>=2024.3.3'
 apply from: rootProject.file('gradle/module-package.gradle')

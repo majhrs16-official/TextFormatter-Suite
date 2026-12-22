@@ -12,6 +12,12 @@ import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.api.config.ConfigVersion;
+import me.majhrs16.suite.api.config.ConfigVersionException;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExtensionContextTest {
@@ -35,12 +42,23 @@ class ExtensionContextTest {
     Path tempDir;
 
     private TranslationService translation;
+    private StorageService storage;
 
     @AfterEach
     void tearDown() {
         if (translation != null) {
             translation.close();
         }
+        if (storage != null) {
+            storage.close();
+        }
+    }
+
+    private ConfigStorage configStorage() {
+        if (storage == null) {
+            storage = StorageBootstrap.open(tempDir, new NoopLogger());
+        }
+        return storage.module("example");
     }
 
     @Test
@@ -124,9 +142,54 @@ class ExtensionContextTest {
             new FakeLanguages(),
             ChannelRegistry.builder().build(),
             tempDir,
-            "example"
+            "example",
+            configStorage()
         );
     }
+
+    @Test
+    void missingConfigIsEmpty() {
+        ExtensionContext context = context(dispatch(message -> { }));
+
+        assertTrue(context.loadConfig().keys().isEmpty());
+    }
+
+    @Test
+    void savesAndLoadsConfigThroughModuleStorage() throws Exception {
+        ExtensionContext context = context(dispatch(message -> { }));
+        context.saveConfig(ExtensionConfig.of(Map.of("token", "abc", "enabled", true)));
+
+        ConfigDocument document = configStorage().read("config");
+        assertEquals(ConfigVersion.EXPECTED, document.get("config-version"));
+        ExtensionConfig loaded = context.loadConfig();
+        assertEquals("abc", loaded.getString("token"));
+        assertEquals(true, loaded.getBoolean("enabled"));
+        assertFalse(loaded.has("config-version"));
+    }
+
+    @Test
+    void invalidConfigVersionFailsExplicitly() throws Exception {
+        Path file = tempDir.resolve("config/example/config.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "value: old\n");
+        ExtensionContext context = context(dispatch(message -> { }));
+
+        assertThrows(ConfigVersionException.class, context::loadConfig);
+    }
+
+    @Test
+    void savesAndLoadsThroughJsonBackend() throws Exception {
+        Path bootstrap = tempDir.resolve("config/storage/config.yml");
+        Files.createDirectories(bootstrap.getParent());
+        Files.writeString(bootstrap, "backend: json\nconfig-version: 1.0\n");
+        ExtensionContext context = context(dispatch(message -> { }));
+        context.saveConfig(ExtensionConfig.of(Map.of("token", "json-value")));
+
+        assertTrue(Files.exists(tempDir.resolve("config/example/config.json")));
+        assertFalse(Files.exists(tempDir.resolve("config/example/config.yml")));
+        assertEquals("json-value", context.loadConfig().getString("token"));
+    }
+
 
     private static Actor actor(String name) {
         return new Actor(UUID.randomUUID(), name, Actor.ActorKind.PLAYER, Language.EN, null);

@@ -1,17 +1,15 @@
 package me.majhrs16.suite.syncwebsocket;
 
-import me.majhrs16.suite.synccommon.SyncConfigPaths;
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
  * Configuración propia del submódulo {@code sync-websocket}.
  *
- * <p>El módulo es dueño de su archivo ({@code config/sync-websocket/config.yml})
- * y de las reglas de seguridad asociadas: un servidor WebSocket habilitado sin
- * token no es utilizable.</p>
+ * <p>El módulo es dueño de su configuración y de las reglas de seguridad
+ * asociadas: un servidor WebSocket habilitado sin token no es utilizable.</p>
  *
  * @param enabled si el sink debe arrancar
  * @param token   token de autenticación compartido con los clientes
@@ -32,32 +30,18 @@ public record WebSocketSyncConfig(boolean enabled, String token, int port, Strin
     }
 
     /**
-     * Carga la configuración del módulo.
+     * Carga la configuración desde el storage activo del módulo.
      *
-     * @param dataFolder carpeta de datos de la suite
-     * @return configuración con defaults si el archivo no existe o no es válido
+     * @param storage storage del módulo {@code sync-websocket}
+     * @return configuración con defaults si la clave no existe
      */
-    public static WebSocketSyncConfig load(Path dataFolder) {
-        return loadFile(SyncConfigPaths.webSocket(dataFolder));
-    }
-
-    /**
-     * Carga la configuración desde la carpeta privada del módulo.
-     *
-     * @param configDir carpeta {@code config/sync-websocket}
-     * @return configuración con defaults si el archivo no existe o no es válido
-     */
-    public static WebSocketSyncConfig loadFromConfigDir(Path configDir) {
-        return loadFile(configDir.resolve("config.yml"));
-    }
-
-    private static WebSocketSyncConfig loadFile(Path file) {
-        Map<String, Object> map = SyncYaml.readMap(file);
+    public static WebSocketSyncConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new WebSocketSyncConfig(
-            SyncYaml.bool(map, "enabled", false),
-            SyncYaml.string(map, "token", ""),
-            SyncYaml.integer(map, "port", DEFAULT_PORT),
-            SyncYaml.string(map, "bind", DEFAULT_BIND)
+            SyncConfig.bool(map, "enabled", false),
+            SyncConfig.string(map, "token", ""),
+            SyncConfig.integer(map, "port", DEFAULT_PORT),
+            SyncConfig.string(map, "bind", DEFAULT_BIND)
         );
     }
 

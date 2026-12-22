@@ -1,16 +1,15 @@
 package me.majhrs16.suite.syncsocket;
 
-import me.majhrs16.suite.synccommon.SyncConfigPaths;
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
  * Configuración de los sinks TCP y UDP.
  *
- * <p>Ambos comparten esquema y defaults; solo cambia el archivo del que se
- * leen ({@code config/sync-socket/tcp.yml} y {@code .../udp.yml}).</p>
+ * <p>Ambos comparten esquema y defaults; solo cambia la clave del storage del
+ * módulo ({@code tcp} y {@code udp}).</p>
  *
  * @param enabled    si el sink debe arrancar
  * @param remoteHost host remoto
@@ -29,33 +28,23 @@ public record SocketConfig(boolean enabled, String remoteHost, int remotePort, i
         }
     }
 
-    /** @param dataFolder carpeta de datos de la suite @return configuración TCP. */
-    public static SocketConfig loadTcp(Path dataFolder) {
-        return load(SyncConfigPaths.tcp(dataFolder));
+    /** @param storage storage del módulo {@code sync-socket} @return configuración TCP. */
+    public static SocketConfig loadTcp(ConfigStorage storage) {
+        return load(storage, "tcp");
     }
 
-    /** @param dataFolder carpeta de datos de la suite @return configuración UDP. */
-    public static SocketConfig loadUdp(Path dataFolder) {
-        return load(SyncConfigPaths.udp(dataFolder));
+    /** @param storage storage del módulo {@code sync-socket} @return configuración UDP. */
+    public static SocketConfig loadUdp(ConfigStorage storage) {
+        return load(storage, "udp");
     }
 
-    /** @param configDir carpeta privada del módulo ({@code config/sync-socket}) @return configuración TCP. */
-    public static SocketConfig loadTcpFromConfigDir(Path configDir) {
-        return load(configDir.resolve("tcp.yml"));
-    }
-
-    /** @param configDir carpeta privada del módulo ({@code config/sync-socket}) @return configuración UDP. */
-    public static SocketConfig loadUdpFromConfigDir(Path configDir) {
-        return load(configDir.resolve("udp.yml"));
-    }
-
-    private static SocketConfig load(Path file) {
-        Map<String, Object> map = SyncYaml.readMap(file);
+    private static SocketConfig load(ConfigStorage storage, String key) {
+        Map<String, Object> map = SyncConfig.read(storage, key);
         return new SocketConfig(
-            SyncYaml.bool(map, "enabled", false),
-            SyncYaml.string(map, "remoteHost", ""),
-            SyncYaml.integer(map, "remotePort", 0),
-            SyncYaml.integer(map, "localPort", 0)
+            SyncConfig.bool(map, "enabled", false),
+            SyncConfig.string(map, "remoteHost", ""),
+            SyncConfig.integer(map, "remotePort", 0),
+            SyncConfig.integer(map, "localPort", 0)
         );
     }
 

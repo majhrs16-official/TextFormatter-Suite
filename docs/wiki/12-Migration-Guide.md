@@ -1,4 +1,9 @@
-# Migration Guide (pre-1.0)
+# Migration Guide
+
+> Module files below are shown with the default YAML extension. With the JSON
+> backend active (`backend: json` in `config/storage/config.yml`) the logical
+> module key is unchanged and the canonical file uses `.json`; there is no
+> dual reader and no automatic cross-format migration.
 
 ## Scope
 

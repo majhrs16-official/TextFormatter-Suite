@@ -14,6 +14,8 @@ import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 import java.util.List;
 
@@ -61,7 +63,11 @@ public final class SyncDiscordActivator implements ModuleActivator {
         this.services = context.services();
         this.events = context.events();
         this.logger = context.logger();
-        this.config = DiscordConfig.loadFromConfigDir(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "sync-discord requires the storage service"))
+                .module("sync-discord");
+        this.config = DiscordConfig.load(storage);
         if (!config.usable()) {
             logger.info("Discord sync sink is not configured");
             return;

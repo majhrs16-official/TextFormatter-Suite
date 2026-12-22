@@ -1,9 +1,8 @@
 package me.majhrs16.suite.synchttp;
 
-import me.majhrs16.suite.synccommon.SyncConfigPaths;
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -42,31 +41,19 @@ public record HttpConfig(
     }
 
     /**
-     * @param dataFolder carpeta de datos de la suite
-     * @return configuración con defaults si el archivo no existe o no es válido
+     * @param storage storage del módulo {@code sync-http}
+     * @return configuración con defaults si la clave no existe
      */
-    public static HttpConfig load(Path dataFolder) {
-        return loadFile(SyncConfigPaths.http(dataFolder));
-    }
-
-    /**
-     * @param configDir carpeta privada del módulo ({@code config/sync-http})
-     * @return configuración con defaults si el archivo no existe o no es válido
-     */
-    public static HttpConfig loadFromConfigDir(Path configDir) {
-        return loadFile(configDir.resolve("config.yml"));
-    }
-
-    private static HttpConfig loadFile(Path file) {
-        Map<String, Object> map = SyncYaml.readMap(file);
+    public static HttpConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new HttpConfig(
-            SyncYaml.bool(map, "enabled", false),
-            SyncYaml.string(map, "outboundUrl", ""),
-            SyncYaml.integer(map, "inboundPort", 0),
-            SyncYaml.string(map, "inboundPath", DEFAULT_PATH),
-            SyncYaml.string(map, "bind", DEFAULT_BIND),
-            SyncYaml.string(map, "authToken", ""),
-            SyncYaml.string(map, "hmacSecret", "")
+            SyncConfig.bool(map, "enabled", false),
+            SyncConfig.string(map, "outboundUrl", ""),
+            SyncConfig.integer(map, "inboundPort", 0),
+            SyncConfig.string(map, "inboundPath", DEFAULT_PATH),
+            SyncConfig.string(map, "bind", DEFAULT_BIND),
+            SyncConfig.string(map, "authToken", ""),
+            SyncConfig.string(map, "hmacSecret", "")
         );
     }
 

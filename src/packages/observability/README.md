@@ -28,7 +28,7 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `Module`, `ModuleDescriptor`, `Metrics` facade |
-| `sync-common` | Compile | `ObservabilityConfig` YAML reader (`DEPENDENCY` package) |
+| `storage-core` | Compile | `ConfigStorage`/`ConfigDocument` contract for `ObservabilityConfig` |
 | `io.prometheus:simpleclient` | Compile | Prometheus metrics (host classpath until F8) |
 | `io.prometheus:simpleclient_common` | Compile | Common metrics utilities (host classpath until F8) |
 | `junit` / `assertj` / `mockito` | Test | Endpoint and health tests |
@@ -52,7 +52,7 @@
 |-----------|------|
 | `Observability` | Metrics facade: `start()`, `stop()`, health summary, metrics sink installation |
 | `ObservabilityActivator` | Package lifecycle: publishes `HealthCheckRegistry` and `Observability` |
-| `ObservabilityConfig` | Reads `config/observability/config.yml` |
+| `ObservabilityConfig` | Reads module storage key `config` for `observability` (YAML or JSON per active backend) |
 | `MetricsCollector` | Collects: JVM (memory, threads, GC), CPU, custom counters |
 | `HealthCheckRegistry` | Registers health checks: `liveness`, `readiness` |
 | `MetricsEndpoint` | HTTP handler: `GET /metrics` → Prometheus format, `GET /health` |
@@ -93,9 +93,12 @@ SuiteRuntime starts host.debug.DebugEndpoint opt-in (token required)
 
 ## 7b. Configuration
 
-`config/observability/config.yml`:
+Module storage key `config` under `config/observability/` (YAML by default,
+JSON when the active backend is JSON); every document declares
+`config-version: 1.0`:
 
 ```yaml
+config-version: 1.0
 enabled: true
 metricsPort: 9090   # 0 = ephemeral
 metricsBind: "127.0.0.1"

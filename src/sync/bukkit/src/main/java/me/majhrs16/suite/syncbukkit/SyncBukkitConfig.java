@@ -1,10 +1,12 @@
 package me.majhrs16.suite.syncbukkit;
 
-import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
 
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.api.config.ConfigVersion;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
 /**
  * Configuration of the Bukkit/Paper event capture package.
@@ -25,12 +27,20 @@ public record SyncBukkitConfig(boolean enabled, ClaimMode claimMode, boolean log
         return new SyncBukkitConfig(true, DEFAULT_CLAIM_MODE, true);
     }
 
-    public static SyncBukkitConfig loadFromConfigDir(Path configDir) {
-        Map<String, Object> map = SyncYaml.readMap(configDir.resolve("config.yml"));
+    static ConfigDocument defaultDocument() {
+        return ConfigDocument.of(Map.of(
+                "enabled", true,
+                "claim-mode", "cancel-event",
+                "log-chat-to-console", true,
+                ConfigVersion.KEY, ConfigVersion.EXPECTED));
+    }
+
+    public static SyncBukkitConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new SyncBukkitConfig(
-                SyncYaml.bool(map, "enabled", true),
-                ClaimMode.parse(SyncYaml.string(map, "claim-mode", "cancel-event")),
-                SyncYaml.bool(map, "log-chat-to-console", true));
+                SyncConfig.bool(map, "enabled", true),
+                ClaimMode.parse(SyncConfig.string(map, "claim-mode", "cancel-event")),
+                SyncConfig.bool(map, "log-chat-to-console", true));
     }
 
     /** How the adapter takes ownership of the vanilla chat event. */

@@ -6,17 +6,14 @@ import me.majhrs16.suite.api.SemVer;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.security.Secret;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.api.velocity.VelocityProxyTransport;
 import me.majhrs16.suite.syncvelocity.VelocityConfigException;
 import me.majhrs16.suite.syncvelocity.VelocityMetrics;
 import me.majhrs16.suite.syncvelocity.VelocityProxyConfig;
 import me.majhrs16.suite.syncvelocity.VelocityProxyEngine;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 /**
  * Activates the Velocity proxy federation role on {@code host-velocity}.
@@ -40,10 +37,16 @@ public final class SyncVelocityProxyActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) throws Exception {
-        installDefaultConfig(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+            .orElseThrow(() -> new IllegalStateException(
+                "sync-velocity-proxy requires the storage service"))
+            .module("sync-velocity-proxy");
+        if (!storage.exists("config")) {
+            storage.write("config", VelocityProxyConfig.defaultDocument());
+        }
         VelocityProxyConfig config;
         try {
-            config = VelocityProxyConfig.loadFromConfigDir(context.configDir());
+            config = VelocityProxyConfig.load(storage);
         } catch (VelocityConfigException invalid) {
             throw new IllegalStateException(
                 "sync-velocity-proxy configuration is invalid: " + invalid.getMessage(),
@@ -89,25 +92,6 @@ public final class SyncVelocityProxyActivator implements ModuleActivator {
         engine = null;
         if (current != null) {
             current.close();
-        }
-    }
-
-    private static void installDefaultConfig(Path configDir) throws IOException {
-        Files.createDirectories(configDir);
-        Path target = configDir.resolve("config.yml");
-        if (Files.exists(target)) {
-            return;
-        }
-        try (InputStream input = SyncVelocityProxyActivator.class
-                .getResourceAsStream("/defaults/config.yml")) {
-            if (input == null) {
-                throw new IOException("bundled sync-velocity-proxy default config is missing");
-            }
-            try {
-                Files.copy(input, target);
-            } catch (FileAlreadyExistsException raced) {
-                // Keep the file installed by the concurrent activation.
-            }
         }
     }
 }

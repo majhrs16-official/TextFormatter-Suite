@@ -179,7 +179,7 @@ class DiscordSinkTest {
     @Test
     void configDefaultsToJdaTransportAndReadsOverrides() {
         assertEquals(DiscordConfig.DEFAULT_TRANSPORT,
-            DiscordConfig.loadFromConfigDir(java.nio.file.Path.of("/nonexistent")).transport());
+            DiscordConfig.defaults().transport());
     }
 
     private static final String PROGRAM = "0123456789abcdef".repeat(4);

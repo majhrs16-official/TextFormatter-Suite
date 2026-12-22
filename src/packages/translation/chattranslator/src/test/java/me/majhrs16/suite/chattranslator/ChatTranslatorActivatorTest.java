@@ -24,6 +24,8 @@ import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslatorProvider;
 import me.majhrs16.suite.api.spi.TranslationService;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -43,7 +45,10 @@ class ChatTranslatorActivatorTest {
         FakeResources resources = new FakeResources();
         FakeContext context = new FakeContext(tempDir, registry, resources);
 
-        new ChatTranslatorActivator().start(context);
+        try (StorageService storage = StorageBootstrap.open(tempDir, FakeContext.noopLogger())) {
+            registry.register(StorageService.class, storage);
+            new ChatTranslatorActivator().start(context);
+        }
 
         assertTrue(registry.find(ChatTranslator.class).isPresent());
         assertTrue(registry.find(TranslationService.class).isPresent());
@@ -63,7 +68,7 @@ class ChatTranslatorActivatorTest {
 
     @Test
     void usesConfiguredProviderFromServiceRegistry() throws Exception {
-        Path translators = tempDir.resolve("translators");
+        Path translators = tempDir.resolve("config/chattranslator/translators");
         Files.createDirectories(translators);
         Files.writeString(translators.resolve("google.yml"), """
             provider: google
@@ -75,11 +80,14 @@ class ChatTranslatorActivatorTest {
         registry.register(TranslatorProvider.class, new FakeProvider());
         FakeResources resources = new FakeResources();
 
-        new ChatTranslatorActivator().start(new FakeContext(tempDir, registry, resources));
+        try (StorageService storage = StorageBootstrap.open(tempDir, FakeContext.noopLogger())) {
+            registry.register(StorageService.class, storage);
+            new ChatTranslatorActivator().start(new FakeContext(tempDir, registry, resources));
 
-        TranslatorManager manager = registry.find(TranslatorManager.class).orElseThrow();
-        assertEquals(1, manager.providers().size());
-        assertEquals("google", manager.providers().get(0).name());
+            TranslatorManager manager = registry.find(TranslatorManager.class).orElseThrow();
+            assertEquals(1, manager.providers().size());
+            assertEquals("google", manager.providers().get(0).name());
+        }
 
         resources.releaseAll();
     }

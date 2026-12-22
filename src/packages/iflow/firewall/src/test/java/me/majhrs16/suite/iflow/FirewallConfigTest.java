@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +17,34 @@ class FirewallConfigTest {
 
     @TempDir
     Path dir;
+
+    private StorageService storage;
+
+    @AfterEach
+    void closeStorage() {
+        if (storage != null) {
+            storage.close();
+        }
+    }
+
+    private ConfigStorage module() {
+        if (storage == null) {
+            storage = StorageBootstrap.open(dir, new me.majhrs16.suite.api.spi.PluginLogger() {
+                @Override public void info(String message, Object... args) { }
+                @Override public void warn(String message, Object... args) { }
+                @Override public void error(String message, Object... args) { }
+                @Override public void error(String message, Throwable throwable) { }
+                @Override public void debug(String message, Object... args) { }
+            });
+        }
+        return storage.module("iflow-firewall");
+    }
+
+    private void useJsonBackend() throws Exception {
+        Path bootstrap = dir.resolve("config/storage/config.yml");
+        Files.createDirectories(bootstrap.getParent());
+        Files.writeString(bootstrap, "backend: json\nconfig-version: 1.0\n");
+    }
 
     private Path canonical() throws Exception {
         Path file = dir.resolve("config/iflow-firewall/rules.yml");
@@ -31,14 +63,14 @@ class FirewallConfigTest {
 
     @Test
     void missingFileReportsInfoAndDefaults() {
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertTrue(config.valid());
         assertEquals(1, config.issues().size());
         assertEquals(FirewallIssue.Level.INFO, config.issues().get(0).level());
         assertEquals("rules.yml", config.issues().get(0).path());
         assertEquals(RuleGraph.empty(), config.graph());
-        assertEquals(FirewallConfig.canonicalRulesFile(dir), config.source());
+        assertEquals("iflow-firewall/rules", config.source());
     }
 
     @Test
@@ -62,10 +94,10 @@ class FirewallConfigTest {
             """);
         Files.writeString(legacy(), "guard:\n  max-steps: 1\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertTrue(config.valid(), config.issues().toString());
-        assertEquals(canonical(), config.source());
+        assertEquals("iflow-firewall/rules", config.source());
         assertEquals(128, config.graph().maxSteps());
         assertFalse(config.graph().dedupFanout());
         assertEquals("priority-first", config.graph().priority());
@@ -83,9 +115,9 @@ class FirewallConfigTest {
                 kind: cond
             """);
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
-        assertEquals(FirewallConfig.canonicalRulesFile(dir), config.source());
+        assertEquals("iflow-firewall/rules", config.source());
         assertEquals(RuleGraph.empty(), config.graph());
     }
 
@@ -93,7 +125,7 @@ class FirewallConfigTest {
     void missingConfigVersionIsAnError() throws Exception {
         Files.writeString(canonical(), "guard:\n  max-steps: 32\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "rules.yml"));
@@ -105,14 +137,14 @@ class FirewallConfigTest {
     void topLevelPriorityIsUsedWhenFilterHasNone() throws Exception {
         Files.writeString(canonical(), "priority: round-robin\nconfig-version: 1.0\n");
 
-        assertEquals("round-robin", FirewallConfig.load(dir).graph().priority());
+        assertEquals("round-robin", FirewallConfig.load(module()).graph().priority());
     }
 
     @Test
     void invalidGuardIsAnErrorAndFallsBackToDefault() throws Exception {
         Files.writeString(canonical(), "guard:\n  max-steps: 0\nconfig-version: 1.0\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "guard.max-steps"), config.issues().toString());
@@ -123,7 +155,7 @@ class FirewallConfigTest {
     void nonNumericGuardIsAnError() throws Exception {
         Files.writeString(canonical(), "guard:\n  max-steps: muchos\nconfig-version: 1.0\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "guard.max-steps"));
@@ -133,7 +165,7 @@ class FirewallConfigTest {
     void invalidFilterIsAWarningButNotFatal() throws Exception {
         Files.writeString(canonical(), "filter:\n  dedup-fanout: \"si\"\nconfig-version: 1.0\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertTrue(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.WARNING, "filter.dedup-fanout"));
@@ -156,7 +188,7 @@ class FirewallConfigTest {
             config-version: 1.0
             """);
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "nodes[0]"));
@@ -180,7 +212,7 @@ class FirewallConfigTest {
             config-version: 1.0
             """);
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "edges[0]"));
@@ -193,7 +225,7 @@ class FirewallConfigTest {
     void rootMustBeAMap() throws Exception {
         Files.writeString(canonical(), "solo texto");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "rules.yml"));
@@ -208,7 +240,7 @@ class FirewallConfigTest {
               channel: private
             """);
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.ERROR, "rules.yml"));
@@ -224,7 +256,7 @@ class FirewallConfigTest {
             config-version: 1.0
             """);
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertTrue(config.valid());
         assertTrue(hasIssue(config, FirewallIssue.Level.INFO, "rules.yml"));
@@ -234,7 +266,7 @@ class FirewallConfigTest {
     void malformedYamlIsReported() throws Exception {
         Files.writeString(canonical(), "guard: [sin-cerrar\n");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
         assertTrue(config.issues().get(0).message().startsWith("error parseando YAML:"),
@@ -245,14 +277,27 @@ class FirewallConfigTest {
     void emptyFileIsReportedAsNonMap() throws Exception {
         Files.writeString(canonical(), "");
 
-        FirewallConfig config = FirewallConfig.load(dir);
+        FirewallConfig config = FirewallConfig.load(module());
 
         assertFalse(config.valid());
-        assertTrue(config.issues().get(0).message().contains("raíz debe ser un mapa"));
+        assertTrue(config.issues().get(0).message().contains("debe ser un mapa"),
+            config.issues().toString());
     }
 
     @Test
-    void canonicalPathIsTheWriteDestinationWhenNothingExists() {
-        assertEquals(dir.resolve("config/iflow-firewall/rules.yml"), FirewallConfig.rulesFile(dir));
+    void loadsJsonBackendIndependently() throws Exception {
+        useJsonBackend();
+        Path file = dir.resolve("config/iflow-firewall/rules.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                {"guard":{"max-steps":77},"nodes":[{"id":"in","kind":"input"}],
+                 "edges":[],"config-version":"1.0"}
+                """);
+
+        FirewallConfig config = FirewallConfig.load(module());
+
+        assertTrue(config.valid(), config.issues().toString());
+        assertEquals(77, config.graph().maxSteps());
+        assertEquals(1, config.graph().nodes().size());
     }
 }

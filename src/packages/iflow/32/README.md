@@ -80,9 +80,12 @@
 
 ## Configuración
 
-`WatchdogConfig.load(Path, PluginLogger)` y `CoreCountConfig.load(Path)` leen
-`config/iflow-32/config.yml`. El archivo debe declarar `config-version: 1.0`; el watchdog está
-activo por defecto y solo se desactiva de forma explícita. `core-count` es 1 por defecto:
+`Iflow32Config.load(ConfigStorage, Consumer<String>)` (capa de integración, paquete
+`me.majhrs16.suite.iflow.config`) lee la clave `config` del módulo `iflow-32`; el backend activo
+decide si el archivo canónico es `config/iflow-32/config.yml` o `config.json`. Los registros
+`WatchdogConfig` y `CoreCountConfig` permanecen neutrales en `execution/v3`, sin imports de
+runtime de la suite. El archivo debe declarar `config-version: 1.0`; el watchdog está activo por
+defecto y solo se desactiva de forma explícita. `core-count` es 1 por defecto:
 
 ```yaml
 config-version: 1.0
@@ -91,8 +94,8 @@ watchdog:
   enabled: false
 ```
 
-Un archivo ausente mantiene el watchdog activo y un único core. Un valor que no sea booleano, una
-raíz que no sea mapa o una versión ausente/incorrecta fallan de forma explícita. Desactivar el
+Un documento ausente mantiene el watchdog activo y un único core. Un valor que no sea booleano, un
+documento inválido o una versión ausente/incorrecta fallan de forma explícita. Desactivar el
 watchdog registra un `warn`, no cambia el quantum y deja sin recuperación un `cpu.step()` que no
 retorne. `core-count` acepta el rango arquitectónico completo 1..64: el host crea un vCPU por core
 y el kernel guest decide qué se ejecuta en cada uno. `Iflow32Activator` carga ambos ajustes al

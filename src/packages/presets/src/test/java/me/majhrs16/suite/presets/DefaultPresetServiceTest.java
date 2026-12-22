@@ -1,5 +1,8 @@
 package me.majhrs16.suite.presets;
 
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,10 +16,32 @@ class DefaultPresetServiceTest {
     @TempDir
     Path tempDir;
 
+    private StorageService storage;
+
+    @AfterEach
+    void closeStorage() {
+        if (storage != null) {
+            storage.close();
+        }
+    }
+
+    private StorageService storage() {
+        if (storage == null) {
+            storage = StorageBootstrap.open(tempDir, new me.majhrs16.suite.api.spi.PluginLogger() {
+                @Override public void info(String message, Object... args) { }
+                @Override public void warn(String message, Object... args) { }
+                @Override public void error(String message, Object... args) { }
+                @Override public void error(String message, Throwable throwable) { }
+                @Override public void debug(String message, Object... args) { }
+            });
+        }
+        return storage;
+    }
+
     @Test
     void persistsBuiltInPresetAndReloadsAfterSuccess() {
-        PresetManager manager = new PresetManager(tempDir.resolve("presets"));
-        DefaultPresetService service = new DefaultPresetService(manager);
+        PresetManager manager = new PresetManager(storage().module("presets"));
+        DefaultPresetService service = new DefaultPresetService(manager, storage());
         AtomicReference<String> reloaded = new AtomicReference<>();
 
         assertThat(service.apply("standard", tempDir, reloaded::set)).isTrue();
@@ -29,8 +54,8 @@ class DefaultPresetServiceTest {
 
     @Test
     void unknownPresetDoesNotReload() {
-        PresetManager manager = new PresetManager(tempDir.resolve("presets"));
-        DefaultPresetService service = new DefaultPresetService(manager);
+        PresetManager manager = new PresetManager(storage().module("presets"));
+        DefaultPresetService service = new DefaultPresetService(manager, storage());
         AtomicReference<String> reloaded = new AtomicReference<>();
 
         assertThat(service.apply("does-not-exist", tempDir, reloaded::set)).isFalse();
@@ -41,8 +66,8 @@ class DefaultPresetServiceTest {
 
     @Test
     void listsCatalogIdentifiers() {
-        PresetManager manager = new PresetManager(tempDir.resolve("presets"));
-        DefaultPresetService service = new DefaultPresetService(manager);
+        PresetManager manager = new PresetManager(storage().module("presets"));
+        DefaultPresetService service = new DefaultPresetService(manager, storage());
 
         assertThat(service.list()).contains("standard", "rpg");
     }

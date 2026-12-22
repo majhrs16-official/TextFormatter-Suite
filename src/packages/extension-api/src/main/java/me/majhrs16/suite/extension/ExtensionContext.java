@@ -9,15 +9,17 @@ import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.runtime.ModuleContext;
-
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -39,12 +41,14 @@ public final class ExtensionContext {
     private final ChannelRegistry channels;
     private final Path dataDirectory;
     private final String extensionId;
+    private final ConfigStorage configStorage;
     private final ConcurrentHashMap<String, Object> sharedState = new ConcurrentHashMap<>();
 
     public ExtensionContext(MessageDispatch dispatch, PermissionChecker permissions,
                             ActorDirectory actors, PluginLogger logger,
                             TranslationService translation, UserLanguageStore languages,
-                            ChannelRegistry channels, Path dataDirectory, String extensionId) {
+                            ChannelRegistry channels, Path dataDirectory, String extensionId,
+                            ConfigStorage configStorage) {
         this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
         this.permissions = Objects.requireNonNull(permissions, "permissions");
         this.actors = Objects.requireNonNull(actors, "actors");
@@ -54,6 +58,7 @@ public final class ExtensionContext {
         this.channels = Objects.requireNonNull(channels, "channels");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.extensionId = Objects.requireNonNull(extensionId, "extensionId");
+        this.configStorage = Objects.requireNonNull(configStorage, "configStorage");
     }
 
     private ExtensionContext(ModuleContext module) {
@@ -71,6 +76,8 @@ public final class ExtensionContext {
         Path configDir = module.configDir();
         this.dataDirectory = configDir.getParent() != null ? configDir.getParent() : configDir;
         this.extensionId = module.moduleId();
+        StorageService storage = module.services().find(StorageService.class).orElse(null);
+        this.configStorage = storage == null ? null : storage.module(extensionId);
     }
 
     static ExtensionContext fromModule(ModuleContext module) {
@@ -207,45 +214,43 @@ public final class ExtensionContext {
     // Configuration
     // ============================================================
 
-    /**
-     * SnakeYAML must not instantiate arbitrary classes from extension files.
-     */
-    private static Yaml safeYaml() {
-        return new Yaml(new SafeConstructor(new LoaderOptions()));
+    private ConfigStorage requireConfigStorage() {
+        if (configStorage == null) {
+            throw new IllegalStateException(
+                "Extension configuration storage is not available in this extension context");
+        }
+        return configStorage;
     }
 
     /**
-     * Loads extension configuration from disk (YAML).
+     * Loads extension configuration from the module storage key {@code config}.
+     * A missing document is an empty configuration; an invalid document fails
+     * explicitly through {@link me.majhrs16.suite.storage.StorageException} or
+     * {@link me.majhrs16.suite.api.config.ConfigVersionException}.
      */
     public ExtensionConfig loadConfig() {
-        Path configFile = dataDirectory().resolve("config.yml");
-        if (!configFile.toFile().exists()) {
+        ConfigStorage storage = requireConfigStorage();
+        Optional<ConfigDocument> document = storage.readIfPresent("config");
+        if (document.isEmpty()) {
             return ExtensionConfig.empty();
         }
-        try {
-            Yaml yaml = safeYaml();
-            String content = java.nio.file.Files.readString(configFile);
-            @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) yaml.load(content);
-            return ExtensionConfig.of(map != null ? map : Map.of());
-        } catch (Exception e) {
-            logger.warn("Failed to load extension config: " + e.getMessage());
-            return ExtensionConfig.empty();
-        }
+        Map<String, Object> root = document.get().asMap();
+        ConfigVersion.require(root, storage.moduleId() + "/config");
+        Map<String, Object> values = new LinkedHashMap<>(root);
+        values.remove(ConfigVersion.KEY);
+        return ExtensionConfig.of(values);
     }
 
     /**
-     * Saves extension configuration to disk.
+     * Saves extension configuration to the module storage key {@code config}.
+     * The canonical document always declares {@code config-version: 1.0}.
      */
     public void saveConfig(ExtensionConfig config) {
-        Path configFile = dataDirectory().resolve("config.yml");
-        try {
-            Yaml yaml = safeYaml();
-            String yamlStr = yaml.dump(config.asMap());
-            java.nio.file.Files.writeString(configFile, yamlStr);
-        } catch (Exception e) {
-            logger.error("Failed to save extension config: " + e.getMessage());
-        }
+        Objects.requireNonNull(config, "config");
+        ConfigStorage storage = requireConfigStorage();
+        Map<String, Object> root = new LinkedHashMap<>(config.asMap());
+        root.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
+        storage.write("config", ConfigDocument.of(root));
     }
 
     // ============================================================

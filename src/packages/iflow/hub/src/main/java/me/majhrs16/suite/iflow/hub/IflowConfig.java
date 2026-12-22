@@ -1,32 +1,26 @@
 package me.majhrs16.suite.iflow.hub;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.config.ConfigVersionException;
 import me.majhrs16.suite.api.spi.PluginLogger;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageException;
 
 /**
  * Configuración del hub iFlow.
  *
- * <p>Se lee de {@code <configDir>/config.yml}; en producción
- * {@code config/iflow/config.yml}. El hub no importa {@code HostPaths}
- * porque es un módulo neutral: recibe el directorio ya resuelto por el
- * runtime.</p>
+ * <p>Se lee de la clave {@code config} del almacenamiento del módulo
+ * {@code iflow}; el backend activo decide si el archivo canónico es YAML o
+ * JSON. El hub no conoce rutas ni formatos.</p>
  */
 public final class IflowConfig {
 
     public static final String DEFAULT_BACKEND = "iflow-firewall";
-
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
 
     private final String engine;
     private final boolean fallback;
@@ -41,32 +35,29 @@ public final class IflowConfig {
     }
 
     /**
-     * Carga {@code <configDir>/config.yml}. Un archivo ausente o inválido
-     * produce los valores por defecto; el hub nunca deja de arrancar por una
-     * configuración incompleta.
+     * Carga la clave {@code config} desde el almacenamiento del módulo. Un
+     * documento ausente o ilegible produce los valores por defecto; el hub
+     * nunca deja de arrancar por una configuración incompleta. Un documento
+     * presente con versión ausente o incorrecta falla de forma explícita.
      */
-    public static IflowConfig load(Path configDir, PluginLogger logger) {
-        Objects.requireNonNull(configDir, "configDir");
-        Path file = configDir.resolve("config.yml");
-        if (!Files.isRegularFile(file)) {
-            return defaults();
-        }
+    public static IflowConfig load(ConfigStorage storage, PluginLogger logger) {
+        Objects.requireNonNull(storage, "storage");
+        String source = storage.moduleId() + "/config";
+        Optional<ConfigDocument> document;
         try {
-            Object root = YAML.load(Files.readString(file));
-            if (!(root instanceof Map<?, ?> map)) {
-                warn(logger, "iFlow config is not a map; using defaults");
-                return defaults();
-            }
-            ConfigVersion.require(map, file);
-            String engine = string(map.get("engine"));
-            boolean fallback = bool(map.get("fallback-on-unavailable"), true);
-            return new IflowConfig(engine, fallback);
-        } catch (ConfigVersionException e) {
-            throw e;
-        } catch (IOException | RuntimeException e) {
-            warn(logger, "Cannot read iFlow config " + file + ": " + e.getMessage());
+            document = storage.readIfPresent("config");
+        } catch (StorageException e) {
+            warn(logger, "Cannot read iFlow config " + source + ": " + e.getMessage());
             return defaults();
         }
+        if (document.isEmpty()) {
+            return defaults();
+        }
+        Map<String, Object> map = document.get().asMap();
+        ConfigVersion.require(map, source);
+        String engine = string(map.get("engine"));
+        boolean fallback = bool(map.get("fallback-on-unavailable"), true);
+        return new IflowConfig(engine, fallback);
     }
 
     public String engine() {

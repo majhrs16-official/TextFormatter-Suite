@@ -29,6 +29,8 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
@@ -51,6 +53,8 @@ class SyncBukkitActivatorTest {
         when(server.getPluginManager()).thenReturn(pluginManager);
 
         FakeRegistry registry = new FakeRegistry();
+        StorageService storage = StorageBootstrap.open(configDir, FakeContext.noopLogger());
+        registry.register(StorageService.class, storage);
         registry.register(PlatformHandle.class, (PlatformHandle) () -> plugin);
         registry.register(MessageDispatch.class, new MessageDispatch() {
             @Override public void dispatch(me.majhrs16.suite.api.message.Message message) { }
@@ -92,6 +96,7 @@ class SyncBukkitActivatorTest {
 
         activator.stop();
         assertFalse(listener.getValue().isActive());
+        storage.close();
     }
 
     private static final class FakeRegistry implements ServiceRegistry {

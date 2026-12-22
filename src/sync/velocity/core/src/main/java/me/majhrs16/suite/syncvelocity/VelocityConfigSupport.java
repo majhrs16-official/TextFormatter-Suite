@@ -2,13 +2,9 @@ package me.majhrs16.suite.syncvelocity;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.config.ConfigVersionException;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageException;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -16,7 +12,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Strict YAML field reader shared by proxy and backend configuration. */
+/** Strict configuration field reader shared by proxy and backend configuration. */
 final class VelocityConfigSupport {
 
     private static final Pattern DURATION = Pattern.compile("([0-9]+)(ms|s|m|h)");
@@ -24,31 +20,26 @@ final class VelocityConfigSupport {
     private VelocityConfigSupport() {
     }
 
-    static Map<String, Object> readRoot(Path file) throws VelocityConfigException {
-        if (file == null || !Files.isRegularFile(file)) {
-            throw new VelocityConfigException("config file not found: " + file);
+    static Map<String, Object> readRoot(ConfigStorage storage) throws VelocityConfigException {
+        if (storage == null) {
+            throw new VelocityConfigException("config storage is required");
         }
-        Object root;
+        Map<String, Object> root;
         try {
-            LoaderOptions options = new LoaderOptions();
-            options.setAllowDuplicateKeys(false);
-            root = new Yaml(new SafeConstructor(options)).load(Files.readString(file));
-        } catch (IOException | RuntimeException failure) {
-            // Never propagate parser messages verbatim: YAML diagnostics can
-            // include surrounding secret lines.
-            throw new VelocityConfigException("invalid YAML in " + file);
-        }
-        if (!(root instanceof Map<?, ?> map)) {
-            throw new VelocityConfigException("config root must be a mapping: " + file);
+            root = storage.read("config").asMap();
+        } catch (StorageException failure) {
+            // Never propagate parser messages verbatim: diagnostics can include
+            // surrounding secret lines.
+            throw new VelocityConfigException(
+                "invalid configuration in " + storage.moduleId() + "/config");
         }
         try {
-            ConfigVersion.require(map, file);
+            ConfigVersion.require(root, storage.moduleId() + "/config");
         } catch (ConfigVersionException failure) {
-            throw new VelocityConfigException(failure.detail() + " [" + file + "]");
+            throw new VelocityConfigException(
+                failure.detail() + " [" + storage.moduleId() + "/config]");
         }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> parsedRoot = (Map<String, Object>) map;
-        return parsedRoot;
+        return root;
     }
 
     static Map<String, Object> fields(Object value, Set<String> expected, String path)

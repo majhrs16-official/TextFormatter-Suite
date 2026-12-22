@@ -7,6 +7,8 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +40,12 @@ public final class SyncSocketActivator implements ModuleActivator {
     @Override
     public void start(ModuleContext context) {
         this.bus = context.services().find(SyncBus.class).orElse(null);
-        SocketConfig tcpConfig = SocketConfig.loadTcpFromConfigDir(context.configDir());
-        SocketConfig udpConfig = SocketConfig.loadUdpFromConfigDir(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "sync-socket requires the storage service"))
+                .module("sync-socket");
+        SocketConfig tcpConfig = SocketConfig.loadTcp(storage);
+        SocketConfig udpConfig = SocketConfig.loadUdp(storage);
 
         if (tcpConfig.usable()) {
             TcpSink tcp = new TcpSink(

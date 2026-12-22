@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 import me.majhrs16.suite.api.spi.PresetService;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Applies catalog presets through the canonical {@link FilePresetTarget} and
@@ -14,9 +15,11 @@ import me.majhrs16.suite.api.spi.PresetService;
 public final class DefaultPresetService implements PresetService {
 
     private final PresetManager manager;
+    private final StorageService storage;
 
-    public DefaultPresetService(PresetManager manager) {
+    public DefaultPresetService(PresetManager manager, StorageService storage) {
         this.manager = Objects.requireNonNull(manager, "manager");
+        this.storage = Objects.requireNonNull(storage, "storage");
     }
 
     @Override
@@ -29,7 +32,7 @@ public final class DefaultPresetService implements PresetService {
         Objects.requireNonNull(presetId, "presetId");
         Objects.requireNonNull(suiteDir, "suiteDir");
         Objects.requireNonNull(reload, "reload");
-        boolean applied = manager.apply(presetId, new FilePresetTarget(suiteDir));
+        boolean applied = manager.apply(presetId, new FilePresetTarget(suiteDir, storage));
         if (applied) {
             reload.accept(presetId);
         }

@@ -25,9 +25,10 @@ dependencies {
     implementation 'org.springframework:spring-expression:6.1.12'
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.1'
     implementation 'com.fasterxml.jackson.core:jackson-annotations:2.17.1'
-    implementation 'org.yaml:snakeyaml:2.2'
+    implementation project(':src:storage-core')
 
     testImplementation project(':src:kernel')
+    testImplementation project(':src:storage')
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -74,5 +75,5 @@ tasks.named('check') { dependsOn 'jacocoTestCoverageVerification' }
 
 // F5 — distribution ZIP for the manager
 ext.moduleVersion = '1.0.0'
-ext.moduleDependencies = 'spring-expression@>=6.1.12,jackson-databind@>=2.17.1,snakeyaml@>=2.2.0'
+ext.moduleDependencies = 'spring-expression@>=6.1.12,jackson-databind@>=2.17.1'
 apply from: rootProject.file('gradle/module-package.gradle')

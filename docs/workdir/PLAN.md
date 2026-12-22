@@ -61,21 +61,27 @@ Estado verificado:
   guard de empaquetado. El arranque prioriza manager instalado validando estado/hashes; fallo
   instalado es explícito y nunca cae al seed. Actualizaciones de manager o `host-*` usan las etapas
   normales y quedan `RESTART_REQUIRED`.
-- **Configuración modular (ADR-044, STG-1):** `storage-core` (contrato neutral con `api.config`,
-  `ConfigDocument` y puertos) y `storage` (codecs YAML/JSON estrictos, bootstrap
+- **Configuración modular (ADR-044, STG-1/STG-2):** `storage-core` (contrato neutral con
+  `api.config`, `ConfigDocument` y puertos) y `storage` (codecs YAML/JSON estrictos, bootstrap
   `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y rechazo de layout
   mixto) implementados y enlazados al runtime. `SuiteRuntime` publica `StorageService`;
-  `DefaultConfigInstaller` instala defaults con el backend activo; `textformatter` carga
-  `channels/<canal>` y el runtime carga `config/iflow/grants` a través de storage, forzando
-  relectura del backend en cada `reload` del store de grants. El alcance
-  aprobado es infraestructura + runtime + defaults + primer consumidor: los demás módulos conservan
-  lectores YAML propios y el backend JSON no está probado E2E para ellos (migración pendiente).
+  `DefaultConfigInstaller` instala defaults con el backend activo y todos los consumidores de
+  configuración modular usan `ConfigStorage`: `textformatter`, `chattranslator`, `sync-common` y
+  consumidores `sync-*`, `sync-velocity-*`, `observability`, `iflow-firewall`, `iflow` (hub),
+  `presets`, `extension-api` e `iflow-32` (adaptador de integración fuera de los bloques VM). Los
+  documentos canónicos usan la extensión del backend activo; cada documento escribible declara
+  `config-version: 1.0` y los presets personalizados/exportados lo incluyen. Host `config/suite/`,
+  bootstrap `config/storage/config.yml`, configuración propia del manager, `storage.yml` de idiomas
+  y el binario `policy.flow` no son documentos de configuración modular. La independencia JSON
+  está cubierta por tests enfocados por consumidor; el E2E real de backend JSON sigue en `E2E.1`.
 - **Bloques VM (VM-1, ADR-040):** los bloques de hardware de `iflow-16` (ISA, ejecución, IRQ,
   memoria, vídeo) y `iflow-32` (ISA/ALU/CPU, memoria/MMU/MMIO, ejecución, ROM) no importan tipos
   del runtime de la suite; `VmCoreIsolationTest` lo verifica en cada línea. La CPU 16 depende de
   los puertos `HostCallPort` y `VmDebug`, con adaptador de logger en la capa de integración; las
-  configuraciones de watchdog y cores de 32 validan su versión sin depender de `core-api`.
-  Existen tests de bloque, de integración raw de hardware y de la línea 32 sin runtime de suite;
+  configuraciones de watchdog y cores de 32 viven como registros neutrales en `execution/v3` y su
+  adaptador `Iflow32Config` en la capa de integración valida la versión a través de `storage-core`,
+  fuera de los bloques VM. Existen tests de bloque, de integración raw de hardware y de la línea 32
+  sin runtime de suite;
   ROM/loader y dispositivos conservan sus contratos y pruebas propias.
 - **BIOS/XIP (VM-2, ADR-047):** `iflow-32` implementa `FLOWROM` v4 con ROM de programas y BIOS
   separados: programa en `0x0000_0000–0x00EF_FFFF` (solo lectura, datos supervisores, sin fetch) y
@@ -124,9 +130,10 @@ mantiene posterior a `1.0.0` según ADR-034 y no sustituye el gate automatizado.
 | **C0.1** | Cerrar PL-4: recalibrar límites anti-bomba del editor con datos reales y congelarlos | Requiere datos reales | PL-4, ADR-036 |
 | **C0.2** | Cerrar PL-5: ADR, esquema, protocolo, autorización, telemetría, multi servidor, UI y fallback ZIP | Requiere ADR aceptado y pruebas de fallo | PL-5 |
 | **C0.3** | Cerrar PL-6: ADR y plan de caches, presencia de sync por `HOST`, partición persistente y editor de nodos | Revisión legal ext4/FAT32 y modelo de memoria | PL-6 |
-| **C0.4** | Completar STG-2: migrar consumidores restantes a `storage` y resolver equivalencia/independencia YAML-JSON | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
+| **C0.4** | STG-2 completado en código y tests enfocados: consumidores restantes migrados a `ConfigStorage`/`StorageService` con cobertura JSON; E2E real de backend JSON sigue en `E2E.1` | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
 | **C0.5** | Cerrar nomenclatura y deuda contractual: `PluginLogger`→`SuiteLogger`/`Logger`, `SyncSink`→`SyncEndpoint` si se aprueba, nombre/artefacto/WASI/límites de `iflow-wasm` | ADR/plan aprobados; sin aliases ni lectores dobles | §8.3, deuda de `PLAN.md` |
-| **C0.6** | Cerrar auditoría y completitud: hallazgos P0/P1 en cero, AUD-1/AUD-2 manuales, rúbrica con evidencia, ADR/PLAN/docs sincronizados y gate verde | Revisión humana para AUD-1/AUD-2 | §11, ADR-034, ADR-046 |
+| **C0.6** | Cerrar auditoría integral de todo el repo usando `AUDITORIA.md` como inventario: incoherencias, stubs/no-ops, completitud razonada por módulo (funciones críticas, UI/UX, estabilidad, consolidación interna y con otros módulos, preparación para escala tipo Hypixel), skill `@consolidar` como base, P0/P1 en cero, AUD-1/AUD-2 manuales, rúbrica con evidencia, ADR/PLAN/docs sincronizados y gate verde | Revisión humana para AUD-1/AUD-2 | §11, ADR-034, ADR-046 |
+| **C0.7** | Verificar filosofía y contexto: sin carga automática de ADR en compactación (C15) y revisión de huecos en `philosophy.md` (casos límite, pragmas, estilos de desarrollo, pautas generales) | Solo lectura de `docs/prompts/`; cualquier cambio exige autorización explícita | §1.3, C15 |
 
 **Criterio de salida de `C0`:** todas las filas cerradas con evidencia, `./gradlew build
 checkArchitecture checkLocks --no-daemon`, `npm run check` y `git diff --check` verdes; sin deuda
@@ -134,25 +141,29 @@ P0/P1 abierta ni decisiones estructurales pendientes que cambien los contratos d
 
 #### Cobertura de `new-features.md` ya satisfecha por la base actual
 
-Sin trabajo nuevo, salvo verificación de regresión en `C0`/`NF-8`: §1 filosofía y C15; §2
-separación de bloques VM y BIOS/ROM (ADR-040/ADR-041/ADR-047); §5 distribución Manager y hosts
-(ADR-042/ADR-043); §8.1–8.2 nombres `sync-bukkit`/`host-*` (ADR-043; la compatibilidad estricta
-CraftBukkit se verifica en `NF-2`); §9 taxonomía `/src` (ADR-043); §11 skill `@consolidar` y
-auditoría agéntica como base de `C0.6`; §7 la primitiva Inworld ya vive en
-`sync-bukkit`/`sync-fabric` (ADR-043), su absorción completa queda en `NF-2`; §13 y §14 son
-relaciones y dirección ya reflejadas en dependencias y compuertas.
+Sin trabajo nuevo, salvo verificación de regresión en `C0`/`NF-8`: §1 filosofía, C15/C16 y
+eliminación de la carga automática del ADR en compactación (la revisión de huecos queda en `C0.7`);
+§2 separación de bloques VM y BIOS/ROM (ADR-040/ADR-041/ADR-047); §5 nicho de texto mantenido y
+expansión genérica descartada (otras suites con nichos propios), con JAR host de bootstrap + seed
+`manager`/`apt`/`dpkg` embebido y sin features (ADR-042/ADR-043); §6 infraestructura `storage` y
+`config/storage/config.yml` (ADR-044; migración/inconsistencias YAML-JSON en `C0.4`); §8.1–8.2
+nombres `sync-bukkit`/`host-*` (ADR-043; la compatibilidad estricta CraftBukkit se verifica en
+`NF-2`); §9 taxonomía `/src` (ADR-043); §11 skill `@consolidar` y auditoría agéntica como base de
+`C0.6`; §7 la primitiva Inworld ya vive en `sync-bukkit`/`sync-fabric` (ADR-043), su absorción
+completa queda en `NF-2`; §13 y §14 son relaciones y dirección ya reflejadas en dependencias y
+compuertas.
 
 #### Fases de nuevas features (después de `C0`)
 
 | ID | Alcance | Depende de | ADR/contrato exigido antes de codificar | Pruebas, gate y E2E |
 |---|---|---|---|---|
-| **NF-1** | Sync: abstracción común de proveedores, descubrimiento de capacidades, separación transporte/dominio y selección explícita por configuración (§3.3–3.4) | `C0` | ADR de capacidades y modelo de proveedores Sync | Contratos, dobles, matriz de capacidades y `checkArchitecture`; sin E2E externo |
-| **NF-2** | Capacidades ampliadas de Minecraft en Bukkit/Fabric, absorción total de Inworld y compatibilidad estricta CraftBukkit (§3.1, §7, §8.1) | `NF-1` | ADR de capacidades de mundo Minecraft y retiro de duplicados Inworld | Tests de contrato y adaptadores con dobles; E2E real Spigot/Paper/Fabric en `E2E.1` |
+| **NF-1** | Sync: definir primero el alcance teórico completo, luego la abstracción común de proveedores, descubrimiento de capacidades, separación transporte/dominio y selección explícita por configuración (§3.3–3.4) | `C0` | ADR de alcance, capacidades y modelo de proveedores Sync | Contratos, dobles, matriz de capacidades y `checkArchitecture`; sin E2E externo |
+| **NF-2** | Capacidades ampliadas de Minecraft en Bukkit/Fabric (carteles, libros, chat, tab list, scoreboards, MOTD, nametags, actionbar, bossbar y elementos persistentes), absorción total de Inworld y compatibilidad estricta CraftBukkit (§3.1, §7, §8.1) | `NF-1` | ADR de capacidades de mundo Minecraft y retiro de duplicados Inworld | Tests de contrato y adaptadores con dobles; E2E real Spigot/Paper/Fabric en `E2E.1` |
 | **NF-3** | Plataformas sociales: Discord, Telegram, sockets/transportes y proveedores futuros con capacidades reales sin equivalencia fingida (§3.2) | `NF-1` | ADR de capacidades por proveedor y matriz de soporte/errores | Fakes de transporte/API por proveedor y contrato de fallo explícito; integración real con credenciales opt-in antes de declarar `probado`; E2E.1 para la matriz de plataformas |
-| **NF-4** | ChatTranslator: SPI común y módulos separados para Google Cloud, Bing/Microsoft, DeepL, Yandex y llama.cpp; panel CT5 (§4) | `C0`; panel CT5 depende de `NF-5` | ADR de SPI de traducción, credenciales/cuotas, formatos y backend llama.cpp | Pruebas deterministas con dobles HTTP/locales, placeholders/etiquetas, errores/cuotas y validación de salida LLM; prueba real opt-in con credenciales antes de declarar `probado`; E2E.1 |
+| **NF-4** | ChatTranslator: SPI común y módulos separados para Google Cloud, Bing/Microsoft, DeepL, Yandex y llama.cpp; en llama.cpp, prompt en inglés con restricciones estrictas y validación de salida/estructura; panel CT5 (§4) | `C0`; panel CT5 depende de `NF-5` | ADR de SPI de traducción, credenciales/cuotas, formatos y backend llama.cpp | Pruebas deterministas con dobles HTTP/locales, placeholders/etiquetas, errores/cuotas y validación de salida LLM; prueba real opt-in con credenciales antes de declarar `probado`; E2E.1 |
 | **NF-5** | Web Editor independiente de Manager, contrato/servicio de edición compartido, UI de PL-5 y relación con editor in-game (§10.1–10.2) | `C0` (PL-5); panel CT5 con `NF-4` | ADR de independencia y contrato de edición | Tests de contrato, integración con hosts falsos, `npm run check` y seguridad/autorización; E2E real de navegador/Velocity en `E2E.1` |
 | **NF-6** | iFlow como orquestador de operaciones sobre Sync mediante servicios de integración externos; VM agnóstica (§3.5, §13.1) | `NF-1`, `NF-2`, `NF-3` | ADR de integración iFlow–Sync/HOST sin imports de suite en VM | Tests de integración con host/Sync falsos, `VmCoreIsolationTest` y paridad aplicable; E2E real en `E2E.1` |
-| **NF-7** | Editor gráfico in-game Minecraft 1.21: spike go/no-go y luego resource packs, UI, cámara, estado y representación de Web Editor (§12) | `NF-5`, `NF-2`; gate go/no-go | ADR del spike go/no-go y, si GO, ADR de editor in-game | Spike con evidencia de interacción, estado, cámara/restauración, resource packs y límites de protocolo; si GO, tests de estado/acciones y E2E manual real en `E2E.1`; si NO-GO, ADR explícito y retiro documentado del alcance, sin stubs |
+| **NF-7** | Editor gráfico in-game Minecraft 1.21: spike go/no-go y luego resource/texture packs, UI, cámara, estado y representación/embebido de Web Editor en una pantalla de Minecraft (§12) | `NF-5`, `NF-2`; gate go/no-go | ADR del spike go/no-go y, si GO, ADR de editor in-game | Spike con evidencia de interacción, estado, cámara/restauración, resource packs y límites de protocolo; si GO, tests de estado/acciones y E2E manual real en `E2E.1`; si NO-GO, ADR explícito y retiro documentado del alcance, sin stubs |
 | **NF-8** | Integración final pre-`1.0.0`: contratos cruzados, documentación/wiki, matriz de features y gate de release | `NF-1`…`NF-7` o NO-GO explícito | Actualización de ADR/PLAN/wiki; sin contrato nuevo | Gate completo, revisión de completitud con evidencia, P0/P1 en cero y estado E2E declarado honestamente; luego `1.0.0` y `E2E.1` |
 
 **Orden de ejecución recomendado.** `C0` bloquea todo. Después: `NF-1`; luego `NF-2`, `NF-3` y

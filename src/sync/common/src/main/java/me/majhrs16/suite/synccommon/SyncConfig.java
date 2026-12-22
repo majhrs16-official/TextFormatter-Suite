@@ -1,54 +1,50 @@
 package me.majhrs16.suite.synccommon;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.config.ConfigVersionException;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Lectura tolerante de YAML para la configuración de los submódulos sync.
+ * Lectura de valores de configuración de los submódulos sync.
  *
- * <p>Un archivo ausente, ilegible, vacío o cuya raíz no sea un mapa devuelve un
- * mapa vacío en lugar de lanzar. Los submódulos aplican sus propios defaults y
- * validan la semántica (token, ids, puertos) antes de crear el sink.</p>
+ * <p>Un documento ausente devuelve un mapa vacío para que el submódulo aplique
+ * sus defaults. Un documento inválido o sin {@code config-version: 1.0} falla
+ * de forma explícita; nunca se lee un formato fuera del storage activo.</p>
  */
-public final class SyncYaml {
+public final class SyncConfig {
 
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
+    public static final String DEFAULT_KEY = "config";
 
-    private SyncYaml() {
+    private SyncConfig() {
     }
 
     /**
-     * @param file archivo YAML
-     * @return mapa raíz, o vacío si no existe / no se puede leer / no es un mapa
+     * @param storage storage del módulo
+     * @return raíz del documento {@code config}, o vacío si no existe
      */
-    @SuppressWarnings("unchecked")
-    public static Map<String, Object> readMap(Path file) {
-        if (file == null || !Files.isRegularFile(file)) {
+    public static Map<String, Object> read(ConfigStorage storage) {
+        return read(storage, DEFAULT_KEY);
+    }
+
+    /**
+     * @param storage storage del módulo
+     * @param key     clave lógica
+     * @return raíz del documento, o vacío si no existe
+     */
+    public static Map<String, Object> read(ConfigStorage storage, String key) {
+        Optional<ConfigDocument> document = storage.readIfPresent(key);
+        if (document.isEmpty()) {
             return Map.of();
         }
-        try {
-            Object root = YAML.load(Files.readString(file));
-            if (!(root instanceof Map<?, ?> map)) {
-                return Map.of();
-            }
-            ConfigVersion.require(map, file);
-            return (Map<String, Object>) map;
-        } catch (ConfigVersionException exception) {
-            throw exception;
-        } catch (IOException | RuntimeException ignored) {
-            return Map.of();
-        }
+        Map<String, Object> map = document.get().asMap();
+        ConfigVersion.require(map, storage.moduleId() + "/" + key);
+        return map;
     }
 
     public static String string(Map<String, Object> map, String key, String fallback) {

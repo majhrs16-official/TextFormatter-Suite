@@ -34,6 +34,8 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.iflow.vm.engine.v3.Iflow32Router;
 import me.majhrs16.suite.iflow.vm.host.v3.ProgramIdentity;
 import me.majhrs16.suite.iflow.vm.host.v3.V3HostBridge;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * W3.5 executable parity matrix: the reference v3 engine and the Wasm engine
@@ -68,8 +70,11 @@ class IflowEngineParityTest {
         Files.writeString(wasmDir.resolve("policy.sha256"),
                 sha256(wasm) + "  policy.wasm\n");
 
-        try (Iflow32Router reference = new Iflow32Router(
-                vmDir, CHANNELS, PermissionChecker.ALLOW_ALL, noopLogger());
+        StorageService storage = StorageBootstrap.open(vmDir, noopLogger());
+        try (storage;
+             Iflow32Router reference = new Iflow32Router(
+                vmDir, storage.module("iflow-32"), CHANNELS,
+                PermissionChecker.ALLOW_ALL, noopLogger());
              WasmPolicyRouter candidate = new WasmPolicyRouter(
                 wasmDir, CHANNELS, PermissionChecker.ALLOW_ALL, null, null, noopLogger())) {
             assertTrue(candidate.isAvailable(), candidate.lastError());

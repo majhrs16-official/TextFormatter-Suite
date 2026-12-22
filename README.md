@@ -155,7 +155,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 |--------|-----------|--------|
 | `core-api` | Contratos SPI + modelo de dominio (`Module`, `Message`, `TranslationService`, `SyncSink`, `ActorDirectory`, `TranslatorProvider`, semver, capabilities); reexpone `api.config` de `storage-core` | ✅ Probado |
 | `storage-core` | Contrato neutral de configuración: `ConfigDocument`, puertos `StorageCodec`/`StorageService`/`ConfigStorage`, `StorageFormat` y `api.config` (secciones, valores, esquema, validación y versión) | ✅ Probado |
-| `storage` | Implementación de persistencia: codecs YAML/JSON estrictos, bootstrap `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y layout sin doble backend | ✅ Probado (backend YAML completo; JSON con defaults y primer consumidor `textformatter`; resto de consumidores pendientes de migrar) |
+| `storage` | Implementación de persistencia: codecs YAML/JSON estrictos, bootstrap `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y layout sin doble backend | ✅ Probado (YAML y JSON por consumidor: runtime, `textformatter`, `chattranslator`, `sync-*`, `observability`, `iflow-firewall`, `iflow`, `presets`, `extension-api` e `iflow-32`; E2E real pendiente) |
 | `core-render` | Puertos neutrales de renderizado y entrega con Adventure (`MessageComponentRenderer`, `ChatDelivery`); mantiene `core-api` sin dependencias externas | ✅ Compila (sin tests propios) |
 | `kernel` | Module loading, dependency graph (Tarjan), SPI resolution, `Environment` | ✅ Probado (17 tests) |
 | `logger` | Logger centralizado (niveles, flags DEBUG, integración con `PluginLogger`) | ✅ Probado (20 tests) |
@@ -186,7 +186,7 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 | Módulo | Propósito | Estado |
 |--------|-----------|--------|
 | `transport` | `Transport` abstraction, `HttpTransport` (`HttpURLConnection`), `MessageCodec`, SSRF protection (`getAllByName`, RFC 1918/3927/6598) | ✅ Probado |
-| `sync-common` | Utilidades neutrales de sync: lectura YAML, rutas canónicas y construcción/despacho de `Message` | ✅ Probado (15 tests) |
+| `sync-common` | Utilidades neutrales de sync: lectura vía `ConfigStorage`, coerción escalar y construcción/despacho de `Message` | ✅ Probado |
 | `sync-bus` | **Nuevo**: Pipeline unificado — deduplicación global, aislamiento por sink, retry/backoff, métricas, health | ✅ Probado (18 tests) |
 | `sync-discord` | Discord Gateway v10 neutral (loader, contrato de conexión, intents, embeds), tokens `char[]` | ✅ Probado (17 tests) |
 | `sync-discord-jdk` | Adaptador Discord sin JDA: Gateway v10 con el cliente WebSocket del JDK y `Transport` | ✅ Probado (6 tests) |
@@ -409,7 +409,7 @@ El historial de cambios vive en Git (`git log`). No se mantiene un `CHANGELOG.md
 | **Tests** | JUnit 5; tests unitarios en `src/test/java`; tests integración donde aplica; `ModuleLoaderTest` requiere aislamiento classpath |
 | **Documentación APIs** | Javadoc en código; module READMEs en `src/<modulo>/README.md`; ADR en `docs/workdir/ADR.md` para decisiones arquitectónicas |
 | **Errores** | Excepciones checked para errores recuperables; `IllegalStateException`/`SecurityException` para violaciones de contrato; logging SLF4J vía `PluginLogger` SPI |
-| **Configuración** | YAML con snakeyaml `SafeConstructor`; `ConfigLoader` (enum `ConfigPath`) + `ConfigValidator`; defaults en `resources/defaults/` copiados en primer arranque |
+| **Configuración** | Host `config/suite/` y bootstrap/manager en YAML estricto; módulos leen y escriben por `ConfigStorage` con backend YAML/JSON activo (`config/storage/config.yml`), defaults instalados por storage en primer arranque y `config-version: 1.0` obligatorio |
 | **Nuevas funcionalidades** | 1) Definir SPI en `core-api` si es punto de extensión; 2) Implementar en módulo dedicado; 3) Registrar vía ServiceLoader; 4) Wiring en `host`/`host-bukkit`/`host-fabric`; 5) Tests + docs |
 
 ---

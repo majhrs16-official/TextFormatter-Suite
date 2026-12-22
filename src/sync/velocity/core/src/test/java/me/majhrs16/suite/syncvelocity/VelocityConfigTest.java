@@ -1,6 +1,10 @@
 package me.majhrs16.suite.syncvelocity;
 
 import me.majhrs16.suite.api.security.Secret;
+import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,15 +24,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VelocityConfigTest {
 
     private static final String SECRET = "0123456789abcdef0123456789abcdef";
+    private static final PluginLogger LOGGER = new PluginLogger() {
+        @Override public void info(String message, Object... args) { }
+        @Override public void warn(String message, Object... args) { }
+        @Override public void error(String message, Object... args) { }
+        @Override public void error(String message, Throwable throwable) { }
+        @Override public void debug(String message, Object... args) { }
+    };
 
     @TempDir
     Path temp;
 
+    private interface ConfigLoader<T> {
+        T load(ConfigStorage storage) throws VelocityConfigException;
+    }
+
+    private <T> T load(String module, String yaml, ConfigLoader<T> loader) throws Exception {
+        Path root = Files.createTempDirectory(temp, "cfg-");
+        StorageService storage = StorageBootstrap.open(root, LOGGER);
+        try {
+            Path file = root.resolve("config").resolve(module).resolve("config.yml");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, yaml, StandardCharsets.UTF_8);
+            return loader.load(storage.module(module));
+        } finally {
+            storage.close();
+        }
+    }
+
+    private VelocityProxyConfig loadProxy(String yaml) throws Exception {
+        return load("sync-velocity-proxy", yaml, VelocityProxyConfig::load);
+    }
+
+    private VelocityClientConfig loadClient(String yaml) throws Exception {
+        return load("sync-velocity-client", yaml, VelocityClientConfig::load);
+    }
+
     @Test
     void parsesStrictProxyAndClientConfiguration() throws Exception {
-        Path proxyFile = write("proxy.yml", proxyYaml("secret-env: TEST_VELOCITY_SECRET",
+        VelocityProxyConfig proxy = loadProxy(proxyYaml("secret-env: TEST_VELOCITY_SECRET",
             "chat.global:\n    - server: survival\n      world: world_nether\n    - server: creative"));
-        VelocityProxyConfig proxy = VelocityProxyConfig.load(proxyFile);
         assertEquals(Duration.ofMillis(750), proxy.worldQueryTimeout());
         assertEquals(Duration.ofSeconds(5), proxy.handshakeTimeout());
         assertEquals(2, proxy.routes().resolve("chat.global").size());
@@ -37,8 +72,7 @@ class VelocityConfigTest {
         assertEquals(30_000, proxy.retry().windowMillis());
         assertEquals(4096, proxy.inboundCapacity());
 
-        Path clientFile = write("client.yml", clientYaml());
-        VelocityClientConfig client = VelocityClientConfig.load(clientFile);
+        VelocityClientConfig client = loadClient(clientYaml());
         assertEquals(1, client.protocolMinVersion());
         assertEquals(1, client.protocolMaxVersion());
         assertEquals(2, client.deliveryWorkers());
@@ -96,6 +130,7 @@ class VelocityConfigTest {
             "chat.global:\n    - server: survival\n      world: " + tooLong));
         assertConfigError("must be a mapping", proxyYaml(
             "secret-env: TEST_VELOCITY_SECRET", "[]"));
+        assertConfigError("invalid configuration", "[]");
     }
 
     @Test
@@ -162,12 +197,12 @@ class VelocityConfigTest {
 
     @Test
     void validatesProtocolRangeWorkerAndQueueBounds() throws Exception {
-        assertClientConfigError("must be <=", write("bad-min.yml",
-            clientYaml().replace("min-version: 1", "min-version: 2")));
-        assertClientConfigError("must be >= 1", write("bad-workers.yml",
-            clientYaml().replace("delivery-workers: 2", "delivery-workers: 0")));
-        assertClientConfigError("must be >= 1", write("bad-multiplier.yml",
-            clientYaml().replace("multiplier: 2.0", "multiplier: 0.5")));
+        assertClientConfigError("must be <=",
+            clientYaml().replace("min-version: 1", "min-version: 2"));
+        assertClientConfigError("must be >= 1",
+            clientYaml().replace("delivery-workers: 2", "delivery-workers: 0"));
+        assertClientConfigError("must be >= 1",
+            clientYaml().replace("multiplier: 2.0", "multiplier: 0.5"));
     }
 
     private Path write(String name, String content) throws Exception {
@@ -176,28 +211,17 @@ class VelocityConfigTest {
         return file;
     }
 
-    private static void assertConfigError(String expected, String yaml) throws Exception {
-        Path file = Files.createTempFile("velocity-config-", ".yml");
-        try {
-            Files.writeString(file, yaml, StandardCharsets.UTF_8);
-            assertConfigError(expected, file);
-        } finally {
-            Files.deleteIfExists(file);
-        }
-    }
-
-    private static void assertConfigError(String expected, Path file) {
+    private void assertConfigError(String expected, String yaml) {
         VelocityConfigException error = assertThrows(VelocityConfigException.class,
-            () -> VelocityProxyConfig.load(file));
+            () -> loadProxy(yaml));
         assertTrue(error.getMessage().contains(expected),
             "expected message containing '" + expected + "' but was: "
                 + error.getMessage());
     }
 
-
-    private static void assertClientConfigError(String expected, Path file) {
+    private void assertClientConfigError(String expected, String yaml) {
         VelocityConfigException error = assertThrows(VelocityConfigException.class,
-            () -> VelocityClientConfig.load(file));
+            () -> loadClient(yaml));
         assertTrue(error.getMessage().contains(expected),
             "expected message containing '" + expected + "' but was: "
                 + error.getMessage());

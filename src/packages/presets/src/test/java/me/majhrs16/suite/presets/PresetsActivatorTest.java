@@ -8,6 +8,8 @@ import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.PresetService;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,15 +30,18 @@ class PresetsActivatorTest {
     @Test
     void registersThePresetCatalogInTheModuleScope() {
         FakeRegistry registry = new FakeRegistry();
-
         Path configDir = tempDir.resolve("config/presets");
-        new PresetsActivator().start(new FakeContext(configDir, registry));
+        FakeContext context = new FakeContext(configDir, registry);
+        StorageService storage = StorageBootstrap.open(tempDir, context.logger());
+        try (storage) {
+            registry.register(StorageService.class, storage);
+            new PresetsActivator().start(context);
 
-        PresetManager manager = registry.find(PresetManager.class).orElseThrow();
-        assertThat(manager.get("standard")).isPresent();
-        assertThat(manager.get("rpg")).isPresent();
-        assertThat(registry.find(PresetService.class)).isPresent();
-        assertThat(configDir).isDirectory();
+            PresetManager manager = registry.find(PresetManager.class).orElseThrow();
+            assertThat(manager.get("standard")).isPresent();
+            assertThat(manager.get("rpg")).isPresent();
+            assertThat(registry.find(PresetService.class)).isPresent();
+        }
     }
 
     private static final class FakeRegistry implements ServiceRegistry {

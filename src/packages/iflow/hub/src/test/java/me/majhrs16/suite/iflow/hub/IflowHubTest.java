@@ -32,6 +32,8 @@ import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,6 +41,12 @@ class IflowHubTest {
 
     @TempDir
     Path dir;
+
+    private void writeConfig(String yaml) throws Exception {
+        Path file = dir.resolve("config/iflow/config.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, yaml);
+    }
 
     @Test
     void activatorRegistersHubAndRefreshesWhenBackendAppears() {
@@ -62,7 +70,7 @@ class IflowHubTest {
 
     @Test
     void fallsBackWhenConfiguredBackendIsUnavailable() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-wasm
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -83,7 +91,7 @@ class IflowHubTest {
 
     @Test
     void fallbackUsesExplicitPriorityRegardlessOfRegistrationOrder() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-wasm
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -107,7 +115,7 @@ class IflowHubTest {
 
     @Test
     void noFallbackFailsClosed() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-wasm
                 fallback-on-unavailable: false
                 config-version: 1.0
@@ -186,7 +194,7 @@ class IflowHubTest {
 
     @Test
     void unavailableNamedBackendUsesFallbackWhenEnabled() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-firewall
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -206,7 +214,7 @@ class IflowHubTest {
 
     @Test
     void unavailableNamedBackendFailsClosedWithoutFallback() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-firewall
                 fallback-on-unavailable: false
                 config-version: 1.0
@@ -225,7 +233,7 @@ class IflowHubTest {
 
     @Test
     void selects32WhenItIsTheConfiguredBackend() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-32
                 fallback-on-unavailable: false
                 config-version: 1.0
@@ -244,7 +252,7 @@ class IflowHubTest {
 
     @Test
     void unavailable32NeverFallsBackTo16() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-32
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -264,7 +272,7 @@ class IflowHubTest {
 
     @Test
     void unavailable16NeverFallsBackTo32() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-16
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -284,7 +292,7 @@ class IflowHubTest {
 
     @Test
     void fallbackPriorityDoesNotInclude32() throws Exception {
-        Files.writeString(dir.resolve("config.yml"), """
+        writeConfig("""
                 engine: iflow-firewall
                 fallback-on-unavailable: true
                 config-version: 1.0
@@ -330,13 +338,16 @@ class IflowHubTest {
 
     private static final class FakeContext implements ModuleContext {
         private final Path configDir;
+        private final StorageService storage;
         private final List<String> logs = new ArrayList<>();
         private final SimpleRegistry services = new SimpleRegistry();
         private final SimpleEventBus events = new SimpleEventBus();
         private final SimpleResources resources = new SimpleResources();
 
-        private FakeContext(Path configDir) {
-            this.configDir = configDir;
+        private FakeContext(Path dataDir) {
+            this.configDir = dataDir.resolve("config/iflow");
+            this.storage = StorageBootstrap.open(dataDir, logger());
+            services.register(StorageService.class, storage);
         }
 
         @Override public String moduleId() { return "iflow"; }
@@ -359,7 +370,10 @@ class IflowHubTest {
         @Override public PlatformInfo platform() {
             return new PlatformInfo("test", "1.0", "x86_64", "linux", 17);
         }
-        @Override public void close() { resources.releaseAll(); }
+        @Override public void close() {
+            resources.releaseAll();
+            storage.close();
+        }
     }
 
     private static final class SimpleRegistry implements ServiceRegistry {

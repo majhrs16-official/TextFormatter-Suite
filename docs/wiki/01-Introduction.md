@@ -90,8 +90,10 @@ The layout is canonical:
 ```
 
 Flat files in the data root (`config.yml`, `channels/`, `translators/`,
-`sync/`, `rules.yml`) are not read and are not migrated. Every runtime configuration `.yml`
-declares `config-version: 1.0` at the root; `plugin.yml` is the only exception.
+`sync/`, `rules.yml`) are not read and are not migrated. `config/storage/config.yml`
+selects the active module backend (`yaml` or `json`); module paths use `.yml` or
+`.json` accordingly. Every runtime configuration document declares
+`config-version: 1.0` at the root; `plugin.yml` is the only exception.
 
 ## Minimal host configuration
 

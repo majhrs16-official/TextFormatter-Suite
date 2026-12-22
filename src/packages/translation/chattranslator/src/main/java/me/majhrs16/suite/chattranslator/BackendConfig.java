@@ -6,22 +6,19 @@ import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslatorProvider;
 import me.majhrs16.suite.api.spi.TranslationException;
+import me.majhrs16.suite.storage.ConfigStorage;
 
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.LoaderOptions;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.ServiceLoader;
 
 /**
- * Carga la configuración de backends de traducción desde {@code chattranslator/translators/*.yml}.
+ * Carga la configuración de backends de traducción desde las claves lógicas
+ * {@code translators/<nombre>} del storage activo del módulo {@code chattranslator}.
  * <p>
  * Descubre proveedores vía {@link ServiceLoader} (SPI) y los registra en un {@link TranslatorManager}.
  * Este componente reemplaza a {@code TranslatorsConfig} del host, moviendo la responsabilidad
@@ -30,10 +27,8 @@ import java.util.ServiceLoader;
  */
 public final class BackendConfig {
 
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
-
     /**
-     * Host-facing registry for the standalone {@link #load(Path)} entry point.
+     * Host-facing registry for the standalone {@link #load(ConfigStorage)} entry point.
      * Module activators pass their providers explicitly and never scan the host
      * classpath.
      */
@@ -45,45 +40,33 @@ public final class BackendConfig {
     }
 
     /**
-     * Construye el manager desde {@code dir/config/chattranslator/translators/*.yml}.
-     * Solo se lee la ruta canónica; las rutas planas no se migran ni se usan
-     * como fallback.
+     * Construye el manager desde el storage del módulo {@code chattranslator}.
+     * Solo se lee la clave lógica {@code translators/*}; las rutas planas no se
+     * migran ni se usan como fallback.
      *
-     * @param dir directorio base del suite (ej. plugin data folder)
+     * @param storage storage del módulo
      * @return TranslatorManager poblado con proveedores activos
      */
-    public static TranslatorManager load(Path dir) {
-        return load(resolveTranslatorsDir(dir), ServiceLoaderRegistry.INSTANCE);
+    public static TranslatorManager load(ConfigStorage storage) {
+        return load(storage, ServiceLoaderRegistry.INSTANCE);
     }
 
     /**
      * Loads the configured backends using providers supplied by the runtime
      * instead of the static {@link ServiceLoader} registry.
      *
-     * @param dir       suite data directory
+     * @param storage   storage del módulo
      * @param providers translator providers visible to the calling module
      * @return populated manager
      */
-    public static TranslatorManager load(Path dir, Collection<TranslatorProvider> providers) {
-        return load(resolveTranslatorsDir(dir), registryOf(providers));
+    public static TranslatorManager load(ConfigStorage storage,
+                                         Collection<TranslatorProvider> providers) {
+        return load(storage, registryOf(providers));
     }
 
-    /**
-     * Loads {@code <configDir>/translators/*.yml} for a module-scoped
-     * configuration directory.
-     *
-     * @param configDir module configuration directory
-     * @param providers translator providers visible to the calling module
-     * @return populated manager
-     */
-    public static TranslatorManager loadFromConfigDir(Path configDir,
-                                                      Collection<TranslatorProvider> providers) {
-        return load(configDir.resolve("translators"), registryOf(providers));
-    }
-
-    private static TranslatorManager load(Path translatorsDir,
+    private static TranslatorManager load(ConfigStorage storage,
                                           Map<String, TranslatorProvider> registry) {
-        List<Provider> providers = readProviders(translatorsDir, registry);
+        List<Provider> providers = readProviders(storage, registry);
         TranslatorManager manager = new TranslatorManager();
 
         for (Provider p : providers) {
@@ -96,16 +79,11 @@ public final class BackendConfig {
 
     private static Map<String, TranslatorProvider> registryOf(
             Collection<TranslatorProvider> providers) {
-        Map<String, TranslatorProvider> registry = new java.util.HashMap<>();
+        Map<String, TranslatorProvider> registry = new HashMap<>();
         for (TranslatorProvider provider : providers) {
             registry.putIfAbsent(provider.name(), provider);
         }
         return registry;
-    }
-
-    /** @return la ruta canónica de {@code config/chattranslator/translators}. */
-    public static Path resolveTranslatorsDir(Path dir) {
-        return dir.resolve("config").resolve("chattranslator").resolve("translators");
     }
 
     /**
@@ -113,7 +91,7 @@ public final class BackendConfig {
      * Returns a map of provider name -> provider instance.
      */
     private static Map<String, TranslatorProvider> discoverProviders() {
-        Map<String, TranslatorProvider> registry = new java.util.HashMap<>();
+        Map<String, TranslatorProvider> registry = new HashMap<>();
         ServiceLoader<TranslatorProvider> loader = ServiceLoader.load(TranslatorProvider.class);
         for (TranslatorProvider provider : loader) {
             registry.put(provider.name(), provider);
@@ -121,47 +99,48 @@ public final class BackendConfig {
         return registry;
     }
 
-    private static List<Provider> readProviders(Path translatorsDir,
+    private static List<Provider> readProviders(ConfigStorage storage,
                                                 Map<String, TranslatorProvider> registry) {
-        if (!Files.isDirectory(translatorsDir)) {
+        if (!storage.hasDirectory("translators")) {
             return List.of();
         }
         List<Provider> found = new ArrayList<>();
-        try (var stream = Files.list(translatorsDir)) {
-            stream.filter(p -> p.toString().endsWith(".yml"))
-                .forEach(p -> readProvider(p, registry).ifPresent(found::add));
-        } catch (IOException ignored) {
-            return List.of();
+        for (String key : storage.keys("translators")) {
+            if (!isDirectTranslator(key)) {
+                continue;
+            }
+            readProvider(storage, key, registry).ifPresent(found::add);
         }
         return orderCanonical(found);
     }
 
-    private static java.util.Optional<Provider> readProvider(
-            Path file, Map<String, TranslatorProvider> registry) {
-        try {
-            Object root = YAML.load(Files.readString(file));
-            if (!(root instanceof Map)) {
-                return java.util.Optional.empty();
-            }
-            @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) root;
-            ConfigVersion.require(map, file);
+    private static boolean isDirectTranslator(String key) {
+        String prefix = "translators/";
+        return key.startsWith(prefix)
+                && key.indexOf('/', prefix.length()) < 0;
+    }
 
-            String kind = str(map.get("provider"), fileName(file));
+    private static Optional<Provider> readProvider(
+            ConfigStorage storage, String key, Map<String, TranslatorProvider> registry) {
+        try {
+            Map<String, Object> map = storage.read(key).asMap();
+            ConfigVersion.require(map, storage.moduleId() + "/" + key);
+
+            String kind = str(map.get("provider"), baseName(key));
             boolean active = bool(map.get("active"), false);
 
             TranslatorProvider spiProvider = registry.get(kind);
             if (spiProvider == null) {
                 // Unknown provider type - skip with warning
-                return java.util.Optional.empty();
+                return Optional.empty();
             }
 
-            // Build config map from YAML (all non-provider/active fields)
-            Map<String, Object> config = new java.util.HashMap<>();
+            // Build config map from document (all non-provider/active fields)
+            Map<String, Object> config = new HashMap<>();
             for (Map.Entry<String, Object> entry : map.entrySet()) {
-                String key = entry.getKey();
-                if (!"provider".equals(key) && !"active".equals(key)) {
-                    config.put(key, entry.getValue());
+                String field = entry.getKey();
+                if (!"provider".equals(field) && !"active".equals(field)) {
+                    config.put(field, entry.getValue());
                 }
             }
 
@@ -174,13 +153,13 @@ public final class BackendConfig {
                 }
             }
 
-            return java.util.Optional.of(new Provider(kind, active, settings));
+            return Optional.of(new Provider(kind, active, settings));
         } catch (ConfigVersionException e) {
             throw e;
-        } catch (IOException | RuntimeException e) {
-            // YAML malformado o provider desconocido: se ignora ese archivo,
-            // el resto de translators/*.yml sigue cargando.
-            return java.util.Optional.empty();
+        } catch (RuntimeException e) {
+            // Documento malformado o provider desconocido: se ignora ese archivo,
+            // el resto de translators/* sigue cargando.
+            return Optional.empty();
         }
     }
 
@@ -205,9 +184,9 @@ public final class BackendConfig {
         return def;
     }
 
-    private static String fileName(Path file) {
-        String n = file.getFileName().toString();
-        return n.substring(0, n.lastIndexOf('.'));
+    private static String baseName(String key) {
+        int slash = key.lastIndexOf('/');
+        return slash < 0 ? key : key.substring(slash + 1);
     }
 
     private record Provider(String kind, boolean active, Translator settings) {}

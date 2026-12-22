@@ -13,8 +13,11 @@ spans inside the `format` stage.
 
 - Entry point: `ChatTranslatorActivator`.
 - Package type: `PACKAGE` (`modulePackage` produces the distribution ZIP).
-- Configuration: `<data>/config/chattranslator/config.yml` and
-  `<data>/config/chattranslator/translators/*.yml`.
+- Configuration: module storage keys `config` and `translators/<provider>`
+  under `config/chattranslator/`; the active backend (`yaml` or `json`, see
+  `config/storage/config.yml`) decides the canonical file extension. Every
+  document declares `config-version: 1.0`; missing documents yield documented
+  defaults and malformed documents fail explicitly.
 - Providers: `gtranslate` and `ltranslate` are separate packages. They require
   `chattranslator` and publish `TranslatorProvider` in the `ServiceRegistry`.
 - Hot refresh: the activator subscribes to `ModuleActivatedEvent` and
@@ -31,7 +34,7 @@ spans inside the `format` stage.
 |-------|----------------|
 | `ChatTranslatorActivator` | Registers the facade/service, tracks resources and subscribes to lifecycle events |
 | `ChatTranslatorConfig` | Loads the facade configuration |
-| `BackendConfig` | Reads `config/chattranslator/translators/*.yml`, validates provider config and creates translators |
+| `BackendConfig` | Reads module keys `translators/<provider>` through `ConfigStorage`, validates provider config and creates translators |
 | `ChatTranslator` | Public facade used by the host |
 | `TranslationService` | Translation/detection service with caches and executor |
 

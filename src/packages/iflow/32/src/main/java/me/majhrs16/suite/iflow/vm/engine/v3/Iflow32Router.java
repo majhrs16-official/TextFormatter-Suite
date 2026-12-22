@@ -40,6 +40,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
+import me.majhrs16.suite.iflow.config.Iflow32Config;
 import me.majhrs16.suite.iflow.vm.execution.v3.CoreCountConfig;
 import me.majhrs16.suite.iflow.vm.execution.v3.ExecutionQuantum;
 import me.majhrs16.suite.iflow.vm.execution.v3.ExecutionReport;
@@ -56,6 +57,7 @@ import me.majhrs16.suite.iflow.vm.memory.v3.HostMailbox;
 import me.majhrs16.suite.iflow.vm.memory.v3.MachineMemory;
 import me.majhrs16.suite.iflow.vm.rom.RomImage;
 import me.majhrs16.suite.iflow.vm.rom.RomParser;
+import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.iflow.vm.rom.RomProgram;
 
 /**
@@ -135,6 +137,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
     private static final int MAX_ACK_SLICES = 10_000;
 
     private final Path configDir;
+    private final ConfigStorage configStorage;
     private final ChannelRegistry channels;
     private final PermissionChecker permissions;
     private final PluginLogger logger;
@@ -165,11 +168,13 @@ public final class Iflow32Router implements Router, AutoCloseable {
     private volatile boolean closed;
 
     public Iflow32Router(Path configDir,
+                         ConfigStorage configStorage,
                          ChannelRegistry channels,
                          PermissionChecker permissions,
                          PluginLogger logger) {
         this.configDir = Objects.requireNonNull(configDir, "configDir")
                 .toAbsolutePath().normalize();
+        this.configStorage = Objects.requireNonNull(configStorage, "configStorage");
         this.channels = Objects.requireNonNull(channels, "channels");
         this.permissions = Objects.requireNonNull(permissions, "permissions");
         this.logger = Objects.requireNonNull(logger, "logger");
@@ -641,10 +646,12 @@ public final class Iflow32Router implements Router, AutoCloseable {
 
     private void load() {
         try {
-            this.coreCount = CoreCountConfig.load(configDir);
-            this.watchdog = WatchdogConfig.load(configDir, logger::warn);
+            Iflow32Config config = Iflow32Config.load(configStorage, logger::warn);
+            this.coreCount = config.coreCount();
+            this.watchdog = config.watchdog();
         } catch (RuntimeException failure) {
-            unavailable("invalid configuration in " + configDir + ": " + message(failure));
+            unavailable("invalid configuration in " + configStorage.moduleId()
+                    + "/config: " + message(failure));
             return;
         }
         Path file = configDir.resolve(POLICY_FILE);

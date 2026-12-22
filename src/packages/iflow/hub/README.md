@@ -13,10 +13,11 @@ diagnóstico, `IflowHub`.
 
 ## Configuración
 
-Archivo canónico:
+Clave lógica `config` del módulo `iflow`; el backend activo decide la
+extensión canónica:
 
 ```text
-<data>/config/iflow/config.yml
+<data>/config/iflow/config.yml | config.json
 ```
 
 ```yaml
@@ -24,8 +25,9 @@ engine: iflow-firewall        # iflow-firewall | iflow-16 | iflow-32 | iflow-was
 fallback-on-unavailable: true # usa el backend disponible según la prioridad explícita
 ```
 
-Solo se aceptan los nombres canónicos. Si el archivo falta o es inválido se
-usan `iflow-firewall` y `fallback-on-unavailable: true`.
+Solo se aceptan los nombres canónicos. Si el documento falta o es ilegible se
+usan `iflow-firewall` y `fallback-on-unavailable: true`; un documento presente
+sin `config-version: 1.0` falla de forma explícita.
 
 Las rutas `config/manager/iflow/config.yml` y `manager/config/iflow/config.yml`
 son **incorrectas**. No son layouts legacy ni versiones alternativas; el
@@ -86,7 +88,7 @@ por mensaje a través del hub y conserva el fail-closed cuando no hay ninguno.
 
 Tests actuales:
 
-- `IflowConfigTest`: defaults, alias, YAML inválido y normalización.
+- `IflowConfigTest`: defaults, alias, documento inválido, backend JSON y normalización.
 - `IflowHubTest`: registro del hub, refresco por eventos, fallback con prioridad
   explícita, fallo cerrado, delegación al backend activo y `router(backend)`.
 - `RouteStageTest`: rate limit por emisión, decisión por destinatario, redirect

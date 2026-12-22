@@ -19,8 +19,9 @@ java {
 
 dependencies {
     implementation project(':src:core-api')
-    implementation 'org.yaml:snakeyaml:2.3'
+    implementation project(':src:storage-core')
 
+    testImplementation project(':src:storage')
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

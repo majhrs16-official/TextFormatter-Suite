@@ -7,6 +7,8 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Runtime activator of the {@code sync-http} package.
@@ -34,7 +36,11 @@ public final class SyncHttpActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) {
-        HttpConfig config = HttpConfig.loadFromConfigDir(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "sync-http requires the storage service"))
+                .module("sync-http");
+        HttpConfig config = HttpConfig.load(storage);
         if (!config.usable()) {
             context.logger().info("HTTP sync sink is not configured");
             return;

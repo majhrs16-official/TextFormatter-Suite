@@ -1,9 +1,11 @@
 package me.majhrs16.suite.presets;
 
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.LoaderOptions;
+import me.majhrs16.suite.api.config.ConfigVersion;
+import me.majhrs16.suite.api.config.ConfigVersionException;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
 import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.representer.Representer;
 
 import java.io.IOException;
@@ -18,16 +20,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PresetManager {
 
     private final Map<String, Preset> presets = new ConcurrentHashMap<>();
-    private final Path presetsDir;
-    private final Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
+    private final ConfigStorage storage;
 
-    public PresetManager(Path presetsDir) {
-        this.presetsDir = presetsDir.toAbsolutePath();
-        try {
-            Files.createDirectories(this.presetsDir);
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to create presets dir: " + presetsDir, e);
-        }
+    public PresetManager(ConfigStorage storage) {
+        this.storage = Objects.requireNonNull(storage, "storage");
         loadBuiltInPresets();
         loadCustomPresets();
     }
@@ -212,31 +208,32 @@ public final class PresetManager {
     }
 
     private void loadCustomPresets() {
-        if (!Files.exists(presetsDir)) {
+        for (String key : storage.keys()) {
+            if (key.contains("/")) {
+                continue;
+            }
+            String target = storage.moduleId() + "/" + key;
             try {
-                Files.createDirectories(presetsDir);
-            } catch (IOException e) {
-                return;
+                Optional<ConfigDocument> document = storage.readIfPresent(key);
+                if (document.isEmpty()) {
+                    continue;
+                }
+                Map<String, Object> map = new LinkedHashMap<>(document.get().asMap());
+                ConfigVersion.require(map, target);
+                Preset preset = parsePresetFromMap(map);
+                if (preset == null) {
+                    throw new IllegalArgumentException("invalid preset definition");
+                }
+                presets.put(preset.id(), preset);
+            } catch (RuntimeException e) {
+                if (e instanceof ConfigVersionException configFailure) {
+                    throw new IllegalStateException("Cannot load custom preset " + target
+                        + ": " + configFailure.getMessage(), configFailure);
+                }
+                throw new IllegalStateException("Cannot load custom preset " + target
+                    + ": " + e.getMessage(), e);
             }
         }
-
-        try (var stream = Files.list(presetsDir)) {
-            stream.filter(p -> p.toString().endsWith(".yml") || p.toString().endsWith(".yaml"))
-                .forEach(p -> {
-                    try {
-                        String content = Files.readString(p);
-                        Map<String, Object> map = (Map<String, Object>) yaml.load(content);
-                        if (map != null) {
-                            Preset preset = parsePresetFromMap(map);
-                            if (preset != null) {
-                                presets.put(preset.id(), preset);
-                            }
-                        }
-                    } catch (Exception e) {
-                        // Log error
-                    }
-                });
-        } catch (IOException ignored) {}
     }
 
     private Preset parsePresetFromMap(Map<String, Object> map) {
@@ -383,6 +380,7 @@ public final class PresetManager {
         if (preset == null) return;
 
         Map<String, Object> map = new LinkedHashMap<>();
+        map.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
         map.put("id", preset.id());
         map.put("name", preset.name());
         map.put("description", preset.description());

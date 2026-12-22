@@ -10,6 +10,7 @@ import me.majhrs16.suite.api.iflow.Router;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.SyncBus;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.iflow.vm.engine.v3.Iflow32Router;
 
 /**
@@ -49,8 +50,12 @@ public final class Iflow32Activator implements ModuleActivator {
         PermissionChecker permissions = context.services().find(PermissionChecker.class)
                 .orElse(PermissionChecker.ALLOW_ALL);
 
+        StorageService storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "iflow-32: StorageService is not available in the module context"));
         Iflow32Router router = new Iflow32Router(
-                context.configDir(), channels, permissions, context.logger());
+                context.configDir(), storage.module("iflow-32"),
+                channels, permissions, context.logger());
         // The sync bus may activate after this engine; resolve it on every call.
         router.syncBus(() -> context.services().find(SyncBus.class).orElse(null));
 

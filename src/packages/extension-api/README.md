@@ -26,6 +26,7 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `MessageDispatch`, `PermissionChecker`, `ActorDirectory`, `ChannelRegistry`, `TranslationService` |
+| `storage-core` | Compile | `ConfigStorage` for per-extension `config` documents |
 
 ---
 
@@ -43,7 +44,7 @@
 | Component | Role |
 |-----------|------|
 | `Extension` | Interface: `onEnable(ctx)`, `onDisable()`, `getMetadata()` |
-| `ExtensionContext` | Provides: neutral dispatch/permissions/actors, config, logger, channels, translation |
+| `ExtensionContext` | Provides: neutral dispatch/permissions/actors, storage-backed config, logger, channels, translation |
 | `ExtensionModule` | Base class that maps `Extension` onto `ModuleActivator` and builds `ExtensionContext` from `ModuleContext` |
 | `ExtensionMetadata` | Extension descriptor: id, version, dependencies |
 | `ExtensionConfig` | Per-extension configuration |
@@ -83,7 +84,7 @@ Extension active; stop() calls onDisable() and clears context state
 |-----------------|---------------|
 | Custom extension | Extend `ExtensionModule`, implement `Extension`, and declare the subclass in `META-INF/services/me.majhrs16.suite.api.runtime.ModuleActivator` |
 | Custom services | Use `ExtensionContext.dispatchMessage`, `permissions`, `actors`, `channels` |
-| Custom config | Define `ExtensionConfig` schema |
+| Custom config | Define `ExtensionConfig` schema; `loadConfig`/`saveConfig` use module storage key `config` with `config-version: 1.0` |
 
 ---
 

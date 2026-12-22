@@ -190,15 +190,16 @@ final class HostFixture {
             @Override public void debug(String m, Object... a) {}
         };
         ChannelConfig.LoadResult<ChannelRegistry> channelsResult;
+        TranslatorManager translators;
         try (StorageService storage = StorageBootstrap.open(configDir, storageLogger)) {
             channelsResult = ChannelConfig.load(storage.module("textformatter"));
+            translators = BackendConfig.load(storage.module("chattranslator"));
         }
         if (!channelsResult.isValid() && logger != null) {
             channelsResult.errors().forEach(error -> logger.error("Channel config error: " + error));
         }
         ChannelRegistry channels = channelsResult.config();
 
-        TranslatorManager translators = BackendConfig.load(configDir);
         TranslationService translation = new TranslationService(translators);
         IflowHub hub = Objects.requireNonNull(
                 hubFactory.apply(channels, translation), "hub");

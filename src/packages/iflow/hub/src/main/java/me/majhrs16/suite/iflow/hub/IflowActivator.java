@@ -11,6 +11,7 @@ import me.majhrs16.suite.api.runtime.ModuleActivatedEvent;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.runtime.ModuleDeactivatedEvent;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Runtime activator of the {@code iflow} hub package.
@@ -35,7 +36,10 @@ public final class IflowActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) {
-        IflowConfig config = IflowConfig.load(context.configDir(), context.logger());
+        StorageService storage = context.services().find(StorageService.class)
+            .orElseThrow(() -> new IllegalStateException(
+                "iflow: StorageService is not available in the module context"));
+        IflowConfig config = IflowConfig.load(storage.module("iflow"), context.logger());
         IflowBackendManager manager = new IflowBackendManager(context, config);
         manager.refresh();
 

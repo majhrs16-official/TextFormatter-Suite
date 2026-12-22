@@ -32,6 +32,8 @@ import me.majhrs16.suite.api.iflow.RouteOutcome;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * End-to-end routing tests of the {@code iflow-32} engine.
@@ -170,8 +172,7 @@ class Iflow32RouterTest {
     @Test
     void dispatchesThroughBusWorkersWhenSecondaryCoresExist() throws IOException {
         Path configDir = policyDir(temp.resolve("iflow-32-cores"));
-        Files.writeString(configDir.resolve("config.yml"),
-                "config-version: 1.0\ncore-count: 3\n");
+        writeConfig(configDir, "config-version: 1.0\ncore-count: 3\n");
         Iflow32Router router = newRouter(configDir);
         try {
             assertTrue(router.isAvailable(), router::lastError);
@@ -201,8 +202,7 @@ class Iflow32RouterTest {
     @Test
     void runsDistinctEventsInParallelAcrossSecondaryCores() throws Exception {
         Path configDir = policyDir(temp.resolve("iflow-32-parallel"));
-        Files.writeString(configDir.resolve("config.yml"),
-                "config-version: 1.0\ncore-count: 3\n");
+        writeConfig(configDir, "config-version: 1.0\ncore-count: 3\n");
 
         CountDownLatch permissionGate = new CountDownLatch(3);
         PermissionChecker gated = (actor, permission) -> {
@@ -221,7 +221,8 @@ class Iflow32RouterTest {
                         .build())
                 .build();
         Iflow32Router router = new Iflow32Router(
-                configDir, channels, gated, NoopLogger.INSTANCE);
+                configDir, storageFor(configDir).module("iflow-32"),
+                channels, gated, NoopLogger.INSTANCE);
         ExecutorService callers = Executors.newFixedThreadPool(3);
         try {
             assertTrue(router.isAvailable(), router::lastError);
@@ -364,8 +365,18 @@ class Iflow32RouterTest {
     }
 
     private Iflow32Router newRouter(Path configDir) {
-        return new Iflow32Router(configDir, ChannelRegistry.empty(),
-                PermissionChecker.ALLOW_ALL, NoopLogger.INSTANCE);
+        return new Iflow32Router(configDir, storageFor(configDir).module("iflow-32"),
+                ChannelRegistry.empty(), PermissionChecker.ALLOW_ALL, NoopLogger.INSTANCE);
+    }
+
+    private static StorageService storageFor(Path dataDir) {
+        return StorageBootstrap.open(dataDir, NoopLogger.INSTANCE);
+    }
+
+    private static void writeConfig(Path dataDir, String yaml) throws IOException {
+        Path file = dataDir.resolve("config/iflow-32/config.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, yaml);
     }
 
     private static Path policyDir(Path dir) throws IOException {

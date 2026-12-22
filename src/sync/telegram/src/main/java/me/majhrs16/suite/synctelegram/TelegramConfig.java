@@ -1,9 +1,8 @@
 package me.majhrs16.suite.synctelegram;
 
-import me.majhrs16.suite.synccommon.SyncConfigPaths;
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -23,27 +22,15 @@ public record TelegramConfig(boolean enabled, String token, long chatId) {
     }
 
     /**
-     * @param dataFolder carpeta de datos de la suite
-     * @return configuración con defaults si el archivo no existe o no es válido
+     * @param storage storage del módulo {@code sync-telegram}
+     * @return configuración con defaults si la clave no existe
      */
-    public static TelegramConfig load(Path dataFolder) {
-        return loadFile(SyncConfigPaths.telegram(dataFolder));
-    }
-
-    /**
-     * @param configDir carpeta privada del módulo ({@code config/sync-telegram})
-     * @return configuración con defaults si el archivo no existe o no es válido
-     */
-    public static TelegramConfig loadFromConfigDir(Path configDir) {
-        return loadFile(configDir.resolve("config.yml"));
-    }
-
-    private static TelegramConfig loadFile(Path file) {
-        Map<String, Object> map = SyncYaml.readMap(file);
+    public static TelegramConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new TelegramConfig(
-            SyncYaml.bool(map, "enabled", false),
-            SyncYaml.string(map, "token", ""),
-            SyncYaml.longValue(map, "chatId", 0L)
+            SyncConfig.bool(map, "enabled", false),
+            SyncConfig.string(map, "token", ""),
+            SyncConfig.longValue(map, "chatId", 0L)
         );
     }
 

@@ -33,6 +33,8 @@ import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.PluginLogger;
 import me.majhrs16.suite.iflow.Iflow32Activator;
 import me.majhrs16.suite.iflow.vm.engine.v3.Iflow32Router;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Real hub → {@code iflow-32} VM → {@code RouteOutcome} integration.
@@ -62,7 +64,9 @@ class Iflow32HubIntegrationTest {
             assertTrue(backend.isAvailable(), "policy.flow must load");
 
             Path hubDir = Files.createDirectories(temp.resolve("iflow"));
-            Files.writeString(hubDir.resolve("config.yml"), """
+            Path hubConfig = hubDir.resolve("config/iflow/config.yml");
+            Files.createDirectories(hubConfig.getParent());
+            Files.writeString(hubConfig, """
                     engine: iflow-32
                     fallback-on-unavailable: false
                     config-version: 1.0
@@ -119,10 +123,13 @@ class Iflow32HubIntegrationTest {
         private final SimpleRegistry services = new SimpleRegistry();
         private final SimpleEventBus events = new SimpleEventBus();
         private final SimpleResources resources = new SimpleResources();
+        private final StorageService storage;
 
         private FakeContext(Path configDir, String moduleId) {
             this.configDir = configDir;
             this.moduleId = moduleId;
+            this.storage = StorageBootstrap.open(configDir, logger());
+            services.register(StorageService.class, storage);
         }
 
         @Override public String moduleId() { return moduleId; }
@@ -137,7 +144,10 @@ class Iflow32HubIntegrationTest {
         @Override public PlatformInfo platform() {
             return new PlatformInfo("test", "1.0", "x86_64", "linux", 17);
         }
-        @Override public void close() { resources.releaseAll(); }
+        @Override public void close() {
+            resources.releaseAll();
+            storage.close();
+        }
     }
 
     private enum NoopLogger implements PluginLogger {

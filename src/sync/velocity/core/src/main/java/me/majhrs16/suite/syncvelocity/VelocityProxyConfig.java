@@ -1,12 +1,15 @@
 package me.majhrs16.suite.syncvelocity;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import me.majhrs16.suite.api.config.ConfigVersion;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
 
 /**
  * Strict configuration of the proxy role ({@code config/sync-velocity-proxy}).
@@ -30,16 +33,9 @@ public record VelocityProxyConfig(
 
     private static final long MIN_WINDOW_MARGIN_MILLIS = 60_000L;
 
-    public static VelocityProxyConfig loadFromConfigDir(Path configDir)
+    public static VelocityProxyConfig load(ConfigStorage storage)
             throws VelocityConfigException {
-        if (configDir == null) {
-            throw new VelocityConfigException("config directory is required");
-        }
-        return load(configDir.resolve("config.yml"));
-    }
-
-    public static VelocityProxyConfig load(Path file) throws VelocityConfigException {
-        Map<String, Object> root = VelocityConfigSupport.readRoot(file);
+        Map<String, Object> root = VelocityConfigSupport.readRoot(storage);
         Map<String, Object> fields = VelocityConfigSupport.fields(root,
             Set.of("config-version", "security", "handshake-timeout",
                 "world-query-timeout", "routes", "retry", "dedup", "results", "queues"),
@@ -91,6 +87,36 @@ public record VelocityProxyConfig(
         return new VelocityProxyConfig(security, handshake, worldQuery, routes, retry,
             dedupWindow, dedupMaxEntries, resultsWindow, resultsMaxEntries,
             inboundCapacity, outboundCapacity, reservationTimeout);
+    }
+
+    public static ConfigDocument defaultDocument() {
+        Map<String, Object> routes = new LinkedHashMap<>();
+        routes.put("chat.global", List.of(
+            Map.of("server", "survival", "world", "world_nether"),
+            Map.of("server", "creative")));
+        Map<String, Object> retry = new LinkedHashMap<>();
+        retry.put("window", "30s");
+        retry.put("max-attempts", 6);
+        retry.put("initial-delay", "250ms");
+        retry.put("max-delay", "4s");
+        retry.put("multiplier", 2.0);
+        Map<String, Object> queues = new LinkedHashMap<>();
+        queues.put("inbound-capacity", 4096);
+        queues.put("outbound-capacity", 10000);
+        queues.put("reservation-timeout", "2s");
+        Map<String, Object> document = new LinkedHashMap<>();
+        document.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
+        document.put("security", Map.of(
+            "secret-env", "TEXTFORMATTERSUITE_VELOCITY_SECRET",
+            "clock-skew", "2m"));
+        document.put("handshake-timeout", "5s");
+        document.put("world-query-timeout", "750ms");
+        document.put("routes", routes);
+        document.put("retry", retry);
+        document.put("dedup", Map.of("window", "10m", "max-entries", 100000));
+        document.put("results", Map.of("window", "10m", "max-entries", 100000));
+        document.put("queues", queues);
+        return ConfigDocument.of(document);
     }
 
     static VelocityRetryPolicy parseRetry(Object raw, String path)

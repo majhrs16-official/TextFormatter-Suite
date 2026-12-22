@@ -10,8 +10,8 @@
 - **Preset management** — `PresetManager` registers, retrieves, imports, exports and applies presets
 - **YAML import/export** — reads/writes preset files with SnakeYAML `SafeConstructor`
 - **Preset application** — `Preset.apply(PresetTarget)` converts every preset entry to neutral values and calls the target
-- **Canonical file target** — `FilePresetTarget` writes suite settings under `config/suite/` and module settings under `config/<module>/`, merging with existing YAML instead of replacing unrelated keys
-- **Runtime activation** — `PresetsActivator` creates the catalog in the module config directory and publishes `PresetManager` plus `PresetService` as scoped services
+- **Canonical file target** — `FilePresetTarget` writes host suite settings under `config/suite/` as YAML and module documents through each module's `ConfigStorage` (YAML or JSON per active backend), merging with existing documents instead of replacing unrelated keys
+- **Runtime activation** — `PresetsActivator` creates the catalog from the module `presets` storage keys and publishes `PresetManager` plus `PresetService` as scoped services
 - **Command integration** — `suite-runtime` exposes `presets list` and `presets apply <id>`; a successful application reloads the active modules
 - **Module descriptor** — `PresetsModule` declares the `presets` capability
 
@@ -33,8 +33,9 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `Channel`, `Formats`, `Language`, `SoundSpec` |
-| `snakeyaml` | Compile | YAML parsing/writing with `SafeConstructor` |
-| `kernel` | Test | Test fixtures |
+| `storage-core` | Compile | `ConfigStorage`/`StorageService` for module-owned preset documents |
+| `snakeyaml` | Compile | Host suite YAML and preset export with `SafeConstructor` |
+| `storage` / `kernel` | Test | Storage backends and test fixtures |
 | `junit-jupiter` | Test | Unit tests |
 
 The distribution is a `PACKAGE` with no package dependencies; `core-api` is provided by the runtime host.
@@ -43,7 +44,7 @@ The distribution is a `PACKAGE` with no package dependencies; `core-api` is prov
 
 ## 4. Consumers
 
-`suite-runtime` installs the distribution ZIP and activates `PresetsActivator`. The activator publishes both `PresetManager` and the neutral `PresetService` port; the latter selects a preset, calls `PresetManager.apply(id, new FilePresetTarget(suiteDir))`, and only after success invokes the runtime reload callback. The runtime resolves `PresetService` from the service registry, so it does not import the presets package. The built-in `presets` command passes the plugin data directory and `SuiteRuntime.reloadActiveModules()`; the target writes host settings to `config/suite/` and module settings to `config/`.
+`suite-runtime` installs the distribution ZIP and activates `PresetsActivator`. The activator publishes both `PresetManager` and the neutral `PresetService` port; the latter selects a preset, calls `PresetManager.apply(id, new FilePresetTarget(suiteDir, storage))`, and only after success invokes the runtime reload callback. The runtime resolves `PresetService` from the service registry, so it does not import the presets package. The built-in `presets` command passes the plugin data directory and `SuiteRuntime.reloadActiveModules()`; the target writes host settings to `config/suite/` and module settings to `config/`.
 
 ---
 
@@ -51,12 +52,12 @@ The distribution is a `PACKAGE` with no package dependencies; `core-api` is prov
 
 | Component | Role |
 |-----------|------|
-| `PresetManager` | Registry, built-in definitions, YAML import/export, `apply(id, target)` |
+| `PresetManager` | Registry, built-in definitions, storage-backed custom presets, YAML import/export, `apply(id, target)` |
 | `Preset` | Root preset model + nested `PresetConfig`, `PresetChannel`, `PresetTranslator`, `PresetSync`; `apply(PresetTarget)` |
 | `PresetTarget` | Neutral port implemented by a persistence adapter |
-| `FilePresetTarget` | Real file-backed target for `config/suite/` plus `config/<module>/` |
+| `FilePresetTarget` | Real target for host `config/suite/` plus module storage documents |
 | `PresetApplyException` | Explicit failure when a preset cannot be persisted or contains an unsupported sync type |
-| `DefaultPresetService` | Implements `api.spi.PresetService`; applies the catalog through `FilePresetTarget` and reloads only after success |
+| `DefaultPresetService` | Implements `api.spi.PresetService`; applies the catalog through `FilePresetTarget` with the runtime `StorageService` and reloads only after success |
 | `PresetsActivator` | `ModuleActivator`; creates the catalog and registers `PresetManager` plus `PresetService` |
 | `PresetsModule` | `Module` descriptor; provides the `presets` capability |
 
@@ -69,13 +70,17 @@ Preset YAML ──→ PresetManager.importFromYaml() ──→ Preset model
 Preset model ──→ PresetManager.exportToYaml() ──→ Preset YAML
 Built-in definitions ──→ PresetManager.getPreset(id)
 Preset ──→ Preset.apply(PresetTarget) ──→ config + channels + translators + sync
-FilePresetTarget ──→ config/suite/config.yml
-                 ──→ config/textformatter/channels/<channel>.yml
-                 ──→ config/chattranslator/translators/<provider>.yml
-                 ──→ config/sync-discord|sync-telegram|sync-http|sync-socket|sync-velocity-core/...
+FilePresetTarget ──→ config/suite/config.yml (host YAML)
+                 ──→ module storage keys:
+                     textformatter/channels/<channel>
+                     chattranslator/translators/<provider>
+                     sync-discord/config
+                     sync-telegram/config
+                     sync-http/config
+                     sync-socket/tcp | udp
 ```
 
-`Preset.apply` is a real application algorithm, not a placeholder. `FilePresetTarget` merges each patch into existing YAML, preserves unrelated keys and writes atomically. There is no inline expression engine; runtime routing remains in iFlow VM programs.
+`Preset.apply` is a real application algorithm, not a placeholder. `FilePresetTarget` merges each patch into existing host YAML or module documents through `ConfigStorage`, preserves unrelated keys, writes module documents atomically through the active backend and always includes `config-version: 1.0`. Custom preset documents under the `presets` module also require `config-version: 1.0`; an invalid one fails explicitly. Exported preset YAML includes `config-version: 1.0`. There is no inline expression engine; runtime routing remains in iFlow VM programs.
 
 Channel templates are persisted from `Formats.formatList()` (falling back to `textList()`), so the formatter consumes them as formats, not as literal texts.
 
@@ -110,8 +115,9 @@ Channel templates are persisted from `Formats.formatList()` (falling back to `te
 `./gradlew :src:presets:test` covers:
 
 - Built-in catalog, import/export and `apply` with a fake target
-- `FilePresetTarget` for config, channels, translators and every supported sync type
-- Merge semantics that preserve unrelated YAML keys
+- `FilePresetTarget` for config, channels, translators and every supported sync type, including host YAML and module JSON backend
+- Merge semantics that preserve unrelated keys
+- Explicit failure for invalid custom presets or missing `config-version`
 - Explicit rejection of unknown sync types and the retired velocity preset (configured by `sync-velocity-proxy`/`sync-velocity-client`, not by presets)
 - Channel templates written as formats
 - `PresetsActivator` publishing `PresetManager` and `PresetService` in the module scope

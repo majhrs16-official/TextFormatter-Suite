@@ -19,8 +19,9 @@ java {
 
 dependencies {
     implementation project(':src:core-api')
-    implementation 'org.yaml:snakeyaml:2.2'
+    implementation project(':src:storage-core')
 
+    testImplementation project(':src:storage')
     testImplementation project(':src:iflow-32')
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -78,7 +79,6 @@ tasks.named('check') { dependsOn 'jacocoTestCoverageVerification' }
 
 // F5 — distribution ZIP for the manager
 ext.moduleVersion = '1.0.0'
-ext.moduleDependencies = 'snakeyaml@>=2.2.0'
 apply from: rootProject.file('gradle/module-package.gradle')
 
 configurations.configureEach {

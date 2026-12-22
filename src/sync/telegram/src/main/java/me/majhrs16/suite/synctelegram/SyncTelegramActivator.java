@@ -7,6 +7,8 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.transport.HttpTransport;
 
 /**
@@ -35,7 +37,11 @@ public final class SyncTelegramActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) {
-        TelegramConfig config = TelegramConfig.loadFromConfigDir(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "sync-telegram requires the storage service"))
+                .module("sync-telegram");
+        TelegramConfig config = TelegramConfig.load(storage);
         if (!config.usable()) {
             context.logger().info("Telegram sync sink is not configured");
             return;

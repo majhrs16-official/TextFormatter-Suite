@@ -17,6 +17,8 @@ import me.majhrs16.suite.api.runtime.ModuleDeactivatedEvent;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslatorProvider;
 import me.majhrs16.suite.api.spi.TranslationService;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Runtime activator of the {@code chattranslator} package.
@@ -47,11 +49,14 @@ public final class ChatTranslatorActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) {
-        ChatTranslatorConfig.Config config =
-                ChatTranslatorConfig.loadFromConfigDir(context.configDir());
+        StorageService storageService = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "servicio storage no disponible; no se puede cargar chattranslator"));
+        ConfigStorage storage = storageService.module("chattranslator");
+        ChatTranslatorConfig.Config config = ChatTranslatorConfig.load(storage);
 
         TranslatorManager manager = new TranslatorManager();
-        refresh(manager, null, context);
+        refresh(manager, null, context, storage);
 
         TranslationService service = new TranslationService(manager);
         ChatTranslator translator = null;
@@ -61,9 +66,9 @@ public final class ChatTranslatorActivator implements ModuleActivator {
             translator = new ChatTranslator(manager, service, config);
 
             onActivated = context.events().subscribe(ModuleActivatedEvent.class,
-                    event -> refresh(manager, service, context));
+                    event -> refresh(manager, service, context, storage));
             onDeactivated = context.events().subscribe(ModuleDeactivatedEvent.class,
-                    event -> refresh(manager, service, context));
+                    event -> refresh(manager, service, context, storage));
 
             context.services().register(TranslatorManager.class, manager);
             context.services().register(TranslationService.class, service);
@@ -95,10 +100,9 @@ public final class ChatTranslatorActivator implements ModuleActivator {
     }
 
     private static void refresh(TranslatorManager manager, TranslationService service,
-                                ModuleContext context) {
+                                ModuleContext context, ConfigStorage storage) {
         try {
-            TranslatorManager refreshed = BackendConfig.loadFromConfigDir(
-                    context.configDir(), providers(context));
+            TranslatorManager refreshed = BackendConfig.load(storage, providers(context));
             manager.replaceAll(refreshed.providers());
             if (service != null) {
                 service.clearCaches();

@@ -1,18 +1,20 @@
 # sync-common — Shared Sync Configuration Utilities
 
-> **Purpose**: Dependency package with the YAML reader, configuration-path
-> resolver and neutral event-processing helpers shared by `sync-*` packages.
+> **Purpose**: Dependency package with the storage-backed configuration reader
+> and neutral event-processing helpers shared by `sync-*` packages.
 
 ---
 
 ## 1. Responsibilities
 
-- Read sync configuration files tolerantly: a missing, unreadable, empty or
-  non-map YAML file yields an empty map instead of throwing.
-- Coerce scalar YAML values (`string`, `bool`, `integer`, `longValue`) with
-  explicit fallbacks.
-- Resolve the canonical `config/sync-*/` paths; the flat `sync/*.yml` layout is
-  neither read nor migrated.
+- Read sync module configuration through `ConfigStorage`: a missing document
+  yields an empty map so the consumer applies its defaults; an invalid document
+  or one without `config-version: 1.0` fails explicitly.
+- Coerce scalar values (`string`, `bool`, `integer`, `longValue`,
+  `doubleValue`, `stringList`, `duration`) with explicit fallbacks.
+- Resolve keys relative to each sync module's `ConfigStorage` view (for
+  example `config`, or `tcp`/`udp` for `sync-socket`); the active storage
+  backend decides between YAML and JSON and no module reads the other format.
 - Provide the platform-neutral event helpers used by `sync-bukkit` and
   `sync-fabric`: channel selection, translation gating, `Message` construction
   and dispatch.
@@ -45,7 +47,7 @@
 | Dependency | Type | Reason |
 |------------|------|--------|
 | `core-api` | Compile | `Message`, `ChannelRegistry`, `MessageDispatch`, `ActorDirectory`, `SyncSink`, `SyncSurface` |
-| `snakeyaml` | Compile | Safe YAML parsing |
+| `storage-core` | Compile | `ConfigStorage`, `ConfigDocument` and `ConfigVersion` contract |
 | JDK | Compile | `Path`, `Files` |
 
 It is distributed as a `DEPENDENCY` package, so the manager installs its JAR in
@@ -60,9 +62,11 @@ declared dependency scope.
 |----------|-------|
 | `sync-bus` | No longer uses it directly; kept as the shared package for sinks |
 | `sync-discord` | `DiscordConfig` |
+| `sync-http` | `HttpConfig` |
 | `sync-socket` | `SocketConfig` |
 | `sync-telegram` | `TelegramConfig` |
 | `sync-websocket` | `WebSocketSyncConfig` |
+| `observability` | `ObservabilityConfig` |
 | `sync-bukkit` | `SyncEventProcessor`, `EventRules`, `ChannelSelector`, `LocalSyncSink`, `LocalEnvironment` |
 | `sync-fabric` | `SyncEventProcessor`, `EventRules`, `ChannelSelector`, `LocalSyncSink`, `LocalEnvironment` |
 
@@ -72,8 +76,7 @@ declared dependency scope.
 
 | Component | Role |
 |-----------|------|
-| `SyncYaml` | Tolerant YAML reader and scalar coercion helpers |
-| `SyncConfigPaths` | Canonical `config/sync-*/` path resolution |
+| `SyncConfig` | Storage-backed document read and scalar coercion helpers |
 | `ChannelSelector` | Chooses the first permitted `CHAT` channel, with `chat` fallback |
 | `EventRules` | Conventional event channels and `off` translation gating |
 | `EventMessages` | Builds neutral `Message` values for chat and typed events |
@@ -91,9 +94,8 @@ declared dependency scope.
 ./gradlew :src:sync-common:test
 ```
 
-`SyncYamlTest` covers missing/scalar/invalid YAML and scalar coercion.
-`SyncConfigPathsTest` covers canonical paths and that the flat `sync/` layout is
-ignored.
+`SyncConfigTest` covers missing documents, empty defaults, scalar coercion,
+missing/invalid `config-version`, malformed documents and JSON-backend reads.
 `SyncEventProcessorTest` covers chat fan-out, console copy, `off` translation,
 channel fallback and typed-event gating.
 `LocalSyncSinkTest` covers the full surface, the LCM, `Principal.Official` denial,

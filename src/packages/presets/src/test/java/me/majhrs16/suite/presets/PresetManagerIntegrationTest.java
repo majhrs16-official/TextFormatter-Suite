@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,16 +28,25 @@ class PresetManagerIntegrationTest {
     Path tempDir;
 
     private PresetManager presetManager;
+    private StorageService storage;
 
     @BeforeEach
     void setUp() {
-        Path presetsDir = tempDir.resolve("presets");
-        presetManager = new PresetManager(presetsDir);
+        storage = StorageBootstrap.open(tempDir, new me.majhrs16.suite.api.spi.PluginLogger() {
+            @Override public void info(String message, Object... args) { }
+            @Override public void warn(String message, Object... args) { }
+            @Override public void error(String message, Object... args) { }
+            @Override public void error(String message, Throwable throwable) { }
+            @Override public void debug(String message, Object... args) { }
+        });
+        presetManager = new PresetManager(storage.module("presets"));
     }
 
     @AfterEach
     void tearDown() {
-        // No cleanup needed, temp dir is auto-cleaned
+        if (storage != null) {
+            storage.close();
+        }
     }
 
     @Test
@@ -81,7 +92,7 @@ class PresetManagerIntegrationTest {
     @Test
     @DisplayName("carga preset personalizado desde YAML")
     void loadsCustomPresetFromYaml() throws IOException {
-        Path presetsDir = tempDir.resolve("presets");
+        Path presetsDir = tempDir.resolve("config/presets");
         Files.createDirectories(presetsDir);
         
         String yamlContent = """
@@ -131,10 +142,10 @@ class PresetManagerIntegrationTest {
                   path: "/hook"
             """;
         
-        Files.writeString(presetsDir.resolve("custom-test.yml"), yamlContent);
+        Files.writeString(presetsDir.resolve("custom-test.yml"), yamlContent + "\nconfig-version: 1.0\n");
         
         // Create new manager to load the custom preset
-        PresetManager newManager = new PresetManager(presetsDir);
+        PresetManager newManager = new PresetManager(storage.module("presets"));
         
         Optional<Preset> custom = newManager.get("custom-test");
         assertThat(custom).isPresent();
@@ -160,7 +171,7 @@ class PresetManagerIntegrationTest {
         assertThat(outputFile).exists();
         
         String content = Files.readString(outputFile);
-        assertThat(content).contains("id: standard");
+        assertThat(content).contains("config-version: '1.0'").contains("id: standard");
         assertThat(content).contains("name: Standard");
         assertThat(content).contains("channels:");
         assertThat(content).contains("translators:");

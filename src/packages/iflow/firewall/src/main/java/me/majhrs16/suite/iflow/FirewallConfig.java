@@ -2,99 +2,71 @@ package me.majhrs16.suite.iflow;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.config.ConfigVersionException;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageException;
 
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * Carga y valida {@code config/iflow-firewall/rules.yml}.
+ * Carga y valida la clave {@code rules} del almacenamiento del módulo
+ * {@code iflow-firewall}.
  *
- * <p>El módulo es el dueño del archivo: el host delega aquí la validación y el
- * editor web consume el mismo grafo. La carga es tolerante: nunca lanza por
+ * <p>El módulo es el dueño del documento: el host delega aquí la validación y
+ * el editor web consume el mismo grafo. La carga es tolerante: nunca lanza por
  * contenido inválido, acumula incidencias y descarta los elementos que no
- * puede modelar.</p>
+ * puede modelar. El backend activo decide si el archivo canónico es YAML o
+ * JSON.</p>
  */
 public final class FirewallConfig {
 
-    private static final Yaml YAML = new Yaml(new SafeConstructor(new LoaderOptions()));
-
-    private final Path source;
+    private final String source;
     private final RuleGraph graph;
     private final List<FirewallIssue> issues;
 
-    private FirewallConfig(Path source, RuleGraph graph, List<FirewallIssue> issues) {
+    private FirewallConfig(String source, RuleGraph graph, List<FirewallIssue> issues) {
         this.source = source;
         this.graph = graph;
         this.issues = List.copyOf(issues);
     }
 
-    /** @return archivo canónico, exista o no. */
-    public static Path canonicalRulesFile(Path dataFolder) {
-        return Objects.requireNonNull(dataFolder, "dataFolder")
-            .resolve("config").resolve("iflow-firewall").resolve("rules.yml");
-    }
-
     /**
-     * Resuelve el archivo canónico, exista o no.
+     * Carga el grafo y sus incidencias desde la clave {@code rules} del módulo.
      *
-     * @param dataFolder carpeta de datos de la suite
-     * @return ruta a leer o crear
+     * @param storage almacenamiento del módulo {@code iflow-firewall}
+     * @return configuración con defaults si el documento no existe o es inválido
      */
-    public static Path rulesFile(Path dataFolder) {
-        return canonicalRulesFile(dataFolder);
-    }
-
-    /**
-     * Carga el grafo y sus incidencias.
-     *
-     * @param dataFolder carpeta de datos de la suite
-     * @return configuración con defaults si el archivo no existe o es inválido
-     */
-    public static FirewallConfig load(Path dataFolder) {
-        Path file = rulesFile(dataFolder);
-        if (!Files.isRegularFile(file)) {
-            return new FirewallConfig(file, RuleGraph.empty(), List.of(new FirewallIssue(
+    public static FirewallConfig load(ConfigStorage storage) {
+        Objects.requireNonNull(storage, "storage");
+        String source = storage.moduleId() + "/rules";
+        Optional<ConfigDocument> document;
+        try {
+            document = storage.readIfPresent("rules");
+        } catch (StorageException exception) {
+            return error(source, "error parseando YAML: " + exception.getMessage());
+        }
+        if (document.isEmpty()) {
+            return new FirewallConfig(source, RuleGraph.empty(), List.of(new FirewallIssue(
                 FirewallIssue.Level.INFO,
                 "rules.yml",
                 "rules.yml no existe; iFlow usará default-accept"
             )));
         }
 
-        Object root;
+        Map<String, Object> map = document.get().asMap();
         try {
-            root = YAML.load(Files.readString(file));
-        } catch (IOException | RuntimeException exception) {
-            return error(file, "error parseando YAML: " + exception.getMessage());
-        }
-
-        if (!(root instanceof Map<?, ?> raw)) {
-            return new FirewallConfig(file, RuleGraph.empty(), List.of(new FirewallIssue(
-                FirewallIssue.Level.ERROR,
-                "rules.yml",
-                "YAML inválido: raíz debe ser un mapa"
-            )));
-        }
-
-        @SuppressWarnings("unchecked")
-        Map<String, Object> map = (Map<String, Object>) raw;
-        try {
-            ConfigVersion.require(map, file);
+            ConfigVersion.require(map, source);
         } catch (ConfigVersionException exception) {
-            return error(file, exception.detail());
+            return error(source, exception.detail());
         }
         if (map.get("rules") instanceof List<?>) {
-            return ruleListFile(file);
+            return ruleListFile(source);
         }
         List<FirewallIssue> issues = new ArrayList<>();
 
@@ -104,11 +76,11 @@ public final class FirewallConfig {
         List<RuleGraph.Node> nodes = parseNodes(map, issues);
         List<RuleGraph.Edge> edges = parseEdges(map, issues);
 
-        return new FirewallConfig(file, new RuleGraph(maxSteps, dedupFanout, priority, nodes, edges), issues);
+        return new FirewallConfig(source, new RuleGraph(maxSteps, dedupFanout, priority, nodes, edges), issues);
     }
 
-    private static FirewallConfig error(Path file, String message) {
-        return new FirewallConfig(file, RuleGraph.empty(), List.of(new FirewallIssue(
+    private static FirewallConfig error(String source, String message) {
+        return new FirewallConfig(source, RuleGraph.empty(), List.of(new FirewallIssue(
             FirewallIssue.Level.ERROR,
             "rules.yml",
             message
@@ -119,8 +91,8 @@ public final class FirewallConfig {
      * Un mapa con {@code rules:} contiene reglas ejecutables, no el grafo del
      * editor. Se acepta sin modelarlo; {@link RuleConfigLoader} las valida.
      */
-    private static FirewallConfig ruleListFile(Path file) {
-        return new FirewallConfig(file, RuleGraph.empty(), List.of(new FirewallIssue(
+    private static FirewallConfig ruleListFile(String source) {
+        return new FirewallConfig(source, RuleGraph.empty(), List.of(new FirewallIssue(
             FirewallIssue.Level.INFO,
             "rules.yml",
             "rules.yml contiene una lista de reglas; no es un grafo del editor"
@@ -295,8 +267,8 @@ public final class FirewallConfig {
         return edges;
     }
 
-    /** @return archivo del que se cargó (o se cargaría) el grafo. */
-    public Path source() {
+    /** @return clave lógica del módulo desde la que se cargó el grafo. */
+    public String source() {
         return source;
     }
 

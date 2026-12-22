@@ -10,6 +10,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
+import org.junit.jupiter.api.AfterEach;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -18,6 +23,28 @@ class RuleConfigLoaderTest {
 
     @TempDir
     Path dir;
+
+    private StorageService storage;
+
+    @AfterEach
+    void closeStorage() {
+        if (storage != null) {
+            storage.close();
+        }
+    }
+
+    private ConfigStorage module() {
+        if (storage == null) {
+            storage = StorageBootstrap.open(dir, new me.majhrs16.suite.api.spi.PluginLogger() {
+                @Override public void info(String message, Object... args) { }
+                @Override public void warn(String message, Object... args) { }
+                @Override public void error(String message, Object... args) { }
+                @Override public void error(String message, Throwable throwable) { }
+                @Override public void debug(String message, Object... args) { }
+            });
+        }
+        return storage.module("iflow-firewall");
+    }
 
     private Path canonical() throws Exception {
         Path file = dir.resolve("config/iflow-firewall/rules.yml");
@@ -31,7 +58,7 @@ class RuleConfigLoaderTest {
 
     @Test
     void missingFileYieldsEmptyRuleSet() {
-        assertTrue(RuleConfigLoader.loadRules(dir, null).isEmpty());
+        assertTrue(RuleConfigLoader.loadRules(module(), null).isEmpty());
     }
 
     @Test
@@ -56,7 +83,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        List<Rule> rules = RuleConfigLoader.loadRules(dir, null);
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
 
         assertEquals(2, rules.size());
         Rule first = rules.get(0);
@@ -81,7 +108,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        List<Rule> rules = RuleConfigLoader.loadRules(dir, null);
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
 
         assertEquals(1, rules.size());
         assertEquals(PolicyTarget.REJECT, rules.get(0).target());
@@ -99,7 +126,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        assertTrue(RuleConfigLoader.loadRules(dir, null).isEmpty());
+        assertTrue(RuleConfigLoader.loadRules(module(), null).isEmpty());
     }
 
     @Test
@@ -119,7 +146,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        List<Rule> rules = RuleConfigLoader.loadRules(dir, null);
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
 
         assertEquals(1, rules.size());
         assertEquals("canonical", rules.get(0).id());
@@ -134,7 +161,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        assertTrue(RuleConfigLoader.loadRules(dir, null).isEmpty());
+        assertTrue(RuleConfigLoader.loadRules(module(), null).isEmpty());
     }
 
     @Test
@@ -145,7 +172,7 @@ class RuleConfigLoaderTest {
                 target: REJECT
             """);
 
-        assertTrue(RuleConfigLoader.loadRules(dir, null).isEmpty());
+        assertTrue(RuleConfigLoader.loadRules(module(), null).isEmpty());
     }
 
     @Test
@@ -159,7 +186,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        List<Rule> rules = RuleConfigLoader.loadRules(dir, null);
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
 
         assertEquals(1, rules.size());
         assertEquals("bueno", rules.get(0).id());
@@ -174,7 +201,7 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        assertTrue(RuleConfigLoader.loadRules(dir, null).isEmpty());
+        assertTrue(RuleConfigLoader.loadRules(module(), null).isEmpty());
     }
 
     @Test
@@ -187,14 +214,26 @@ class RuleConfigLoaderTest {
             config-version: 1.0
             """);
 
-        List<Rule> rules = RuleConfigLoader.loadRules(dir, null);
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
 
         assertEquals(1, rules.size());
         assertTrue(rules.get(0).transforms().isEmpty());
     }
 
     @Test
-    void canonicalPathIsTheWriteDestinationWhenNothingExists() {
-        assertEquals(dir.resolve("config/iflow-firewall/rules.yml"), RuleConfigLoader.rulesFile(dir));
+    void loadsJsonBackendIndependently() throws Exception {
+        Path bootstrap = dir.resolve("config/storage/config.yml");
+        Files.createDirectories(bootstrap.getParent());
+        Files.writeString(bootstrap, "backend: json\nconfig-version: 1.0\n");
+        Path file = dir.resolve("config/iflow-firewall/rules.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, """
+                {"rules":[{"id":"json-rule","target":"DROP"}],"config-version":"1.0"}
+                """);
+
+        List<Rule> rules = RuleConfigLoader.loadRules(module(), null);
+
+        assertEquals(1, rules.size());
+        assertEquals("json-rule", rules.get(0).id());
     }
 }

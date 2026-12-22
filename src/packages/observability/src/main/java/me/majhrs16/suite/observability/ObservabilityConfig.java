@@ -1,8 +1,8 @@
 package me.majhrs16.suite.observability;
 
-import me.majhrs16.suite.synccommon.SyncYaml;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.synccommon.SyncConfig;
 
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -22,15 +22,15 @@ public record ObservabilityConfig(boolean enabled, int metricsPort, String metri
     }
 
     /**
-     * @param configDir carpeta privada del módulo ({@code config/observability})
-     * @return configuración con defaults si el archivo no existe o no es válido
+     * @param storage storage del módulo {@code observability}
+     * @return configuración con defaults si la clave no existe
      */
-    public static ObservabilityConfig loadFromConfigDir(Path configDir) {
-        Map<String, Object> map = SyncYaml.readMap(configDir.resolve("config.yml"));
+    public static ObservabilityConfig load(ConfigStorage storage) {
+        Map<String, Object> map = SyncConfig.read(storage);
         return new ObservabilityConfig(
-            SyncYaml.bool(map, "enabled", true),
-            SyncYaml.integer(map, "metricsPort", DEFAULT_PORT),
-            SyncYaml.string(map, "metricsBind", DEFAULT_BIND)
+            SyncConfig.bool(map, "enabled", true),
+            SyncConfig.integer(map, "metricsPort", DEFAULT_PORT),
+            SyncConfig.string(map, "metricsBind", DEFAULT_BIND)
         );
     }
 

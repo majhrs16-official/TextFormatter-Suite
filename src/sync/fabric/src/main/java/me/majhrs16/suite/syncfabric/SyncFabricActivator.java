@@ -1,10 +1,5 @@
 package me.majhrs16.suite.syncfabric;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import me.majhrs16.suite.api.Capability;
 import me.majhrs16.suite.api.ModuleDescriptor;
@@ -21,6 +16,8 @@ import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
 import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.synccommon.LocalSyncSink;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
 
@@ -69,8 +66,11 @@ public final class SyncFabricActivator implements ModuleActivator {
         context.services().register(InWorldHandler.class, inWorld);
         context.services().register(InWorldService.class, inWorld);
 
-        copyDefaultConfig(context.configDir());
-        SyncFabricConfig config = SyncFabricConfig.loadFromConfigDir(context.configDir());
+        ConfigStorage storage = required(context, StorageService.class).module("sync-fabric");
+        if (!storage.exists("config")) {
+            storage.write("config", SyncFabricConfig.defaultDocument());
+        }
+        SyncFabricConfig config = SyncFabricConfig.load(storage);
         if (!config.enabled()) {
             context.logger().info("sync-fabric is disabled by configuration");
             return;
@@ -155,21 +155,4 @@ public final class SyncFabricActivator implements ModuleActivator {
                 });
     }
 
-    private static void copyDefaultConfig(Path configDir) throws IOException {
-        Files.createDirectories(configDir);
-        Path target = configDir.resolve("config.yml");
-        if (Files.exists(target)) {
-            return;
-        }
-        try (InputStream input = SyncFabricActivator.class.getResourceAsStream("/defaults/config.yml")) {
-            if (input == null) {
-                return;
-            }
-            try {
-                Files.copy(input, target);
-            } catch (FileAlreadyExistsException ignored) {
-                // Another activation won the race; keep the existing file.
-            }
-        }
-    }
 }

@@ -25,6 +25,8 @@ dependencies {
 
     // W3.5 parity: the reference v3 engine is a test-only dependency.
     testImplementation project(':src:iflow-32')
+    testImplementation project(':src:storage-core')
+    testImplementation project(':src:storage')
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'

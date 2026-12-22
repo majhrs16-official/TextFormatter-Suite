@@ -11,6 +11,7 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
 import me.majhrs16.suite.api.spi.TranslationService;
+import me.majhrs16.suite.storage.StorageService;
 
 /**
  * Runtime activator of the legacy {@code iflow-firewall} package.
@@ -52,8 +53,11 @@ public final class IflowFirewallActivator implements ModuleActivator {
         RuleExpressionEvaluator evaluator =
                 new RuleExpressionEvaluator(placeholders, translation, context.logger());
         DefaultRouter router = new DefaultRouter(channels, permissions, evaluator);
-        router.setRules(RuleConfigLoader.loadRulesFromConfigDir(
-                context.configDir(), context.logger()));
+        StorageService storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "iflow-firewall: StorageService is not available in the module context"));
+        router.setRules(RuleConfigLoader.loadRules(
+                storage.module("iflow-firewall"), context.logger()));
 
         context.services().register(Router.class, router);
         context.services().register(DefaultRouter.class, router);

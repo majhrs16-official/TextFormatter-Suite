@@ -75,23 +75,23 @@ TextFormatter Suite
 | `core-api` | Core interfaces, SPI, domain types and cross-package contracts (Module, Actor, Channel, ChannelRegistry, Router, TranslationService, SyncSink, MessageRenderer, CommandRegistry, etc.) | — | **All modules** |
 | `kernel` | Module discovery, dependency graph, loading, SPI resolution | `core-api` | `suite-runtime`, `manager-core`, test fixtures |
 | `textformatter` | Template rendering (MiniMessage), placeholders | `core-api` | `host`, `host-bukkit`, `host-fabric` |
-| `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde `config/iflow/config.yml` | `core-api`, `snakeyaml` | `suite-runtime`, `host-bukkit`, `host-fabric` |
+| `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde la clave `config` del módulo vía `ConfigStorage` | `core-api`, `storage-core` | `suite-runtime`, `host-bukkit`, `host-fabric` |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `core-api`, `logger` (dependency package) | `iflow` (backend), `host` legacy |
-| `iflow-32` | Núcleo VM de 32 bits: ROM `FLOWROM` v4 (BIOS XIP separado, ADR-047), ISA v3, MMU paginada, bus MMIO, dispositivos y `HOST` v3; publica `IflowBackend`/`Router` en el hub | `core-api`, `logger` | `iflow` (backend), `suite-runtime` |
+| `iflow-32` | Núcleo VM de 32 bits: ROM `FLOWROM` v4 (BIOS XIP separado, ADR-047), ISA v3, MMU paginada, bus MMIO, dispositivos y `HOST` v3; configuración por `ConfigStorage` en capa de integración; publica `IflowBackend`/`Router` en el hub | `core-api`, `storage-core`, `logger` | `iflow` (backend), `suite-runtime` |
 | `iflow-wasm` | Motor WebAssembly (`.wasm`) con Chicory; contrato v3, `WasmPolicyRouter`, SHA-256 obligatorio y hot-reload; publica `IflowBackend` | `core-api`, `com.dylibso.chicory:runtime` | `iflow` (backend), `host` legacy |
-| `iflow-firewall` | Motor de reglas SpEL legacy restaurado desde `933bdd3^` (`DefaultRouter`, `RuleExpressionEvaluator`, `Rule`, `TransformOp`) + validador del grafo del editor | `core-api`, `spring-expression`, `jackson`, `snakeyaml` | `iflow` (backend), `host` legacy, web editor |
+| `iflow-firewall` | Motor de reglas SpEL legacy restaurado desde `933bdd3^` (`DefaultRouter`, `RuleExpressionEvaluator`, `Rule`, `TransformOp`) + validador del grafo del editor | `core-api`, `storage-core`, `spring-expression`, `jackson` | `iflow` (backend), `host` legacy, web editor |
 | `coretranslator` | Expansión PlaceholderAPI legacy `%cot_*`; Bukkit-only, *deprecated*, mantenida | `core-api`, Paper API, PlaceholderAPI | `host-bukkit` (instalado por el Manager) |
 | `host` | Neutral pipeline engine (`PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`) and config loading; feature-free | `core-api`, `core-render`, `snakeyaml`, `gson` | `suite-runtime` |
 | `messages` | Message catalog (serialized message formats) | — | `host`, `host-bukkit`, `host-fabric` |
 | `transport` | Transport abstraction (Transport, HttpTransport, MessageCodec) | `core-api` | `sync-http`, `sync-socket`, `sync-discord`, `gtranslate`, `ltranslate` |
 | `gtranslate` | Google Translate API provider | `core-api`, `transport` | `host`, `host-bukkit`, `host-fabric` |
 | `ltranslate` | LibreTranslate API provider | `core-api`, `transport` | `host`, `host-bukkit`, `host-fabric` |
-| `observability` | Prometheus metrics and health checks (HTTP `/metrics`/`/health`) | `core-api`, `sync-common`, Prometheus | `host-bukkit`, `host-fabric` |
-| `presets` | Preset catalog, YAML import/export and canonical file persistence (no execution engine) | `core-api`, `snakeyaml` | `suite-runtime` (paquete `PACKAGE`; comandos `presets list/apply`) |
+| `observability` | Prometheus metrics and health checks (HTTP `/metrics`/`/health`) | `core-api`, `storage-core`, Prometheus | `host-bukkit`, `host-fabric` |
+| `presets` | Preset catalog, YAML import/export and storage-backed canonical persistence (no execution engine) | `core-api`, `storage-core`, `snakeyaml` | `suite-runtime` (paquete `PACKAGE`; comandos `presets list/apply`) |
 | `manager-spi` | Package metadata, manifests, versions and repository config | `core-api` | `manager-core`, `manager-apt`, `suite-runtime`, hosts |
 | `manager-core` | Package installer, local package database, durable journal, versioned layout | `core-api`, `manager-spi`, `kernel` | `manager-apt`, `suite-runtime` |
 | `manager-apt` | Repository manager, dependency resolver, stage-1 cache, batch installer/facade | `core-api`, `manager-spi`, `manager-core` | `suite-runtime` |
-| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionModule) | `core-api` | `example-extension`, `host-bukkit`, `host-fabric` |
+| `extension-api` | Extension system API (Extension, ExtensionContext, ExtensionModule) with `ConfigStorage`-backed per-extension config | `core-api`, `storage-core` | `example-extension`, `host-bukkit`, `host-fabric` |
 | `performance` | Hotspot detection, profiling, cache/memory optimization | `core-api` | `host-bukkit`, `host-fabric` |
 | `sync-http` | HTTP webhook sync sink | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
 | `sync-socket` | TCP/UDP sync sinks | `core-api`, `transport` | `host-bukkit`, `host-fabric` |
@@ -104,7 +104,7 @@ TextFormatter Suite
 | `sync-velocity-proxy` | Proxy federation role on `host-velocity`: strict config, routes, sessions, preflight, fan-out, ledger and retries | `core-api`, `sync-velocity-core` | `host-velocity` (Platform `velocity`) |
 | `sync-velocity-client` | Backend federation role: publishes neutral `velocity` sink, registration/catalog, multi-world dedup, local delivery and ACK/NACK | `core-api`, `sync-velocity-core` | `host-bukkit`, `host-fabric` |
 | `sync-bus` | Unified fan-out, deduplication, retries and sink lifecycle | `core-api` | `host-bukkit`, `host-fabric` |
-| `sync-common` | Shared YAML reader, config paths and neutral event helpers (`DEPENDENCY`) | `core-api`, `snakeyaml` | `sync-*`, `sync-bukkit`, `sync-fabric` |
+| `sync-common` | Shared storage-backed config reader, scalar coercion and neutral event helpers (`DEPENDENCY`) | `core-api`, `storage-core` | `sync-*`, `sync-bukkit`, `sync-fabric` |
 | `sync-bukkit` | Bukkit/Paper event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `spigot` | `core-api`, `sync-common`, Paper API | `host-bukkit` (instalado por el Manager) |
 | `sync-fabric` | Fabric event capture + in-world domain (signs, containers, books, WORLD/RADIUS, click/hover); `PACKAGE`, Platform `fabric` | `core-api`, `sync-common`, Fabric API/Minecraft | `host-fabric` (instalado por el Manager) |
 | `host-bukkit` | Bukkit/Paper bootstrap and platform ports | `core-api`, `core-render`, `suite-runtime`, Paper API | — (leaf) |

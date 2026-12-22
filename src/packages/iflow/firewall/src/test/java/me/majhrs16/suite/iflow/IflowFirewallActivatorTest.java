@@ -21,6 +21,8 @@ import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -41,17 +43,22 @@ class IflowFirewallActivatorTest {
                 .build());
         FakeResources resources = new FakeResources();
 
-        new IflowFirewallActivator().start(new FakeContext(tempDir, registry, resources));
+        FakeContext context = new FakeContext(tempDir, registry, resources);
+        StorageService storage = StorageBootstrap.open(tempDir, context.logger());
+        try (storage) {
+            registry.register(StorageService.class, storage);
+            new IflowFirewallActivator().start(context);
 
-        assertTrue(registry.find(Router.class).isPresent());
-        assertTrue(registry.find(DefaultRouter.class).isPresent());
-        IflowBackend backend = registry.find(IflowBackend.class).orElseThrow();
-        assertEquals("iflow-firewall", backend.name());
-        assertTrue(backend.isAvailable());
-        assertEquals(1, resources.tracked.size());
+            assertTrue(registry.find(Router.class).isPresent());
+            assertTrue(registry.find(DefaultRouter.class).isPresent());
+            IflowBackend backend = registry.find(IflowBackend.class).orElseThrow();
+            assertEquals("iflow-firewall", backend.name());
+            assertTrue(backend.isAvailable());
+            assertEquals(1, resources.tracked.size());
 
-        resources.releaseAll();
-        assertTrue(resources.isReleased());
+            resources.releaseAll();
+            assertTrue(resources.isReleased());
+        }
     }
 
     private static final class FakeRegistry implements ServiceRegistry {

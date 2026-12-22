@@ -1,8 +1,12 @@
 package me.majhrs16.suite.presets;
 
 import me.majhrs16.suite.api.channel.Channel;
+import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.message.Formats;
 import me.majhrs16.suite.api.message.SoundSpec;
+import me.majhrs16.suite.storage.ConfigDocument;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -26,10 +30,11 @@ import java.util.Objects;
  * Real file-backed {@link PresetTarget}.
  *
  * <p>Persists a preset into the canonical configuration layout of the suite:
- * suite settings under {@code config/suite/}, and module-owned files under
- * {@code config/<module>/}. Existing YAML keys that the preset does not
- * touch are preserved; a preset is a patch, not a full replacement of
- * unrelated configuration.</p>
+ * host suite settings under {@code config/suite/} stay YAML, while every
+ * module-owned document is read and written through its {@link ConfigStorage}
+ * view and the active backend. Existing keys that the preset does not touch
+ * are preserved; a preset is a patch, not a full replacement of unrelated
+ * configuration.</p>
  *
  * <p>The target does not reload the host. The caller that applies a preset must
  * reload the affected modules after {@link PresetManager#apply(String,
@@ -41,18 +46,18 @@ public final class FilePresetTarget implements PresetTarget {
     private static final Yaml WRITER = writer();
 
     private final Path suiteDir;
-    private final Path moduleConfigRoot;
+    private final StorageService storage;
 
     /**
      * @param suiteDir adapter data directory; host settings live under
-     *                 {@code config/suite/} and module settings under
-     *                 {@code config/<module>/}
+     *                 {@code config/suite/}
+     * @param storage  active module storage service for module-owned documents
      */
-    public FilePresetTarget(Path suiteDir) {
+    public FilePresetTarget(Path suiteDir, StorageService storage) {
         this.suiteDir = Objects.requireNonNull(suiteDir, "suiteDir")
             .toAbsolutePath()
             .normalize();
-        this.moduleConfigRoot = this.suiteDir.resolve("config");
+        this.storage = Objects.requireNonNull(storage, "storage");
     }
 
     @Override
@@ -64,6 +69,7 @@ public final class FilePresetTarget implements PresetTarget {
         putNested(patch, List.of("iflow", "engine", "parallel"), config.parallel());
         putNested(patch, List.of("sonido", "enabled"), config.soundEnabled());
         putNested(patch, List.of("chat", "claim-mode"), config.claimMode());
+        patch.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
         mergeWrite(suiteDir.resolve("config/suite/config.yml"), patch);
     }
 
@@ -93,8 +99,8 @@ public final class FilePresetTarget implements PresetTarget {
         }
         patch.put("sounds", sounds);
 
-        Path channelsDir = moduleConfigRoot.resolve("textformatter/channels");
-        mergeWrite(channelsDir.resolve(safeFileName(channel.name()) + ".yml"), patch);
+        mergeWrite(storage.module("textformatter"),
+            "channels/" + safeFileName(channel.name()), patch);
     }
 
     @Override
@@ -109,8 +115,8 @@ public final class FilePresetTarget implements PresetTarget {
             patch.put("max-concurrent", translator.maxConcurrent());
         }
 
-        Path translatorsDir = moduleConfigRoot.resolve("chattranslator/translators");
-        mergeWrite(translatorsDir.resolve(safeFileName(translator.provider()) + ".yml"), patch);
+        mergeWrite(storage.module("chattranslator"),
+            "translators/" + safeFileName(translator.provider()), patch);
     }
 
     @Override
@@ -138,7 +144,7 @@ public final class FilePresetTarget implements PresetTarget {
         copyIfPresent(patch, sync, "format", "format");
         copyIfPresent(patch, sync, "transport", "transport");
         copyIfPresent(patch, sync, "intents", "intents");
-        mergeWrite(moduleConfigRoot.resolve("sync-discord/config.yml"), patch);
+        mergeWrite(storage.module("sync-discord"), "config", patch);
     }
 
     private void applyTelegram(Preset.PresetSync sync) {
@@ -146,7 +152,7 @@ public final class FilePresetTarget implements PresetTarget {
         patch.put("enabled", sync.enabled());
         copyIfPresent(patch, sync, "token", "token");
         copyIfPresent(patch, sync, "chat-id", "chatId");
-        mergeWrite(moduleConfigRoot.resolve("sync-telegram/config.yml"), patch);
+        mergeWrite(storage.module("sync-telegram"), "config", patch);
     }
 
     private void applyHttp(Preset.PresetSync sync) {
@@ -158,18 +164,18 @@ public final class FilePresetTarget implements PresetTarget {
         copyIfPresent(patch, sync, "bind", "bind");
         copyIfPresent(patch, sync, "auth-token", "authToken");
         copyIfPresent(patch, sync, "hmac-secret", "hmacSecret");
-        mergeWrite(moduleConfigRoot.resolve("sync-http/config.yml"), patch);
+        mergeWrite(storage.module("sync-http"), "config", patch);
     }
 
     private void applySocket(Preset.PresetSync sync) {
         String protocol = sync.config().getOrDefault("protocol", "TCP").trim().toLowerCase(Locale.ROOT);
-        String file = "udp".equals(protocol) ? "udp.yml" : "tcp.yml";
+        String key = "udp".equals(protocol) ? "udp" : "tcp";
         Map<String, Object> patch = new LinkedHashMap<>();
         patch.put("enabled", sync.enabled());
         copyIfPresent(patch, sync, "host", "remoteHost");
         copyIfPresent(patch, sync, "outbound-port", "remotePort");
         copyIfPresent(patch, sync, "inbound-port", "localPort");
-        mergeWrite(moduleConfigRoot.resolve("sync-socket").resolve(file), patch);
+        mergeWrite(storage.module("sync-socket"), key, patch);
     }
 
     private static void copyIfPresent(Map<String, Object> target,
@@ -226,6 +232,25 @@ public final class FilePresetTarget implements PresetTarget {
         return safe;
     }
 
+    private static void mergeWrite(ConfigStorage storage, String key,
+                                   Map<String, Object> patch) {
+        String target = storage.moduleId() + "/" + key;
+        try {
+            Map<String, Object> root = storage.readIfPresent(key)
+                .map(document -> mutableCopy(document.asMap()))
+                .orElseGet(LinkedHashMap::new);
+            root.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
+            merge(root, patch);
+            root.put(ConfigVersion.KEY, ConfigVersion.EXPECTED);
+            storage.write(key, ConfigDocument.of(root));
+        } catch (RuntimeException e) {
+            if (e instanceof PresetApplyException presetFailure) {
+                throw presetFailure;
+            }
+            throw new PresetApplyException("could not persist preset to " + target, e);
+        }
+    }
+
     private static void mergeWrite(Path file, Map<String, Object> patch) {
         try {
             Map<String, Object> root = readMap(file);
@@ -234,6 +259,20 @@ public final class FilePresetTarget implements PresetTarget {
         } catch (IOException e) {
             throw new PresetApplyException("could not persist preset to " + file, e);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mutableCopy(Map<?, ?> source) {
+        Map<String, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            Object value = entry.getValue();
+            if (value instanceof Map<?, ?> map) {
+                copy.put((String) entry.getKey(), mutableCopy(map));
+            } else {
+                copy.put((String) entry.getKey(), value);
+            }
+        }
+        return copy;
     }
 
     @SuppressWarnings("unchecked")

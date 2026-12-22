@@ -6,6 +6,8 @@ import me.majhrs16.suite.api.SemVer;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.observability.health.HealthCheckRegistry;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageService;
 
 import java.io.IOException;
 
@@ -32,7 +34,11 @@ public final class ObservabilityActivator implements ModuleActivator {
 
     @Override
     public void start(ModuleContext context) {
-        ObservabilityConfig config = ObservabilityConfig.loadFromConfigDir(context.configDir());
+        ConfigStorage storage = context.services().find(StorageService.class)
+                .orElseThrow(() -> new IllegalStateException(
+                        "observability requires the storage service"))
+                .module("observability");
+        ObservabilityConfig config = ObservabilityConfig.load(storage);
 
         HealthCheckRegistry registry = new HealthCheckRegistry();
         Observability.registerDefaultChecks(registry);

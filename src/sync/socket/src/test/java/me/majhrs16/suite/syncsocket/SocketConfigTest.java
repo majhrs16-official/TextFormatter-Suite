@@ -6,13 +6,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.storage.ConfigStorage;
+import me.majhrs16.suite.storage.StorageBootstrap;
+import me.majhrs16.suite.storage.StorageService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class SocketConfigTest {
 
+    private static final PluginLogger LOGGER = new PluginLogger() {
+        @Override public void info(String message, Object... args) { }
+        @Override public void warn(String message, Object... args) { }
+        @Override public void error(String message, Object... args) { }
+        @Override public void error(String message, Throwable throwable) { }
+        @Override public void debug(String message, Object... args) { }
+    };
+
     @TempDir
     Path dir;
+
+    private StorageService storage;
+
+    @BeforeEach
+    void open() {
+        storage = StorageBootstrap.open(dir, LOGGER);
+    }
+
+    @AfterEach
+    void close() {
+        if (storage != null) {
+            storage.close();
+        }
+    }
+
+    private ConfigStorage module() {
+        return storage.module("sync-socket");
+    }
 
     private Path canonical(String name) throws Exception {
         Path file = dir.resolve("config/sync-socket/" + name + ".yml");
@@ -22,8 +55,8 @@ class SocketConfigTest {
 
     @Test
     void missingFilesYieldDisabledConfigs() {
-        SocketConfig tcp = SocketConfig.loadTcp(dir);
-        SocketConfig udp = SocketConfig.loadUdp(dir);
+        SocketConfig tcp = SocketConfig.loadTcp(module());
+        SocketConfig udp = SocketConfig.loadUdp(module());
 
         assertFalse(tcp.enabled());
         assertFalse(udp.enabled());
@@ -49,8 +82,8 @@ class SocketConfigTest {
             config-version: 1.0
             """);
 
-        SocketConfig tcp = SocketConfig.loadTcp(dir);
-        SocketConfig udp = SocketConfig.loadUdp(dir);
+        SocketConfig tcp = SocketConfig.loadTcp(module());
+        SocketConfig udp = SocketConfig.loadUdp(module());
 
         assertTrue(tcp.usable());
         assertEquals("10.0.0.1", tcp.remoteHost());
@@ -65,7 +98,7 @@ class SocketConfigTest {
     void enabledWithoutRemoteIsNotUsable() throws Exception {
         Files.writeString(canonical("tcp"), "enabled: true\nconfig-version: 1.0\n");
 
-        assertFalse(SocketConfig.loadTcp(dir).usable());
+        assertFalse(SocketConfig.loadTcp(module()).usable());
     }
 
     @Test
@@ -78,7 +111,7 @@ class SocketConfigTest {
             config-version: 1.0
             """);
 
-        SocketConfig config = SocketConfig.loadTcp(dir);
+        SocketConfig config = SocketConfig.loadTcp(module());
 
         assertFalse(config.usable());
         assertEquals(0, config.remotePort());
@@ -92,34 +125,9 @@ class SocketConfigTest {
         Files.writeString(legacy,
             "enabled: true\nremoteHost: legacy\nremotePort: 9090\nconfig-version: 1.0\n");
 
-        SocketConfig config = SocketConfig.loadTcp(dir);
+        SocketConfig config = SocketConfig.loadTcp(module());
 
         assertFalse(config.usable());
         assertEquals("", config.remoteHost());
-    }
-
-    @Test
-    void loadsTcpAndUdpFromTheModuleConfigDirectory() throws Exception {
-        Path configDir = dir.resolve("config/sync-socket");
-        Files.createDirectories(configDir);
-        Files.writeString(configDir.resolve("tcp.yml"), """
-            enabled: true
-            remoteHost: 10.0.0.1
-            remotePort: 7000
-            localPort: 0
-            config-version: 1.0
-            """);
-        Files.writeString(configDir.resolve("udp.yml"), """
-            enabled: true
-            remoteHost: 10.0.0.2
-            remotePort: 7001
-            localPort: 0
-            config-version: 1.0
-            """);
-
-        assertEquals(new SocketConfig(true, "10.0.0.1", 7000, 0),
-                SocketConfig.loadTcpFromConfigDir(configDir));
-        assertEquals(new SocketConfig(true, "10.0.0.2", 7001, 0),
-                SocketConfig.loadUdpFromConfigDir(configDir));
     }
 }
