@@ -27,6 +27,8 @@ import me.majhrs16.suite.iflow.vm.isa.v3.VirtualClock;
 public final class ExecutionEngine {
 
     private static final long NANOS_PER_INSTRUCTION = 1L;
+    private static final long WATCHDOG_STEP_NANOS =
+            ExecutionQuantum.DEFAULT_MAX_GUEST_NANOS;
 
     private final Cpu cpu;
     private final VirtualClock clock;
@@ -151,7 +153,8 @@ public final class ExecutionEngine {
         if (cpu.lastOpcode() == Opcode.HOST) {
             return new Step(true, 0L, false);
         }
-        return new Step(true, elapsed, watchdog.enabled() && elapsed > quantum.maxGuestNanos());
+        return new Step(true, elapsed,
+                watchdog.enabled() && elapsed > WATCHDOG_STEP_NANOS);
     }
 
     private ExecutionReport report(ExecutionStatus status, long steps, long guestNanos) {

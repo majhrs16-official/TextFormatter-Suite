@@ -98,6 +98,45 @@ class ExecutionEngineTest {
     }
 
     @Test
+    void watchdogUsesItsOwnFiftyMillisecondBoundIndependentOfSliceLength() {
+        VirtualClock clock = new VirtualClock();
+        MachineFixture fixture = new MachineFixture(clock);
+        AtomicLong wall = new AtomicLong();
+        NanoClock nanoClock = () -> wall.getAndAdd(60_000_000);
+        Cpu cpu = cpu(fixture, clock, null);
+        fixture.csrs.setStatus(Status.fromBits(Status.PRV));
+        writeOpcode(fixture.memory, RESET, Opcode.NOP);
+        writeOpcode(fixture.memory, RESET + 3, Opcode.NOP);
+        ExecutionEngine engine = new ExecutionEngine(cpu, clock, nanoClock,
+                () -> Long.MAX_VALUE, () -> { });
+
+        ExecutionReport report = engine.run(new ExecutionQuantum(100, 500_000_000));
+
+        assertEquals(ExecutionStatus.WATCHDOG, report.status());
+        assertEquals(1, report.steps());
+        assertEquals(RESET + 3, cpu.pc());
+    }
+
+    @Test
+    void shortSliceDoesNotTurnASubFiftyMillisecondStepIntoWatchdog() {
+        VirtualClock clock = new VirtualClock();
+        MachineFixture fixture = new MachineFixture(clock);
+        AtomicLong wall = new AtomicLong();
+        NanoClock nanoClock = () -> wall.getAndAdd(20_000_000);
+        Cpu cpu = cpu(fixture, clock, null);
+        fixture.csrs.setStatus(Status.fromBits(Status.PRV));
+        writeOpcode(fixture.memory, RESET, Opcode.NOP);
+        ExecutionEngine engine = new ExecutionEngine(cpu, clock, nanoClock,
+                () -> Long.MAX_VALUE, () -> { });
+
+        ExecutionReport report = engine.run(new ExecutionQuantum(100, 10_000_000));
+
+        assertEquals(ExecutionStatus.PREEMPTED, report.status());
+        assertEquals(1, report.steps());
+        assertEquals(RESET + 3, cpu.pc());
+    }
+
+    @Test
     void watchdogCanBeDisabledForSlowHosts() {
         VirtualClock clock = new VirtualClock();
         MachineFixture fixture = new MachineFixture(clock);
