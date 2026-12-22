@@ -88,7 +88,11 @@ public final class Timer implements MmioDevice {
             }
         }
         if ((control & CTRL_PERIODIC) != 0) {
-            compare = now + period;
+            long next = compare + period;
+            if (Long.compareUnsigned(next, now) <= 0) {
+                next = now + period;
+            }
+            compare = next;
             armed = true;
         } else {
             armed = false;

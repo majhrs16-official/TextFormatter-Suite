@@ -61,6 +61,25 @@ class TimerTest {
     }
 
     @Test
+    void periodicKeepsPhaseWhenNextPeriodIsStillAhead() {
+        AtomicLong clock = new AtomicLong(105);
+        Pic pic = new Pic();
+        pic.setMask(0);
+        Timer timer = new Timer(clock::get, pic);
+
+        timer.writeRegister(Timer.PERIOD_LO, 100);
+        timer.writeRegister(Timer.PERIOD_HI, 0);
+        timer.writeRegister(Timer.CMP_LO, 100);
+        timer.writeRegister(Timer.CMP_HI, 0);
+        timer.writeRegister(Timer.CTRL,
+                Timer.CTRL_ENABLE | Timer.CTRL_PERIODIC);
+
+        timer.tick();
+
+        assertEquals(200, timer.nextDeadline());
+    }
+
+    @Test
     void timeRegistersLatchTheHighWord() {
         AtomicLong clock = new AtomicLong(0x1_0000_0005L);
         Timer timer = new Timer(clock::get, new Pic());
