@@ -5,8 +5,10 @@ import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.SemVer;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
+import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.MessageDispatch;
+import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncSink;
 import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
 import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
@@ -20,6 +22,8 @@ import java.io.InputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Publishes the neutral {@code velocity} sink service on backend servers.
@@ -77,7 +81,8 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
         VelocityClientEngine created = null;
         try {
             created = new VelocityClientEngine(transport, directory, dispatch, config,
-                secret, System::currentTimeMillis, context.logger());
+                secret, System::currentTimeMillis, context.logger(),
+                () -> localBackends(context.services()));
             context.services().register(SyncSink.class, created);
             context.services().register(VelocityClientEngine.class, created);
             context.services().register(VelocityMetrics.class, created.metrics());
@@ -103,6 +108,17 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
         if (current != null) {
             current.close();
         }
+    }
+
+    private static Set<String> localBackends(ServiceRegistry services) {
+        SyncBus bus = services.find(SyncBus.class).orElse(null);
+        if (bus == null) {
+            return Set.of();
+        }
+        return bus.sinks().stream()
+            .filter(SyncSink::localDelivery)
+            .map(SyncSink::name)
+            .collect(Collectors.toUnmodifiableSet());
     }
 
     private static void installDefaultConfig(Path configDir) throws IOException {

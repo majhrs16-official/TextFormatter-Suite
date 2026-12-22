@@ -140,6 +140,25 @@ class VelocityEnginesTest {
     }
 
     @Test
+    void externalDeliverySummaryDoesNotAcknowledgeWithoutLocalOutcome() throws Exception {
+        Fixture fixture = fixture(Map.of("chat.external", List.of(
+            new VelocityRoutes.Destination("survival", null))));
+        Backend survival = fixture.backend("survival", Set.of("world"));
+        Backend creative = fixture.backend("creative", Set.of("world"));
+        fixture.start(survival, creative);
+        survival.dispatch.responder = message -> new DispatchOutcome(
+            PipelineStatus.READY, 1, 1, 0, 0, 0, 0, 0,
+            List.of(new OutputOutcome("sync.discord",
+                new SyncResult.Ok(new DeliverySummary(1, 0, 0, 0, 0, 0)))));
+
+        survival.state.send(message(UUID.randomUUID(), "chat.external"));
+
+        await(() -> fixture.proxy.metrics().count("nack.delivery") == 1L);
+        assertEquals(0L, fixture.proxy.metrics().count("ack.delivery"));
+        assertEquals(0L, survival.state.metrics().count("delivery.ack"));
+    }
+
+    @Test
     void missingWorldQueriesBackendThenRejectsExplicitly() throws Exception {
         Fixture fixture = fixture(Map.of("chat.world", List.of(
             new VelocityRoutes.Destination("survival", "world_end"))));
@@ -320,7 +339,7 @@ class VelocityEnginesTest {
             this.worlds = new WorldDirectory(new LinkedHashSet<>(loadedWorlds));
             this.link = new Link(server, proxyLink);
             this.state = new VelocityClientEngine(link, worlds, dispatch, config,
-                secret(), System::currentTimeMillis, null);
+                secret(), System::currentTimeMillis, null, () -> Set.of("local"));
         }
 
         @Override

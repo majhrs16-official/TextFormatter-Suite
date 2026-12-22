@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Backend role engine published as the {@code velocity} sink.
@@ -115,6 +116,7 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
     private final VelocityClientConfig config;
     private final PluginLogger logger;
     private final LongSupplier clock;
+    private final Supplier<Set<String>> localBackends;
     private final VelocityMetrics metrics = new VelocityMetrics();
     private final UUID sessionId = UUID.randomUUID();
     private final VelocityFrameCodec codec;
@@ -150,13 +152,15 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                                 VelocityClientConfig config,
                                 Secret secret,
                                 LongSupplier clock,
-                                PluginLogger logger) {
+                                PluginLogger logger,
+                                Supplier<Set<String>> localBackends) {
         this.transport = Objects.requireNonNull(transport, "transport");
         this.worldDirectory = Objects.requireNonNull(worldDirectory, "worldDirectory");
         this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
         this.config = Objects.requireNonNull(config, "config");
         this.logger = logger == null ? SILENT : logger;
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.localBackends = Objects.requireNonNull(localBackends, "localBackends");
         Objects.requireNonNull(secret, "secret");
         long skewMillis = config.security().clockSkew().toMillis();
         this.codec = new VelocityFrameCodec(secret, skewMillis, new ReplayGuard(
@@ -1039,11 +1043,35 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                 "pipeline reported failures");
             return;
         }
+        Set<String> local;
+        try {
+            Set<String> resolved = localBackends.get();
+            local = resolved == null ? Set.of() : Set.copyOf(resolved);
+        } catch (RuntimeException failure) {
+            metrics.increment("delivery.local_backends_failed");
+            completeDelivery(stateValue, false, null, VelocityErrorCode.DELIVERY_FAILED,
+                "local backend directory unavailable");
+            return;
+        }
+        boolean localOutcomePresent = false;
         boolean localSuccess = false;
         for (OutputOutcome output : outcome.outputs()) {
             if (output == null) {
                 continue;
             }
+            String backend;
+            try {
+                backend = OutputPlan.backend(output.target());
+            } catch (IllegalArgumentException invalid) {
+                metrics.increment("delivery.invalid_output_target");
+                completeDelivery(stateValue, false, null, VelocityErrorCode.DELIVERY_FAILED,
+                    "invalid output target");
+                return;
+            }
+            if (!local.contains(backend)) {
+                continue;
+            }
+            localOutcomePresent = true;
             if (output.result() instanceof SyncResult.Ok ok
                     && ok.value() instanceof DeliverySummary summary
                     && summary.failed() == 0 && summary.discarded() == 0) {
@@ -1052,12 +1080,12 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
             }
         }
         if (!localSuccess) {
-            VelocityErrorCode code = outcome.outputs().isEmpty()
-                ? VelocityErrorCode.NO_LOCAL_BACKEND
-                : VelocityErrorCode.DELIVERY_FAILED;
+            VelocityErrorCode code = localOutcomePresent
+                ? VelocityErrorCode.DELIVERY_FAILED
+                : VelocityErrorCode.NO_LOCAL_BACKEND;
             completeDelivery(stateValue, false, null, code,
-                outcome.outputs().isEmpty() ? "NO_LOCAL_BACKEND"
-                    : "local delivery failed or missing");
+                localOutcomePresent ? "local delivery failed or missing"
+                    : "NO_LOCAL_BACKEND");
             return;
         }
         VelocityEnvelopes.Counts counts = new VelocityEnvelopes.Counts(
