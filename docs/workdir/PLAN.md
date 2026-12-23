@@ -111,7 +111,7 @@ Estado verificado:
 |---|---|---|---|---|
 | **PL-4 — editor web** | Implementado, incluidos v2, `FLOWROM` v4 y `.wasm`; límites anti-bomba congelados | — | Ninguno | ADR-036, ADR-047, PL-4 |
 | **PL-5 — config en vivo** | ADR-048 aceptado; implementación pendiente | Implementar contrato neutral, esquema, protocolo incremental y pruebas de fallo | Implementación y pruebas de `C0.2` | ADR-048, PL-5 |
-| **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
+| **PL-6 — caches/persistencia** | ADR-049 aceptado; implementación pendiente | Implementar sync HOST, cachés, partición ext4 y editor estructurado por fases | Enmienda contractual y pruebas de fallo | ADR-049, PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
 | **TF-012 — integración web/E2E** | Parcial: `npm run check` incluye `test:integration`; fixture `.flow` actualizado a ROM2 y suite de integración verde; E2E real permanece en E2E.1 | E2E real posterior a `1.0.0` | Release `1.0.0` | AUDITORIA TF-012, ADR-034 |
 | **E2E.1** | Pendiente | E2E real posterior a `1.0.0` | Release `1.0.0` | ADR-034 |
@@ -129,7 +129,7 @@ mantiene posterior a `1.0.0` según ADR-034 y no sustituye el gate automatizado.
 |---|---|---|---|
 | **C0.1** | Completado: límites anti-bomba congelados a 10.000 entradas, 48 MiB totales, 8 MiB por archivo y ratio 4:1 sobre 1 MiB, a partir del ≈2× del meta-paquete sintético | — | PL-4, ADR-036 |
 | **C0.2** | Cerrar PL-5: implementar y probar ADR-048 (esquema `mirrors.yml`, protocolo incremental, autorización plural, telemetría, multi servidor, frames de 16 bits, UI directa y fallback ZIP) | ADR-048 aceptado; faltan implementación y pruebas de fallo | ADR-048, PL-5 |
-| **C0.3** | Cerrar PL-6: ADR y plan de caches, presencia de sync por `HOST`, partición persistente y editor de nodos | Revisión legal ext4/FAT32 y modelo de memoria | PL-6 |
+| **C0.3** | ADR-049 aceptado y plan de fases de PL-6 documentado; implementación de sync por `HOST`, cachés, partición ext4 y editor estructurado pendiente | Implementación, contrato derivado y pruebas de fallo | ADR-049, PL-6 |
 | **C0.4** | STG-2 completado en código y tests enfocados: consumidores restantes migrados a `ConfigStorage`/`StorageService` con cobertura JSON; E2E real de backend JSON sigue en `E2E.1` | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
 | **C0.5** | Completado: `SuiteLogger`, `SyncConnector` (capacidad `sync-connector`) e `iflow-wasm` (`iflow-wasm`/`suite-iflow-wasm`, sin WASI, `.wasm` libre, 256 páginas, 4 MiB, 1 memoria, `start` denegado) aplicados sin alias; nombre `IfowWasmModule` corregido | — | §8.3, ADR-033, ADR-043 |
 | **C0.6** | Auditoría agéntica reemplazada en `f1a94999` sin P0/P1 de código en lo inspeccionado; pendientes AUD-1/AUD-2 manuales, implementación PL-5/PL-6 y E2E de `E2E.1` | Revisión humana para AUD-1/AUD-2 y decisiones abiertas | §11, ADR-034, ADR-046 |
@@ -237,53 +237,52 @@ selección/edición y fallback ZIP con pruebas de fallo.
 
 ## PL-6 — caches, HOST sync, partición persistente y editor de nodos
 
-**Estado:** documentación de revisión. No hay ADR, contrato ni implementación. Las tres etapas son:
-(1) documentar y acotar, (2) debatir alcance, alternativas, riesgos y mejoras, y (3) escribir el ADR
-y el plan de implementación cuando el diseño esté cerrado.
+**Estado:** ADR-049 aceptado (2026-12-22); implementación pendiente por fases. No hay contrato
+derivado ni código nuevo; el ADR no modifica `docs/prompts/` ni los contratos congelados
+ADR-037/ADR-047. E2E real y rendimiento bajo carga permanecen **desconocidos** hasta `E2E.1` y
+mediciones específicas.
 
-**`iflow-16`.**
+**Decisiones vigentes (ADR-049).**
 
-1. **Presencia de sync por `HOST`:** consulta explícita de si hay un backend de sincronización y qué
-   superficies ofrece. No se infiere por la existencia de un módulo ni se usa un default silencioso.
-   Hay que decidir si es un servicio nuevo, una capacidad del envelope o ambos, y cómo falla sin sync.
-2. **Caché L2:** caché de RAM, no de ROM ni de la imagen del programa. Definir línea, asociatividad,
-   política de escritura, coherencia con RAM y comportamiento ante `FENCE`.
-3. **Caché L1:** separada de instrucciones y datos; se llena desde L2 y L2 desde RAM. Definir línea,
-   asociatividad, escritura, coherencia con L2, MMU/TLB, `SFENCE`/`FENCE` y auto-modificación.
-4. **Sin almacenamiento en ROM:** la ROM sigue siendo la imagen de programa; L2 es caché de RAM.
+1. **Presencia sync por `HOST`:** consulta dinámica explícita por `HOST` y capacidad/estado en el
+   envelope, revalidada en cada llamada; nunca se infiere por módulo/configuración. Sin backend o
+   bus devuelve ausencia explícita y las acciones fallan con `UNSUPPORTED`/`DENIED`, sin fallback
+   ni no-op. `iflow-16` e `iflow-32` comparten semántica adaptada a ABI v2/v3; consultar
+   superficies no concede `sync.invoke`.
+2. **Cachés L1/L2:** L1 I/D por core y L2 unificada compartida por VM; `iflow-16` tiene un par
+   L1 y L2; `iflow-32` tiene L1 por core y L2 compartida. ROM, BIOS, almacenamiento y MMIO nunca
+   se cachean. Línea de 64 B; por defecto `iflow-16`: L1I/L1D 4 KiB 2-way y L2 16 KiB 4-way;
+   `iflow-32`: L1I/L1D 32 KiB 4-way y L2 256 KiB 8-way; configurable al compilar con límites
+   validados. Write-through/no-write-allocate, RAM autoritativa, etiquetas físicas; atómicas en
+   RAM invalidan línea; `FENCE` drena/ordena e invalida copias, `SFENCE.VMA` solo TLB del core con
+   IPI/shootdown manual existente; escritura de código invalida L1I en todos los cores. La
+   implementación exige enmienda de ADR-037/contrato de `iflow-32`, que hoy declara ausencia de
+   cachés de datos.
+3. **Partición persistente:** solo `ext4` en 1.0; FAT32 explícitamente no soportado hasta
+   revisión legal/patentes y, si se aprueba, módulo separado. Sector 0 reservado estilo MBR sin
+   tabla de particiones; `ext4` alineado a 4 KiB después; tamaño independiente de BIOS/firmware/
+   ROM, configurable al compilar/editar en bytes con alineación 4 KiB y límites validados; SO,
+   kernel y bootloader como archivos. Ejecutables cargados a RAM con ABI explícita y W^X, sin XIP
+   desde partición; almacenamiento fuera de cachés; escritura con journal `ext4` y errores de E/S
+   explícitos. Interfaz concreta de E/S pendiente de contrato derivado.
+4. **Editor de nodos:** bloque de bucle estructurado único para `for` sobre arrays,
+   `while (i < N)`, `while (i > N)` y rangos; condicional con salidas explícitas `true`/`false`;
+   aristas con dirección lógica. Compilación determinista de grafo a fuente/ROM canónica de
+   `flow` con IR neutral versionado y fallo cerrado; sin intérprete de grafo en runtime.
+   Validación previa de IDs, aristas huérfanas, ciclos permitidos solo en bucles, tipos, alcance
+   y límites de anidación/nodos. Documento de grafo con versión nueva `1.0`; formato anterior
+   rechazado explícitamente, sin lector doble ni migración silenciosa.
 
-**`iflow-32`.**
+**Fases de implementación pendientes:** (1) contrato y paridad sync `HOST`; (2) enmienda de
+ADR-037 y cachés con pruebas de coherencia/atómicas/MMIO/auto-modificación/multicore; (3) layout
+`ext4`, contrato de E/S, cargador RAM y validación de tamaño en editor/compilador; (4) modelo de
+grafo `1.0`, IR, compilador y validaciones. Cada fase exige código, tests, documentación de módulo
+y gate verde; `C0.3` no se considera cerrado hasta completar la implementación y sus pruebas de
+fallo.
 
-1. **Presencia de sync por `HOST`:** misma consulta, adaptada al ABI v3 y a las capacidades.
-2. **Almacenamiento persistente en ROM:** sin tabla de particiones por ahora; formato ext4; tamaño
-   de partición separado de BIOS/firmware; SO dentro del sistema de archivos, incluidos kernel y
-   bootloader; primer sector estilo MBR sin tabla de particiones; ejecutables como copias de memoria
-   RAM, análogos a `.COM` pero mejor definidos. **FAT32 queda como pregunta abierta** por licencias,
-   patentes y compatibilidad.
-3. **Caché L2:** caché de RAM, no de la partición persistente ni de la ROM. Coherencia con RAM,
-   `FENCE`, MMIO, MMU/TLB, atómicas y multicore; el almacenamiento queda fuera.
-4. **Caché L1:** instrucciones y datos; coherencia intra-VM compatible con ADR-037. Decidir si es por
-   core y cómo participa en TLB shootdown y coherencia de datos compartidos.
-
-**Editor web.**
-
-1. **Tamaño de partición configurable al compilar:** opción validada, con límites, unidad,
-   alineación, impacto en ext4/FAT32 y errores cuando no cabe. No se confunde con BIOS/firmware.
-2. **Rediseño del editor de nodos:** bloque de bucle único para `for` sobre arrays, `while (i < N)`,
-   `while (i > N)` y rangos; condicional con salidas `true`/`false`; arista como dirección lógica;
-   validación de ciclos, aristas huérfanas, tipos, alcance y límites antes de compilar.
-3. **Compatibilidad del formato de nodos:** decidir si el rediseño rompe el formato guardado, si hay
-   exportación/importación explícita o si se declara incompatible. Sin lector doble ni migración
-   silenciosa.
-
-| Etapa | Contenido | Salida | Estado |
-|---|---|---|---|
-| 1. Documentación | Propuesta, límites, preguntas y dependencias | Este PLAN | **En curso** |
-| 2. Debate | Alcance, alternativas, coste, riesgos, licencias e impacto en ISA/ABI, ROM, MMU, caches y editor | Decisiones cerradas | Pendiente |
-| 3. Planificación | ADR aceptado y plan de implementación por fases | ADR + fases + tests + gate | Pendiente |
-
-**Bloqueos:** revisión legal y de formato para ext4/FAT32; coherencia y modelo de memoria para
-caches; IR y formato guardado para el editor de nodos.
+**Bloqueos:** enmienda contractual de ADR-037/`iflow-32` para cachés/ABI y definición del contrato
+de E/S de la partición; FAT32 queda fuera de 1.0 hasta revisión legal/patentes y eventual módulo
+separado.
 
 ## Revisiones manuales AUD-1/AUD-2
 
@@ -317,8 +316,9 @@ declaran solo al cerrar este ciclo.
 ## Bloqueos y autorizaciones
 
 - PL-5 tiene ADR-048 aceptado; su implementación y pruebas de fallo siguen pendientes en `C0.2`.
-- PL-6 mantiene abiertas sus decisiones de diseño y revisión legal.
-- PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
+- PL-6: ADR-049 aceptado; implementación pendiente y enmienda contractual de ADR-037/`iflow-32`
+  y del contrato de E/S. FAT32 queda fuera de 1.0 hasta revisión legal/patentes y eventual módulo
+  separado.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
   cambio de rutas, esquema o contrato en ellos se pregunta antes.
 - No se hace `git push` sin autorización explícita. Los commits se escriben en español.

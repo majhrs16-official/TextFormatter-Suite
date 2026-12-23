@@ -2434,3 +2434,185 @@ con pruebas de conflicto/idempotencia, autorización y auditoría, telemetría c
 explícitas, topología multi-servidor, límites por sesión y fallback ZIP; además debe cubrir
 pruebas de fallo y documentación de módulo. Ninguna capacidad de este ADR se considera implementada
 hasta que existan código, tests y gate verde.
+
+---
+
+## ADR-049 — Presencia sync por `HOST`, cachés coherentes, partición ext4 y editor de nodos estructurado
+
+**Estado:** Aceptada (2026-12-22); implementación pendiente. Fija decisiones para `PL-6`/`C0.3`;
+no modifica por sí sola `docs/prompts/` ni los contratos congelados ADR-037/ADR-047. Cualquier
+cambio de ISA, ABI, layout de ROM o semántica de memoria exige la enmienda contractual
+correspondiente antes de implementar.
+
+### Contexto
+
+`PL-6` agrupa cuatro decisiones estructurales que bloqueaban la consolidación: presencia dinámica
+de sync en las dos líneas iFlow, modelo de cachés L1/L2, almacenamiento persistente en `iflow-32`
+y compilación de grafos con bucles y condicionales en el editor web. Las propuestas iniciales
+están en `docs/workdir/PLAN.md` §PL-6; este ADR registra las decisiones aprobadas y su plan de
+fases.
+
+**Hechos verificados.** El contrato congelado de `iflow-32` fija TLB coherente con page table
+(`docs/prompts/diseno/iflow-32-contract.md:236-240`), `SFENCE.VMA` por core con IPI manual para
+invalidar otros cores (`:373-377`), `FENCE` como barrera observable (`:358`), bit estático de sync
+en `SYSINFO.FEATURES` (`:260-263`) y, en el estado previo a este ADR, ausencia de cachés de datos
+(`:360`). El editor web exporta el grafo dentro de `rules.yml`
+(`src/tools/web-editor/js/model.js:341-350`) y hoy usa nodos planos sin un bloque de bucle
+estructurado ni salidas condicionales explícitas.
+
+**Supuestos y límites.** El diseño asume que el guest valida y usa ext4 mediante un contrato de E/S
+que se definirá en la fase de implementación; no se asume memoria normal ni XIP para la partición.
+No hay métricas de rendimiento de caché ni corpus real de grafos en este ADR. **Por verificar:**
+rendimiento de las cachés, integración del guest con ext4, compatibilidad de herramientas externas
+sin tabla de particiones y revisión legal/patentes de FAT32. Todo lo no probado queda
+**desconocido** hasta sus pruebas; el E2E real sigue en `E2E.1`.
+
+### Decisión
+
+#### 1. Presencia de sync por `HOST` (`B1`)
+
+1. Se expone **consulta dinámica explícita por `HOST` y capacidad/estado en el envelope**. La
+   disponibilidad se revalida en cada llamada; no se infiere por existencia de módulo, directorio
+   ni configuración. El bit estático de `SYSINFO.FEATURES` puede anunciar soporte de la capacidad,
+   pero no sustituye la consulta de disponibilidad ni la lista de superficies.
+2. Sin backend o sin bus, la consulta devuelve ausencia explícita y la invocación/acción devuelve
+   `UNSUPPORTED` o `DENIED` según corresponda. No hay fallback local, no-op ni éxito falso.
+3. `iflow-16` e `iflow-32` aplican la misma semántica de presencia y fallo, adaptando nombres y
+   estados a ABI v2 y v3. La consulta de superficies no concede por sí sola `sync.invoke`; las
+   capacidades existentes se conservan.
+
+#### 2. Cachés L1/L2 (`B2`)
+
+Se distingue «caché L1/L2» de los niveles de page table homónimos.
+
+1. **Topología.** L1 separada de instrucciones y datos por core y L2 unificada compartida por VM.
+   `iflow-16` tiene un único vCPU por diseño, por lo que conserva un par L1 y una L2; `iflow-32`
+   tiene L1 por core y L2 compartida. ROM de programa, BIOS, almacenamiento persistente y MMIO
+   nunca se cachean.
+2. **Geometría.** Línea de 64 B. Por defecto: `iflow-16` con L1I/L1D de 4 KiB 2-way y L2 de
+   16 KiB 4-way; `iflow-32` con L1I/L1D de 32 KiB 4-way y L2 de 256 KiB 8-way. Los tamaños son
+   configurables al compilar con límites y alineación validados; una configuración inválida falla
+   explícitamente.
+3. **Política y coherencia.** Write-through y no-write-allocate; RAM es la copia autoritativa y
+   las etiquetas son físicas. Las atómicas se resuelven en RAM e invalidan la línea en todas las
+   cachés; `FENCE` drena y ordena operaciones observables e invalida copias obsoletas; `SFENCE.VMA`
+   solo vacía la TLB del core y conserva el modelo existente de IPI/shootdown manual. Las
+   escrituras a memoria ejecutable invalidan L1I en todos los cores antes de un fetch posterior.
+   Snapshot o apagado detienen todos los cores; al no haber líneas sucias write-back, no existe
+   flush opcional de datos que pueda omitirse. La coherencia secuencial de ADR-037 se conserva.
+4. **Compatibilidad contractual.** El contrato congelado de `iflow-32` dice hoy que no hay cachés
+   de datos (`iflow-32-contract.md:360`). La implementación de esta sección requiere enmienda
+   explícita de ADR-037/contrato delegado y pruebas de coherencia, atómicas, MMIO, `FENCE`,
+   auto-modificación, snapshot y multicore; hasta entonces no se implementan cachés.
+
+#### 3. Partición persistente y ejecutables (`B3`)
+
+1. **Formato.** Solo `ext4` para la línea 1.0. FAT32 se declara explícitamente no soportado hasta
+   completar revisión legal/patentes; si se aprueba después, se incorpora como módulo separado, no
+   como lector doble ni formato alternativo silencioso.
+2. **Layout.** Sector 0 reservado estilo MBR sin tabla de particiones; la partición `ext4` empieza
+   después, alineada a 4 KiB. Su tamaño es independiente de BIOS, firmware y ROM de programa; el
+   SO, kernel y bootloader viven como archivos dentro del sistema de archivos. El tamaño se
+   configura al compilar/editar en bytes con alineación de 4 KiB y límites derivados del espacio
+   ROM; el editor y el compilador rechazan explícitamente si no cabe o solapa BIOS/ROM.
+3. **Ejecutables y E/S.** Los ejecutables son archivos definidos cargados en RAM con ABI explícita
+   y W^X; no se ejecutan por XIP ni directamente desde la partición. El almacenamiento queda fuera
+   de las cachés; las escrituras pasan por la imagen de respaldo del host con journal `ext4` y los
+   errores de E/S se propagan de forma explícita. La interfaz concreta de E/S de la partición
+   (servicio `HOST` dedicado o dispositivo) queda pendiente de contrato derivado antes de
+   implementar; no se expone como RAM normal ni se asume un default silencioso.
+
+#### 4. Editor de nodos estructurado (`B4`)
+
+1. **Primitivas.** Un único bloque de bucle estructurado con variantes para `for` sobre arrays,
+   `while (i < N)`, `while (i > N)` y rangos, más un bloque condicional con salidas explícitas
+   `true`/`false`. Las aristas representan dirección lógica.
+2. **Compilación.** El grafo se compila de forma determinista a fuente/ROM canónica de `flow`
+   mediante un IR neutral versionado; la compilación falla cerrada antes de generar salida. No hay
+   intérprete de grafo en runtime.
+3. **Validación previa.** Antes de compilar se validan IDs, aristas huérfanas, ciclos permitidos
+   solo dentro de bucles, tipos de puertos, alcance y límites de anidación/nodos; los errores
+   identifican nodo o arista y no producen salida parcial.
+4. **Formato guardado.** El nuevo documento de grafo usa versión `1.0`; el formato anterior se
+   rechaza con error explícito. No hay lector doble, migración silenciosa ni compatibilidad
+   automática pre-1.0.
+
+### Consecuencias
+
+#### Positivas
+
+- La consulta dinámica evita declarar sync disponible por presencia de módulo o por un bit
+  estático; el fallo explícito impide no-ops y éxito falso.
+- Write-through y no-write-allocate eliminan líneas sucias y reducen el estado necesario para
+  snapshot, MMIO y atómicas; las etiquetas físicas desacoplan la caché de cambios de traducción.
+- Separar `ext4` de BIOS/firmware con validación de tamaño y cargar ejecutables en RAM con W^X
+  evita solapamientos y ejecución directa desde almacenamiento; el journal y los errores
+  explícitos hacen visible el fallo de E/S.
+- El bloque de bucle único y las salidas `true`/`false` modelan control estructurado sin nodos
+  ad-hoc; la validación previa y el IR versionado hacen el resultado determinista y testeable.
+- Romper el formato de grafo ahora evita deuda de doble lector y migraciones implícitas antes de
+  1.0.
+
+#### Negativas
+
+- Write-through/no-write-allocate puede aumentar tráfico hacia RAM y latencia de escritura;
+  además exige invalidar copias en todos los cores y probar la coherencia con atómicas y MMIO.
+- La geometría configurable añade superficie de validación y costes de memoria; L1 por core y L2
+  compartida complican las pruebas multicore y de auto-modificación.
+- `ext4` exclusivo reduce compatibilidad con herramientas que esperan FAT32; el layout sin tabla
+  de particiones y el contrato de E/S pendiente son costes de integración. FAT32 no desaparece
+  como posibilidad, pero queda pospuesto y fuera de 1.0.
+- El nuevo formato de grafo invalida grafos guardados; el compilador determinista, el IR y las
+  validaciones exigen implementación y suites nuevas.
+
+### Alternativas consideradas
+
+1. **Solo capacidad estática en el envelope o inferencia por módulo.**
+   - Ventajas: menor coste de consulta y menos superficie ABI.
+   - Limitaciones: un módulo instalado o un bit estático no garantiza bus/backend activo ni
+     superficies disponibles; puede producir éxito falso.
+   - Evaluación: descartada; se exige consulta dinámica y estado explícito en el envelope.
+
+2. **Caché write-back/write-allocate con snooping MESI.**
+   - Ventajas: mejor rendimiento de escritura y menor tráfico en cargas con localidad.
+   - Limitaciones: requiere protocolo de coherencia, líneas sucias, flush en snapshot y más casos
+     de carrera con atómicas, MMIO y `FENCE`.
+   - Evaluación: descartada para esta fase; se elige write-through/no-write-allocate para hacer
+     emerger la coherencia de un modelo más simple y verificable.
+
+3. **Soportar `ext4` y FAT32 a la vez.**
+   - Ventajas: mayor compatibilidad de intercambio con herramientas de escritorio.
+   - Limitaciones: FAT32 tiene incertidumbre legal/patentes y añadiría un segundo formato,
+     validaciones y pruebas de compatibilidad antes de 1.0.
+   - Evaluación: descartada; solo `ext4` queda aprobado y FAT32 se rechaza explícitamente hasta
+     revisión legal y eventual módulo separado.
+
+4. **Tabla de particiones estándar o XIP desde la partición.**
+   - Ventajas: familiaridad con herramientas MBR/GPT y ejecución sin copia a RAM.
+   - Limitaciones: más parsers y superficie de ataque; el XIP sobre almacenamiento persistente
+     dificulta W^X, coherencia y separación de ROM/BIOS.
+   - Evaluación: descartadas; se elige sector 0 reservado sin tabla y carga de ejecutables a RAM
+     con ABI explícita.
+
+5. **Conservar el formato de nodos actual o auto-migrarlo.**
+   - Ventajas: continuidad de grafos guardados y menos trabajo de UI.
+   - Limitaciones: perpetúa nodos planos sin bucles estructurados y añade lector doble o
+     migración silenciosa, contraria a la regla pre-1.0.
+   - Evaluación: descartada; se declara versión nueva `1.0` incompatible y rechazo explícito.
+
+### Plan de implementación y evidencia pendiente
+
+1. **Contrato y paridad sync:** enmienda/actualización del ABI aplicable, consulta dinámica y
+   superficies, fallo `UNSUPPORTED`/`DENIED` sin bus; tests de contrato en `iflow-16` e `iflow-32`.
+2. **Cachés:** enmienda contractual de ADR-037, geometría configurable validada, caché L1/L2 y
+   tests de coherencia secuencial, atómicas, MMIO, `FENCE`, `SFENCE.VMA`/IPI, auto-modificación,
+   snapshot y multicore.
+3. **Partición persistente:** layout y validación de tamaño en editor/compilador, contrato de E/S
+   pendiente, journal/errores, cargador de ejecutables RAM/W^X y tests de límites/desbordamiento;
+   FAT32 queda fuera y debe fallar como no soportado.
+4. **Editor:** modelo de grafo versionado `1.0`, bloque de bucle/condicional, IR neutral,
+   compilador determinista, validación fail-closed y pruebas de rechazo del formato anterior.
+
+`C0.3` no se declara implementado hasta que cada fase tenga código, tests, documentación y gate
+verde. El E2E real en plataformas y el rendimiento bajo carga permanecen **desconocidos** hasta
+`E2E.1` y mediciones específicas.
