@@ -1,6 +1,6 @@
 # ADR — TextFormatter Suite v1.0 (pre-release)
 
-Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-12-20
+Fecha: 2026-08-14 · Estado: aceptado (pre-release, sin versión estable) · Última actualización: 2026-12-22
 
 > **Documento vivo:** se actualiza en el mismo cambio que introduce una decisión de arquitectura.
 > Solo conserva decisiones vigentes; el historial cerrado, las fases y el estado operativo viven en
@@ -2310,3 +2310,127 @@ BIOS sin `X`; `AssemblerRomIntegrationTest` parsea y decodifica el `.rom` v4 rea
 v4, rechazo de v3, validación de BIOS y regeneración determinista de fixtures.
 
 ---
+
+## ADR-048 — Configuración en vivo, telemetría y transporte remoto del editor web
+
+**Estado:** Aceptada (2026-12-22); implementación pendiente. No modifica `sync-websocket` ni los
+contratos de `SyncBus`/`SyncConnector`; no aprueba dependencias nuevas por sí sola.
+
+### Contexto
+
+PL-5 necesita configurar y observar servidores en caliente desde el editor web sin backend
+autoalojado ni servicio de pago, conservando el ZIP local de PL-4 como fallback explícito. La
+propuesta inicial dejaba abiertos esquema de hosts, protocolo incremental, topología multi-servidor,
+telemetría, autorización, cifrado, límites y cliente del navegador; esas decisiones son necesarias
+antes de implementar `C0.2` y sus pruebas de fallo.
+
+Hecho verificado: hoy el editor web solo trabaja con ZIP local y los límites anti-bomba de PL-4;
+no existe canal remoto ni esquema `mirrors.yml` implementado. Supuesto: el host Java y el editor
+pueden compartir un contrato neutral de edición y telemetría sin reutilizar el broker público desde
+`sync-websocket`. Por verificar: latencia, disponibilidad real de brokers y comportamiento bajo red
+real quedan para pruebas de integración/E2E posteriores; este ADR no los declara medidos.
+
+### Decisión
+
+1. **`mirrors.yml` estricto.** Vive en `config/web-editor/mirrors.yml` con `config-version: 1.0`.
+   Campos obligatorios `id`, `kind` (`relay`/`direct`), `url`, `tls`, `priority`, `enabled` y
+   `authRef`; credenciales solo por referencia externa, nunca inline. Un archivo ausente, inválido,
+   duplicado o con backend desconocido falla explícitamente, sin lista de emergencia. La recarga
+   se evalúa solo al reconectar; no hay vigilancia de archivo ni recarga en caliente.
+2. **Dos modos con autorización de aplicación.** Se implementan `direct` y `relay` en el host
+   Java/backend cuando la capacidad esté disponible. `direct` es la vía principal confiable y usa
+   WSS; `relay` es opt-in para NAT y usa MQTT sobre WebSocket con E2EE. Ambos exigen autenticación
+   y autorización de aplicación, además de TLS.
+3. **Sincronización incremental y atómica.** Las operaciones se dirigen por ruta de recurso y
+   llevan `opId`, `baseHash` y `sha256` del resultado esperado. El emisor envía solo cambios
+   incrementales; el receptor aplica de forma atómica y responde conflicto explícito si `baseHash`
+   no coincide, sin auto-merge ni sobrescritura silenciosa. `opId` es idempotente por sesión y
+   servidor. Esto cubre configuración, grafos y recursos binarios como ROM `FLOWROM`, `.flow` y
+   `.wasm`: la edición remota de ROM no reenvía el archivo completo de 64 MiB por cada cambio;
+   usa delta/bloques contra `baseHash` y verifica el SHA-256 resultante. El reemplazo completo solo
+   ocurre como operación explícita cuando no hay base común o el usuario lo pide.
+4. **Topología multi-servidor.** Cada servidor tiene `serverId` estable y `parentId` opcional; los
+   mensajes/operaciones llevan esa identidad. El ZIP de suite con varios servidores usa un
+   manifiesto de topología y una raíz aislada por servidor; no se aplana un ZIP multi-servidor en
+   uno solo. Solo `host-velocity` publica la topología coordinada; un servidor hijo no puede
+   inventar ni suplantar la topología de otro.
+5. **Telemetría.** Descubrimiento explícito de capacidades; métricas con identidad de instancia,
+   unidad, marca de tiempo y muestreo configurable; retención acotada y configurable. Una métrica
+   no soportada falla explícitamente; no se inventa ni se presenta como disponible. Por defecto no
+   se emiten métricas por línea.
+6. **Autorización plural.** Se implementan ambas formas de credencial: permisos granulares
+   separados `telemetry.read`, `config.write` y `runtime.control`, y una credencial de
+   administrador que concede explícitamente los tres. Ninguna forma omite autenticación; denegación
+   por defecto, mínimo privilegio y auditoría de aceptados/rechazados. La credencial admin no es un
+   bypass invisible: queda registrada como tal.
+7. **Cifrado y secretos.** TLS obligatorio en ambos modos. En `relay`, AES-128-GCM con IV de 12
+   bytes por transferencia; la clave y el topic se referencian mediante `authRef`, nunca se
+   guardan en `mirrors.yml`. En `direct`, WSS más token de aplicación firmado y de vida corta; TLS
+   no sustituye autenticación. La revocación invalida credenciales y limpia suscripciones/topics.
+8. **Frames de 16 bits sin techo global de 256 MiB.** El protocolo de transporte usa frames con
+   campos de 16 bits para longitud, índice relativo y ventana, con ACK/ventana para reutilizar
+   índices; no usa un contador total de 16 bits como techo del ZIP. El tamaño total se acota por
+   los límites de PL-4, la cuota de sesión y la validación previa a reservar memoria. Cualquier
+   transferencia que exceda el límite de la sesión se rechaza explícitamente antes de aplicar.
+9. **Navegador sin MQTT.** El editor web no incorpora cliente MQTT ni dependencia nueva para el
+   navegador. Su UI usa únicamente `direct` por WSS en el navegador; `relay` queda fuera del
+   navegador y, si se implementa, lo hace el backend Java con contrato explícito. No se reutiliza
+   `sync-websocket` como broker público.
+10. **Operación acotada.** Timeout por defecto de 10 s configurable; reintentos con backoff y
+    máximo explícito; cancelación idempotente; limpieza de topic/suscripción al revocar; cola
+    acotada con backpressure explícito; rate limit por principal. Un fallo de red nunca se
+    presenta como sincronización correcta: se informa y se ofrece el fallback ZIP de PL-4.
+
+### Consecuencias
+
+**Positivas**
+
+- La edición incremental reduce el tráfico de cambios de ROM/configuración y permite conflicto
+  detectable mediante `baseHash`/SHA-256 en vez de sobrescritura.
+- La separación `direct`/`relay` y la autorización granular permiten operar servidores expuestos y
+  detrás de NAT sin acoplar el editor al broker público.
+- El editor web evita la superficie de un cliente MQTT y sus dependencias; el backend Java conserva
+  la posibilidad de implementar relay bajo contrato.
+- Los límites por sesión y el fallback explícito evitan declarar éxito falso o agotar memoria.
+
+**Negativas**
+
+- El estado de sincronización incremental exige seguimiento de `baseHash`, `opId`, ventanas y
+  reconciliación de conflictos; aumenta la complejidad frente a reemplazo completo.
+- El navegador no podrá usar `relay` directamente; los casos que lo necesiten quedan limitados a
+  `direct` o a un futuro cliente/backend autorizado.
+- El protocolo de frames con ventana y la telemetría con retención acotada requieren pruebas de
+  pérdida, duplicado, orden, reconexión y presión de memoria.
+- La credencial de administrador debe rotarse y auditarse como cualquier credencial; su
+  convivencia con permisos granulares exige pruebas de no escalada.
+
+### Alternativas consideradas
+
+1. **Cliente MQTT v5 en el navegador con dependencia fijada frente a framing propio o solo WSS.**
+   - Ventajas: habilitaría relay desde el navegador y reutilizaría un protocolo conocido.
+   - Limitaciones: añade dependencia/licencia/superficie CSP y obliga a auditar el cliente WebSocket;
+     el framing propio multiplica riesgo de interoperabilidad.
+   - Evaluación: se descarta para el navegador y se elige `direct` WSS; el relay queda como
+     capacidad opcional del backend Java, no como dependencia del editor.
+2. **Techo total derivado de 16 bits para ZIP de red.**
+   - Ventajas: implementación simple y cota fija fácil de verificar.
+   - Limitaciones: impediría transferencias mayores y acoplaría el límite al contador de frames.
+   - Evaluación: se descarta; se usan frames de 16 bits con ventana/ACK y límites explícitos de
+     PL-4/cuota de sesión, sin techo global derivado de 16 bits.
+3. **Reemplazo completo de archivo/ROM en cada edición.**
+   - Ventajas: no requiere delta ni estado de base.
+   - Limitaciones: reenviar ROM de 64 MiB por cambio es inaceptable en red y agrava conflictos.
+   - Evaluación: se descarta como camino normal; solo se admite como operación completa explícita.
+4. **Un único token administrador o solo permisos granulares.**
+   - Ventajas: un solo modelo reduce código de autorización.
+   - Limitaciones: el token único impide delegar lectura sin edición; solo granular complica el
+     arranque administrativo.
+   - Evaluación: se implementan ambos de forma plural, con auditoría y denegación por defecto.
+
+### Implementación y evidencia pendiente
+
+`C0.2` debe crear el contrato neutral, esquema/validación de `mirrors.yml`, protocolo incremental
+con pruebas de conflicto/idempotencia, autorización y auditoría, telemetría con capacidades
+explícitas, topología multi-servidor, límites por sesión y fallback ZIP; además debe cubrir
+pruebas de fallo y documentación de módulo. Ninguna capacidad de este ADR se considera implementada
+hasta que existan código, tests y gate verde.

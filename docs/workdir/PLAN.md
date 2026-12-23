@@ -110,7 +110,7 @@ Estado verificado:
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
 | **PL-4 — decisiones** | Editor web implementado, incluidos v2, `FLOWROM` v4 y `.wasm`; exclusiones v3 resueltas | Recalibrar límites anti-bomba | Requiere datos reales | ADR-036, ADR-047, PL-4 |
-| **PL-5 — config en vivo** | Propuesta, sin ADR aceptado | Cerrar esquema, protocolo y autorización | Ninguno; requiere ADR aceptado | Propuesta PL-5 |
+| **PL-5 — config en vivo** | ADR-048 aceptado; implementación pendiente | Implementar contrato neutral, esquema, protocolo incremental y pruebas de fallo | Implementación y pruebas de `C0.2` | ADR-048, PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
 | **TF-012 — integración web/E2E** | Parcial: `npm run check` incluye `test:integration`; fixture `.flow` actualizado a ROM2 y suite de integración verde; E2E real permanece en E2E.1 | E2E real posterior a `1.0.0` | Release `1.0.0` | AUDITORIA TF-012, ADR-034 |
@@ -127,8 +127,8 @@ mantiene posterior a `1.0.0` según ADR-034 y no sustituye el gate automatizado.
 
 | ID | Trabajo | Dependencia / bloqueo | Referencia |
 |---|---|---|---|
-| **C0.1** | Cerrar PL-4: recalibrar límites anti-bomba del editor con datos reales y congelarlos | Requiere datos reales | PL-4, ADR-036 |
-| **C0.2** | Cerrar PL-5: ADR, esquema, protocolo, autorización, telemetría, multi servidor, UI y fallback ZIP | Requiere ADR aceptado y pruebas de fallo | PL-5 |
+| **C0.1** | Cerrar PL-4: medir límites anti-bomba con meta-paquete sintético y congelar o pedir corpus real | Medición sintética hecha; falta decisión sobre validez del dato sintético | PL-4, ADR-036 |
+| **C0.2** | Cerrar PL-5: implementar y probar ADR-048 (esquema `mirrors.yml`, protocolo incremental, autorización plural, telemetría, multi servidor, frames de 16 bits, UI directa y fallback ZIP) | ADR-048 aceptado; faltan implementación y pruebas de fallo | ADR-048, PL-5 |
 | **C0.3** | Cerrar PL-6: ADR y plan de caches, presencia de sync por `HOST`, partición persistente y editor de nodos | Revisión legal ext4/FAT32 y modelo de memoria | PL-6 |
 | **C0.4** | STG-2 completado en código y tests enfocados: consumidores restantes migrados a `ConfigStorage`/`StorageService` con cobertura JSON; E2E real de backend JSON sigue en `E2E.1` | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
 | **C0.5** | Completado: `SuiteLogger`, `SyncConnector` (capacidad `sync-connector`) e `iflow-wasm` (`iflow-wasm`/`suite-iflow-wasm`, sin WASI, `.wasm` libre, 256 páginas, 4 MiB, 1 memoria, `start` denegado) aplicados sin alias; nombre `IfowWasmModule` corregido | — | §8.3, ADR-033, ADR-043 |
@@ -185,77 +185,56 @@ segmentos `PROGRAM` en v4, excluyendo firmware, BIOS, bootloader, kernel y datos
 Queda una decisión:
 
 - **Límites anti-bomba:** baseline provisional de 100.000 entradas, 1 GiB total, 256 MiB por archivo
-  y ratio 500:1 solo por encima de 1 MiB. Se recalibra con carpetas reales antes de congelarlo. Los
-  límites viven en código, no en YAML.
+  y ratio 500:1 solo por encima de 1 MiB. Medición sintética (2026-12-22) sobre 32 paquetes
+  `*-1.0.0.zip` fusionados y expandidos: 4.427 archivos, 23.017.086 bytes sin comprimir, ZIP de
+  14.707.018 bytes, ratio 1,57; entrada máxima 3.425.076 bytes; ratio máximo sobre 1 MiB 1,11.
+  El lector web actual acepta el ZIP sintético. Sigue siendo evidencia sintética, no corpus real:
+  los límites no se congelan hasta decisión explícita del responsable. Los límites viven en
+  código, no en YAML.
 
 Los grafos desde ROM están resueltos: el proceso inverso usa desensamblado y CFG, no metadatos de
 grafo dentro de la ROM.
 
 ## PL-5 — configuración en vivo, telemetría y relay ZIP E2EE
 
-**Estado:** propuesta revisada (2026-11-16). No hay ADR aceptado ni contrato vigente; no autoriza
-dependencias nuevas. Origen: `docs/prompts/diseno/web-editor-transmission.md`, que no se modifica.
+**Estado:** ADR-048 aceptado (2026-12-22). Implementación y pruebas de fallo pendientes en `C0.2`;
+no hay código remoto ni dependencias nuevas aprobadas. Origen histórico:
+`docs/prompts/diseno/web-editor-transmission.md`, que no se modifica.
 
-**Objetivo.** Permitir que el editor web configure y observe servidores en caliente sin backend
-autoalojado ni servicio de pago. La vía primaria transporta solo cambios y consultas; el ZIP de PL-4
-queda como fallback offline y como intercambio explícito de una suite completa.
+**Decisiones vigentes (ADR-048).**
 
-**Diseño propuesto.**
+1. **`mirrors.yml`:** esquema estricto con `id`, `kind`, `url`, `tls`, `priority`, `enabled` y
+   `authRef`; `config-version: 1.0`; credenciales por referencia; recarga solo al reconectar;
+   configuración ausente o inválida falla de forma explícita.
+2. **Modos:** `direct` es la vía principal WSS; `relay` MQTT sobre WebSocket con E2EE queda opt-in
+   para backend Java. Ambos exigen TLS y autenticación/autorización de aplicación.
+3. **Incremental atómico:** operaciones por ruta con `opId`, `baseHash` y SHA-256 esperado;
+   aplicación atómica e idempotente; conflicto explícito sin auto-merge. Cubre también ROM
+   `FLOWROM`, `.flow` y `.wasm` mediante delta/bloques contra `baseHash`, nunca reenvío completo de
+   64 MiB por edición; reemplazo completo solo explícito.
+4. **Multi-servidor:** `serverId` estable y `parentId`; ZIP con manifiesto de topología y raíz
+   aislada por servidor; solo `host-velocity` publica topología y los hijos no pueden suplantarla.
+5. **Telemetría:** capacidades explícitas; identidad de instancia, unidad, timestamp y muestreo;
+   retención acotada; métrica no soportada falla explícito; sin métricas por línea por defecto.
+6. **Autorización plural:** permisos separados `telemetry.read`, `config.write` y
+   `runtime.control`, más credencial de administrador que concede los tres explícitamente; ambas
+   auditadas, denegación por defecto y sin bypass de autenticación.
+7. **Cifrado/secreto:** TLS obligatorio; relay AES-128-GCM con IV de 12 bytes; directo con token
+   firmado de vida corta; secretos fuera de `mirrors.yml`; revocación limpia suscripciones/topics.
+8. **Límites:** frames con campos de 16 bits (longitud, índice relativo y ventana) con ventana/ACK
+   para reutilizar índices; sin techo global de 256 MiB derivado del contador de 16 bits. El
+   tamaño total se acota por límites PL-4 y cuota de sesión antes de reservar memoria.
+9. **Navegador:** sin cliente MQTT ni dependencia nueva; la UI web usa solo `direct` WSS. `relay`
+   no se ofrece en navegador; no se reutiliza `sync-websocket` como broker público.
+10. **Operación:** timeout de 10 s configurable, reintentos con backoff y máximo, cancelación
+    idempotente, limpieza al revocar, cola acotada con backpressure y rate limit por principal;
+    fallo de red explícito y fallback ZIP de PL-4.
 
-1. **Hosts en configuración, nunca hardcodeados.** La lista vive en
-   `config/web-editor/mirrors.yml` con `config-version: 1.0`. Un archivo ausente o inválido falla de
-   forma explícita; no hay lista de emergencia.
-2. **Dos modos.** `relay` usa brokers públicos MQTT sobre WebSocket con E2EE; `direct` usa WSS
-   contra el plugin Velocity. El navegador bajo HTTPS solo intenta WSS para evitar *mixed content*.
-3. **Sincronización incremental.** Operaciones por archivo o ruta con hash/versión base; aplicación
-   atómica, conservación de comentarios y detección de conflictos. El ZIP completo solo se usa para
-   la primera carga o para exportación/importación explícita.
-4. **Acciones y telemetría.** Petición/respuesta y suscripciones para estado de la máquina iFlow,
-   CPU virtual, RAM, núcleos, quantum/watchdog y journal. Una métrica no soportada falla de forma
-   explícita; no se inventa.
-5. **Jerarquía multi servidor.** En `direct`, Velocity coordina servidores hijos y publica topología.
-   Bungee solo se soporta si se implementa de forma explícita.
-6. **Seguridad y autorización.** En `relay`, AES-128-GCM con IV de 12 bytes y código de 48 hex; topic
-   y clave son secreto portador. En `direct`, TLS no sustituye autenticación de aplicación.
-   Consultar telemetría, editar configuración y ejecutar control son permisos distintos, con
-   fail-closed y auditoría.
-7. **Fallback explícito.** Si el canal no está disponible, se usa el ZIP de PL-4; se reporta y nunca
-   se presenta como sincronización en vivo correcta.
-8. **ZIP de uno o varios servidores.** El ZIP normal representa un servidor, pero el esquema debe
-   admitir jerarquía multi servidor. No se añade lector doble ni se reinterpreta un ZIP de un
-   servidor como multi servidor.
+**Fases pendientes:** contrato y `mirrors.yml`; canal `direct`/`relay` con TLS y E2EE; protocolo
+incremental y conflictos; telemetría y control con auditoría; topología multi-servidor; UI de
+selección/edición y fallback ZIP con pruebas de fallo.
 
-**Decisiones abiertas.**
-
-- Esquema de `mirrors.yml`: `id`, `kind` (`relay`/`direct`), URL, TLS, prioridad, `enabled` y
-  credenciales por referencia; recarga inmediata o solo al reconectar.
-- Relay frente a directo: SLA, autenticación, autorización y protección contra exposición.
-- Protocolo incremental: formato de operaciones, hash base, idempotencia, conflictos y notificación.
-- Multi servidor: identificador estable, padre/hijo, aislamiento y formato del contenedor.
-- Telemetría: identidad de proceso, unidades, muestreo, coste, retención y métricas por línea.
-- Autorización: separar lectura, edición y control; auditoría y fail-closed.
-- Cifrado y secreto: relay y directo; TLS no sustituye autenticación.
-- ZIP y relay: el techo de 16 bits de `CHUNK_INDEX`/`TOTAL_CHUNKS` limita a ≈ 256 MiB; el canal
-  incremental no hereda ese límite y cualquier ZIP por red rechaza tamaños mayores.
-- Cliente del navegador: dependencia MQTT/WebSocket o framing mínimo propio, con CSP y sin
-  dependencias nuevas sin ADR aceptado. No se reutiliza `sync-websocket` como broker público.
-- Operación: timeout, reintentos, cancelación, limpieza de topic, backpressure y rate limiting.
-
-**Fases (sin implementar).**
-
-1. `mirrors.yml`: esquema, carga, validación, recarga y selección.
-2. Canal `relay`/`direct`: TLS, autenticación, E2EE y reconexión.
-3. Sincronización incremental: operaciones, hash base, aplicación atómica y conflictos.
-4. Telemetría y acciones en caliente con capacidades y auditoría.
-5. Topología multi servidor y coordinación desde Velocity.
-6. UI de selección, edición en vivo y fallback ZIP; pruebas de fallo.
-
-**Requisitos para aceptar:** esquema de hosts, modelo de amenaza, protocolo versionado,
-idempotencia de QoS 1, techo ZIP, contrato de telemetría, topología multi servidor, pruebas de fallo,
-separación de `sync-websocket` y conservación del ZIP de PL-4.
-
-**Bloqueos:** sigue requiriendo aceptar la propuesta y resolver `mirrors.yml`, protocolo,
-autorización y telemetría.
+**Bloqueo:** implementación y verificación de `C0.2`; el diseño ya no está bloqueado por ADR.
 
 ## PL-6 — caches, HOST sync, partición persistente y editor de nodos
 
@@ -338,7 +317,8 @@ declaran solo al cerrar este ciclo.
 
 ## Bloqueos y autorizaciones
 
-- PL-5 y PL-6 mantienen sus decisiones abiertas.
+- PL-5 tiene ADR-048 aceptado; su implementación y pruebas de fallo siguen pendientes en `C0.2`.
+- PL-6 mantiene abiertas sus decisiones de diseño y revisión legal.
 - PL-6: FAT32 requiere revisión legal/patentes; ext4 y el modelo de memoria siguen abiertos.
 - Los documentos de `docs/prompts/` son de solo lectura salvo autorización explícita. Cualquier
   cambio de rutas, esquema o contrato en ellos se pregunta antes.
