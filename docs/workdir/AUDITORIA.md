@@ -1,136 +1,142 @@
 # Auditoría agéntica de consolidación — TextFormatter Suite
 
-> **Tipo:** agéntica (`@consolidar`), no sustituye AUD-1/AUD-2.
-> **Fecha:** 2026-12-19 · **Commit:** `d84b4244` · **Base:** pre-release 1.0
-> **Alcance:** 44 módulos Gradle de `settings.gradle` + editor web; contratos ADR-039 a ADR-046.
-> **Gate:** `./gradlew build checkArchitecture checkLocks --no-daemon` → **BUILD SUCCESSFUL** (58 s).
-> **Tests:** 2.254 ejecutados, 0 fallos, 0 errores, 10 omitidos (44 módulos con XML).
-> **Arquitectura:** 37 módulos neutrales/adaptadores escaneados sin violaciones.
-> **Locks:** 45 proyectos con lockfile; 0 sin lockfile.
-> **Cobertura:** `jacocoTestReport` ejecutado; 29 módulos con reporte, 15 sin reporte.
-> **Editor web:** `npm run check` verde: formato + lint + 561 aserciones unitarias + 120 de
-> integración (681 en total), 0 fallos.
+> **Tipo:** agéntica (`@consolidar`), reemplaza por completo al informe anterior. No sustituye
+> AUD-1/AUD-2 manuales.
+> **Fecha:** 2026-12-22 · **Commit:** `f1a94999` · **Base:** pre-release 1.0
+> **Alcance:** 47 módulos Gradle de `settings.gradle` + editor web; contratos ADR-039 a ADR-047.
+> **Gate:** `./gradlew build checkArchitecture checkLocks --no-daemon` → **BUILD SUCCESSFUL**
+> (401 tareas, ~42 s).
+> **Tests:** 2.374 ejecutados, 0 fallos, 0 errores, 10 omitidos (45 módulos con XML).
+> **Arquitectura:** 40 módulos neutrales/adaptadores escaneados sin violaciones.
+> **Locks:** 48 proyectos con lockfile; 0 sin lockfile.
+> **Cobertura:** `jacocoTestReport` con 28 módulos reportados; 19 subproyectos sin reporte.
+> **Editor web:** `npm run check` verde: formato + lint (0 errores, 38 warnings), 11 suites
+> unitarias (901 aserciones) y 10 scripts de integración, 0 fallos.
 
 ## 1. Resumen ejecutivo
 
-La base ejecutable está sana en lo verificado: gate verde, 2.254 tests java sin fallos, arquitectura
-neutral respetada, lockfiles completos y editor web con integración dentro de `check`. No se detectó
-P0 en la evidencia ejecutada. Los antiguos TF-001 a TF-012 no se reabren por esta pasada salvo lo
-que contradiga los ADR nuevos; la deuda principal ya no es un fallo puntual, sino la brecha entre
-los contratos aceptados el 2026-12-19 (ADR-040 a ADR-046) y el código vigente.
+La base ejecutable está sana en lo verificado: gate completo verde, 2.374 tests Java sin fallos,
+arquitectura neutral respetada, lockfiles completos, taxonomía y contratos estructurales aplicados
+(ADR-039 a ADR-047) y editor web con unidad e integración dentro de `check`.
 
-**Veredicto:** **0/44 módulos consolidados** para el contrato nuevo; la rúbrica global es
-**69/100** con varios `desconocido` de seguridad/E2E. No está listo para producción ni escala:
-E2E real sigue diferido a E2E.1 (ADR-034) y la reconversión estructural está pendiente.
+No se detectó deuda P0 ni P1 de código en los candidatos revisados de `C0.6`. Los defectos
+corregidos y cubiertos con regresión son: preflight del buffer de resultados `HOST`, atomicidad de
+decisión de ruta + escrituras de propiedad, invalidación de unidad ante segunda decisión/mutación,
+validación exacta de canal en `permissionCheck` y fallo cerrado de sesión Wasm tras invalidación.
+Los antiguos huecos estructurales C-01 a C-06 del informe de `d84b4244` están cerrados en código y
+tests enfocados; el detalle de su verificación queda en §3.
+
+**Veredicto:** el código auditado no bloquea por P0/P1; `C0` sigue abierto por decisiones,
+evidencia y revisión humana, no por defectos confirmados en lo inspeccionado. No está listo para
+producción ni escala: el E2E real en Spigot/Paper/Fabric/Velocity permanece diferido a `E2E.1`
+después de `1.0.0` y AUD-1/AUD-2 siguen pendientes. Toda combinación no probada es **desconocida**.
 
 ## 2. Evidencia ejecutada
 
 | Comprobación | Resultado | Evidencia |
 |---|---|---|
-| Gate Gradle | Verde, 58 s | `/tmp/opencode/gate-consolidar.log`; `BUILD SUCCESSFUL` |
-| Tests Java | 2.254 / 0 fallos / 0 errores / 10 omitidos | XML en `src/*/build/test-results/test/` |
-| `checkArchitecture` | 37 módulos escaneados, sin violaciones | log del gate |
-| `checkLocks` | 45 proyectos con lockfile, 0 sin lockfile | log del gate |
-| Cobertura JaCoCo | 29 reportes; 15 módulos sin reporte | `src/*/build/reports/jacoco/test/jacocoTestReport.xml` |
-| Editor web | 681 aserciones verdes; formato/lint verdes | `src/web-editor`, `npm run check` |
-| `git diff --check` | Limpio | ejecución local |
+| Gate Gradle completo | Verde, 401 tareas (~42 s) | `./gradlew build checkArchitecture checkLocks --no-daemon` |
+| Tests Java | 2.374 / 0 fallos / 0 errores / 10 omitidos | XML de 45 módulos en `src/**/build/test-results/test/` |
+| `checkArchitecture` | 40 módulos escaneados, sin violaciones | ejecución posterior: `BUILD SUCCESSFUL` en 15 s |
+| `checkLocks` | 48 proyectos con lockfile, 0 sin lockfile | ejecución posterior: `BUILD SUCCESSFUL` en 15 s |
+| Cobertura JaCoCo | 28 reportes; 19 subproyectos sin reporte | `src/**/build/reports/jacoco/test/jacocoTestReport.xml` |
+| Editor web | Formato/lint/unidad/integración verdes; 0 fallos | `cd src/tools/web-editor && npm run check` |
+| `git diff --check` | Limpio antes de este reemplazo documental | ejecución local |
 
 **No comprobado aquí:** E2E real en Spigot/Paper/Fabric/Velocity; soak/performance nocturno;
-revisión línea a línea de seguridad; AUD-1/AUD-2 humanas; comportamiento bajo red real. Todo eso
-queda `desconocido`, no verde.
+revisión humana función por función de AUD-1/AUD-2; penetración, red real ni escala tipo
+Hypixel. Todo eso queda **desconocido**, no verde.
 
-## 3. Hallazgos
+## 3. Cierre de hallazgos estructurales anteriores
+
+| ID anterior | Estado actual | Evidencia verificable |
+|---|---|---|
+| C-01 nombres/taxonomía ADR-043 | Cerrado | `settings.gradle` usa `src/{core,manager,host,sync,packages,harness}` y nombres `host-*`, `sync-*`; commit `d4c2ff31` aplicó `SuiteLogger`, `SyncConnector` e `iflow-wasm` sin alias. |
+| C-02 bootstrap/seed ADR-042 | Cerrado en código | `32ae7261`; host con bootstrap mínimo, seed `manager-spi`/`manager-core`/`manager-apt`, prioridad instalado > seed, fallo explícito y `RESTART_REQUIRED` cubiertos por tests. |
+| C-03 storage ADR-044 | Cerrado en código | `9a293ed4` + `842364ad`; `storage-core`/`storage`, codecs YAML/JSON estrictos, backend activo, rechazo de layout mixto y consumidores migrados a `ConfigStorage`. |
+| C-04 ingreso sync ADR-045 | Cerrado en código | `3d1e3ec4`; `MessageOrigin`, bus `route -> format -> sync`, exclusión de origen, dedup/ACK por origen/mundo, NACK explícito y `SyncConnector`. |
+| C-05 Velocity ADR-039 | Cerrado en código y tests; E2E pendiente | `a0bf53f9` a `acc85b15`; retiro del sink viejo, codec sin pérdida, `sync-velocity-core` (frame/HMAC/replay/dedup/ledger), `host-velocity`, proxy y cliente con tests de motores y transporte fake. |
+| C-06 VM/biOS/XIP ADR-040/041/047 | Cerrado en código | `041529f1` + `c55ea6fd`; bloques VM aislados y `FLOWROM` v4 con ROM `0x0000_0000–0x00EF_FFFF` y BIOS XIP `0x00F00000–0x00FF_FFFF`, rechazo de v3 y coherencia MMU/TLB. |
+| C-07 cobertura | Abierto como deuda P3 | Ver §4: 10 módulos con reporte bajo 70 % y 19 subproyectos sin reporte; no es P0/P1. |
+| C-08 E2E real | Diferido a `E2E.1` | Posterior a `1.0.0` según ADR-034; permanece **desconocido**. |
+| C-09 AUD-1/AUD-2 | Pendiente humano | No lo ejecuta ni sustituye un agente. |
+| C-10 higiene del árbol | Cerrado en el commit auditado | Árbol limpio; cambios de esta pasada solo documentales. |
+
+## 4. Hallazgos vigentes y bloqueos de `C0`
 
 | ID | Severidad | Tipo | Hallazgo verificable | Evidencia |
 |---|---|---|---|---|
-| C-01 | P1 | Deuda estructural | Nombres y taxonomía ADR-043 sin aplicar: siguen los 44 módulos con rutas planas antiguas (`src/sync-velocity`, `src/spigot-host`, `src/fabric-host`), no `src/{core,manager,host,sync,packages,tools,harness}`. | `settings.gradle:16-57`; `build.gradle:131,151-152,183` |
-| C-02 | P1 | Empaquetado/actualización | No está implementado ni verificado el contrato ADR-042 de seed embebido manager/apt/dpkg con prioridad instalado > seed, actualización normal y host adapter con `RESTART_REQUIRED`. El shadow JAR actual incluye manager/apt y excluye features, pero no demuestra el protocolo de seed. | `src/spigot-host/build.gradle:69-114`; `jar tf` del JAR 1.0.0 contiene `me/.../manager/` |
-| C-03 | P1 | Configuración/persistencia | No existen módulos `storage-core` ni `storage` (ADR-044); no hay backend JSON ni selección explícita de backend. Sigue el modelo YAML actual. | `settings.gradle`; `src/suite-runtime/.../SuiteRuntime.rebuildPipeline` carga config YAML |
-| C-04 | P1 | Contrato sync | ADR-045 sin implementar: no existe `MessageOrigin`; el dedup global de `DefaultSyncBus` usa solo `message.id` (ventana 60 s) y puede suprimir mundos distintos; `deliverTo` con lista vacía devuelve lista vacía; el inbound se reenvía sin origen normalizado. | `src/core-api/.../spi/SyncBus.java:31,218`; `SyncListener.java:13`; `DefaultSyncBus.java:92-93,238-265,653-662,1401-1409` |
-| C-05 | P1 | Contrato Velocity/codec | ADR-039/ADR-043 sin implementar: siguen `VelocitySink`, `VelocityConfig`, `VelocityPlugin`, `dynamicDiscovery=true`, `* -> chat.hub`; `velocity.md` ya exige `host-velocity` y roles nuevos. `MessageCodec` sigue perdiendo `Formats.formats()`, formatos de tooltip, `Actor.language()` y el canal de `Direction.SPECIFIC` (reconstruye `Direction.specific(Channel.CHAT, ...)`). | `src/sync-velocity-core/.../VelocityConfig.java:20,35`; `VelocitySink.java:345`; `src/transport/.../MessageCodec.java:91-113,193,225-268` |
-| C-06 | P1 | VM/BIOS/XIP | ADR-040/041 sin implementar: no hay organización formal por bloques hardware ni BIOS separado de ROM/XIP; el código actual mantiene packages por línea (`iflow-16`, `iflow-32`) y el layout ROM vigente. | `src/iflow-16/src/main/java/.../iflow/vm`; `src/iflow-32/src/main/java/.../iflow/vm`; ADR-040/041 |
-| C-07 | P2 | Cobertura | 13 módulos con reporte JaCoCo están por debajo del 70 % de línea: `sync-discord-jda` 10,9 %, `sync-fabric` 12,0 %, `fabric-host` 20,7 %, `spigot-host` 30,3 %, `transport` 38,8 %, `sync-velocity` 42,3 %, `coretranslator` 61,0 %, `iflow-firewall` 61,7 %, `messages` 65,0 %, `observability` 65,7 %, `sync-velocity-core` 66,7 %, `sync-discord` 67,5 %, `sync-websocket` 69,4 %. Otros 15 módulos no tienen reporte JaCoCo (sin plugin o sin `jacocoTestReport`). | reportes XML; salida `jacocoTestReport` |
-| C-08 | P2 | E2E | Sin E2E real en Spigot/Paper, Fabric ni Velocity; solo smoke/compilación y tests de paquete. `E2E.1` permanece bloqueado por release `1.0.0`. | `PLAN.md` E2E.1/TF-012; ADR-034 |
-| C-09 | P2 | Revisión humana | AUD-1/AUD-2 siguen pendientes; esta auditoría agéntica no revisa línea a línea contratos de seguridad y no puede declarar cerrados esos ciclos. | `PLAN.md` AUD-1/AUD-2 |
-| C-10 | P3 | Higiene del árbol | `docs/prompts/especificaciones/new-features.md` está sin seguimiento en Git; no forma parte del commit auditado y no debe mezclarse en el próximo cambio. | `git status --short` |
+| C0-01 | Bloqueo de decisión | PL-4 | Límites anti-bomba siguen en baseline provisional (100.000 entradas, 1 GiB total, 256 MiB/archivo, ratio 500:1 sobre 1 MiB) sin corpus real. | `PLAN.md` PL-4; `src/tools/web-editor/tests/unit/zip.test.cjs` |
+| C0-02 | Bloqueo de decisión | PL-5 | Sin ADR aceptado: `mirrors.yml`, relay/directo, protocolo incremental, multi-servidor, telemetría, autorización, cifrado, cliente MQTT/WebSocket y límites de operación están abiertos. | `PLAN.md` PL-5 |
+| C0-03 | Bloqueo de decisión | PL-6 | Sin ADR: ext4/FAT32 requiere revisión legal, modelo de coherencia de caches, presencia sync por `HOST`, partición persistente y rediseño/compatibilidad del editor de nodos. | `PLAN.md` PL-6 |
+| C0-04 | Bloqueo humano | AUD-1/AUD-2 | Revisiones manuales función por función pendientes; esta auditoría agéntica no las sustituye. | `PLAN.md` Revisiones manuales |
+| C0-05 | Deuda P3 | Cobertura | Diez módulos con reporte están bajo 70 % de línea: `sync-discord-jda` 10,9 %, `host-fabric` 20,7 %, `sync-fabric` 25,6 %, `host-bukkit` 30,3 %, `coretranslator` 61,0 %, `iflow-firewall` 61,7 %, `messages` 65,0 %, `observability` 65,1 %, `sync-discord` 65,9 %, `transport` 66,8 %. | JaCoCo XML de 28 reportes |
+| C0-06 | Deuda P3 | Reporte de cobertura | 19 de 47 subproyectos no generan `jacocoTestReport`; no se puede afirmar su cobertura por línea. | `settings.gradle` frente a 28 reportes XML |
+| C0-07 | Deuda P3 | Calidad web | `eslint` pasa con 0 errores pero conserva 38 warnings (`no-unused-vars`, `no-undef` en scripts históricos). | salida de `npm run check` |
+| C0-08 | Diferido | E2E | Sin prueba real de plataformas, backend JSON, navegador/servidor ni instalación en producción; todo ello queda posterior a `1.0.0`. | ADR-034; `PLAN.md` E2E.1 |
 
-## 4. Rúbrica por módulo
+## 5. Verificación `C0.6` de los arreglos finales
 
-12 comprobaciones binarias por módulo (contrato, integración, arquitectura, tests, seguridad y
-documentación). `C` cumple, `I` incumple, `D` desconocido; puntaje = `C / 12 * 100`. Un `D` no
-suma y no se convierte en verde por compilar. La ponderación global por dimensión es 25% contrato,
-20% integración, 15% arquitectura, 20% tests, 10% seguridad y 10% documentación: **69/100**.
+| Área | Comprobación | Tests de regresión |
+|---|---|---|
+| Buffer de resultados `HOST` | `HostAbi` llama a `DataMemory.verifyWritable(address, length)` antes de escribir; un fallo parcial no deja bytes escritos. | `HostAbiTest.partialResultWriteOnFaultLeavesBufferUntouched` |
+| Decisión de ruta atómica | `HostBridge.commitRouteDecision` aplica decisión + escrituras juntas; entrega fallida no aplica escrituras. | `HostAbiTest.failedDeliveryDecisionDoesNotApplyWrites`; `HostAbiTest.FakeBridge` |
+| Invalidación de unidad | Segunda mutación de canal o segunda `ROUTE_DECISION` restaura el mensaje original, limpia decisión e invalida la unidad; operaciones posteriores fallan. | `V3HostBridgeTest.appliesChannelMutationAndRejectsSecondChange`, `rejectsSecondDecisionForTheSameUnit`; `WasmPolicyEngineTest.syncInvokeRejectsASecondChannelMutation` |
+| Permisos fail-closed | `permissionCheck` exige actor/canal/permiso no vacíos y canal exacto en `ChannelRegistry` antes de consultar `PermissionChecker`. | `V3HostBridgeTest.permissionCheckRequiresAKnownChannel` |
+| Sesión Wasm | `PolicySession.syncInvoke` rechaza unidades invalidadas y segunda mutación con `SyncResult.Conflict`; `outcome()` falla explícitamente. | `WasmPolicyEngineTest`; `SyncBridgeParityTest` |
+| Documentación de contrato | README de `iflow/32` y `iflow/wasm` reflejan preflight, atomicidad, validación de inbox y fallo cerrado. | revisión documental |
 
-| Módulo | C | I | D | Puntaje | Deuda principal |
-|---|---:|---:|---:|---:|---|
-| core-api | 7 | 2 | 3 | 58,3 | Sin `MessageOrigin`, storage; sin reporte |
-| core-render | 7 | 2 | 3 | 58,3 | 3 tests; sin reporte |
-| kernel | 9 | 1 | 2 | 75,0 | Seguridad/E2E desconocidos |
-| suite-runtime | 7 | 2 | 3 | 58,3 | Sin storage/bootstrap; sin reporte |
-| logger | 9 | 1 | 2 | 75,0 | Seguridad/E2E desconocidos |
-| iflow | 9 | 1 | 2 | 75,0 | Seguridad/E2E desconocidos |
-| iflow-16 | 8 | 1 | 3 | 66,7 | ADR-040/041 pendientes; E2E |
-| iflow-32 | 8 | 1 | 3 | 66,7 | ADR-040/041 pendientes; E2E |
-| iflow-wasm | 8 | 1 | 3 | 66,7 | Sin reporte; E2E |
-| iflow-firewall | 7 | 2 | 3 | 58,3 | Cobertura 61,7%; legacy SpEL |
-| host | 8 | 1 | 3 | 66,7 | Config/storage pendientes; cobertura 88,3% |
-| textformatter | 9 | 1 | 2 | 75,0 | Seguridad/E2E desconocidos |
-| chattranslator | 8 | 1 | 3 | 66,7 | Sin reporte; dependencia de backends |
-| coretranslator | 7 | 2 | 3 | 58,3 | Cobertura 61,0%; legacy Bukkit/PAPI |
-| gtranslate | 8 | 1 | 3 | 66,7 | Sin reporte; scraping frágil |
-| ltranslate | 8 | 1 | 3 | 66,7 | Sin reporte; E2E |
-| sync-http | 8 | 1 | 3 | 66,7 | ADR-045 pendiente |
-| sync-socket | 8 | 1 | 3 | 66,7 | ADR-045 pendiente |
-| sync-discord | 7 | 2 | 3 | 58,3 | Cobertura 67,5%; ADR-045 pendiente |
-| sync-discord-jdk | 8 | 1 | 3 | 66,7 | ADR-045 pendiente |
-| sync-discord-jda | 6 | 3 | 3 | 50,0 | Cobertura 10,9%; ADR-045 pendiente |
-| sync-telegram | 8 | 1 | 3 | 66,7 | ADR-045 pendiente |
-| sync-websocket | 7 | 2 | 3 | 58,3 | Cobertura 69,4%; ADR-045 pendiente |
-| sync-velocity-core | 6 | 3 | 3 | 50,0 | Contrato viejo, `dynamicDiscovery`; cobertura 66,7% |
-| sync-velocity | 5 | 4 | 3 | 41,7 | Plugin viejo; cobertura 42,3%; ADR-039 |
-| sync-bus | 7 | 2 | 3 | 58,3 | Dedup global por `message.id`; ADR-045 |
-| sync-common | 8 | 1 | 3 | 66,7 | ADR-045 pendiente |
-| sync-bukkit | 8 | 1 | 3 | 66,7 | ADR-043/045 pendientes |
-| sync-fabric | 6 | 3 | 3 | 50,0 | Cobertura 12,0%; ADR-043/045 pendientes |
-| observability | 7 | 2 | 3 | 58,3 | Cobertura 65,7%; E2E |
-| extension-api | 8 | 1 | 3 | 66,7 | Sin reporte; integración E2E |
-| example-extension | 8 | 1 | 3 | 66,7 | 3 tests; sin reporte |
-| manager-spi | 7 | 2 | 3 | 58,3 | ADR-042 pendiente; sin reporte |
-| manager-core | 7 | 2 | 3 | 58,3 | ADR-042 pendiente; sin reporte |
-| manager-apt | 7 | 2 | 3 | 58,3 | ADR-042 pendiente; sin reporte |
-| presets | 8 | 1 | 3 | 66,7 | Sin reporte; E2E |
-| inworld | 9 | 1 | 2 | 75,0 | E2E real desconocido |
-| spigot-host | 6 | 3 | 3 | 50,0 | Cobertura 30,3%; nombre/taxonomía viejos |
-| fabric-host | 6 | 3 | 3 | 50,0 | Cobertura 20,7%; nombre/taxonomía viejos |
-| transport | 7 | 2 | 3 | 58,3 | Cobertura 38,8%; codec lossy |
-| messages | 7 | 2 | 3 | 58,3 | Cobertura 65,0%; 8 tests |
-| loadtest | 8 | 1 | 3 | 66,7 | Sin reporte; benchmark no reejecutado |
-| tester | 9 | 1 | 2 | 75,0 | E2E real desconocido |
-| performance | 8 | 1 | 3 | 66,7 | Sin reporte; gate nocturno no reejecutado |
+`PUSH`/`POP` con alias de `SP` no se cambiaron: el contrato congelado no define precedencia de
+alias y no se inventó comportamiento. Queda como pregunta de contrato si alguna vez se exige.
 
-**Editor web:** formato, lint, 681 aserciones verdes; sin E2E real de navegador/servidor y sin
-prueba de instalación en producción. No se incluye en los 44 módulos Gradle.
+## 6. Verificación `C0.7` en modo read-only
 
-## 5. Orden de consolidación propuesto
+**Contexto y carga de ADR (C15):** verificado en `AGENTS.md`:
 
-1. **CON-1 (cerrado con este informe):** auditoría base y priorización; no modifica código.
-2. **EST-1:** aplicar ADR-043 (nombres y taxonomía) como cambio mecánico aislado; después ADR-042
-   (bootstrap/seed/actualización del host) con tests de prioridad instalado > seed y `RESTART_REQUIRED`.
-3. **STG-1:** introducir `storage-core` y `storage` con YAML/JSON, fuente única y rechazo explícito
-   de formatos no representables (ADR-044).
-4. **SYN-1:** generalizar `MessageOrigin`, exclusión de origen, entrega local, dedup/ACK y
-   `Ordering.NONE`; base para completar Velocity ADR-039.
-5. **VM-1:** separar bloques hardware de iFlow y capa suite con tests por bloque (ADR-040).
-6. **VM-2:** BIOS/ROM/XIP bajo ADR-041 antes de tocar formatos vigentes.
-7. **Velocity:** implementar fases de `velocity.md` sobre las bases anteriores; después recién
-   abrir features futuras.
+- `philosophy.md` es lectura obligatoria inicial y relectura obligatoria tras compactación.
+- `PLAN.md` y `ADR.md` **no se cargan automáticamente**; se consultan cuando la tarea los requiere.
+- La frase obligatoria de relectura tras compactación está presente literalmente.
+- Las descripciones operativas C1–C19 están sincronizadas y `AUDITORIA.md` no es lectura
+  obligatoria.
+- `docs/prompts/contexto/proyecto.md` pide consultar `PLAN.md` y el ADR aplicable antes de tocar
+  código/documentación; es consulta bajo demanda y no contradice C15.
+- No se encontró configuración del repositorio que cargue `ADR.md` automáticamente al compactar.
 
-## 6. Bloqueos y límites del veredicto
+**Huecos no bloqueantes en `philosophy.md` (solo diagnóstico, sin editar `docs/prompts/`):**
 
-- E2E real solo después de `1.0.0` (E2E.1); cualquier plataforma no probada es **desconocida**.
-- La rúbrica mide evidencia recolectada en este commit, no rendimiento, escala ni estabilidad bajo
-  carga real.
-- Seguridad: no se hizo auditoría de penetración ni revisión humana función por función; AUD-1/AUD-2
-  siguen pendientes.
-- `docs/prompts/especificaciones/new-features.md` sin seguimiento queda fuera del alcance hasta que
-  se decida su destino.
+1. **Pragmas/supresiones:** no hay regla explícita sobre supresiones de compilador/lint
+   (`@SuppressWarnings`, `eslint-disable`, `NOPMD`, etc.), su justificación o caducidad.
+2. **Estilo de desarrollo:** no hay convenciones generales de formato, estructura de tests/nombres
+   de test ni estilo de commits dentro de `philosophy.md`; parte vive en `AGENTS.md`, ADR-043 o
+   herramientas.
+3. **Casos límite transversales:** C5/C13/C17 exigen fallo explícito y consecuencia natural, pero no
+   hay pauta general sobre determinismo temporal, concurrencia/propiedad de estado mutable, charset
+   o límites numéricos fuera de cada especificación.
+4. **Pautas generales de dependencias/licencias:** `checkLocks` y ADR-044/PL-6 exigen control, pero
+   `philosophy.md` no formula una regla C explícita de que toda dependencia/licencia nueva requiere
+   ADR y lockfile actualizado.
+
+Ninguno de estos huecos bloquea `C0`; cualquier cambio en `docs/prompts/` requiere autorización
+explícita. En esta pasada no se modificó ningún archivo bajo `docs/prompts/`.
+
+## 7. Rúbrica de evidencia por dimensión
+
+No se emite un puntaje binario por módulo sin nueva medición de madurez; la rúbrica cuantitativa
+de `tools/project-metrics/` no sustituye E2E ni revisión humana. La matriz verificable de esta
+pasada es:
+
+| Dimensión | Estado | Evidencia / límite |
+|---|---|---|
+| Contratos ADR-039 a ADR-047 | Cumple en código y tests enfocados | §3 y §5; sin E2E real |
+| Integración y compilación | Cumple | Gate completo verde; 47 módulos + editor |
+| Arquitectura neutral | Cumple | 40 módulos escaneados sin violaciones |
+| Tests automatizados | Cumple con deuda de cobertura | 2.374 tests, 0 fallos; 10 módulos < 70 % y 19 sin reporte |
+| Seguridad | Parcial / **desconocido** en revisión humana | Pruebas automatizadas de contratos; AUD-1/AUD-2 y pentest pendientes |
+| Documentación | Cumple con huecos C0.7 identificados | README de módulos y documentación viva; `docs/prompts/` de solo lectura |
+| E2E real y escala | **Desconocido** | Diferido a `E2E.1` posterior a `1.0.0`; no declarado probado |
+
+## 8. Orden inmediato
+
+1. Cerrar decisiones PL-5 (`C0.2`) y datos/límites PL-4 (`C0.1`); después decidir PL-6 (`C0.3`).
+2. Mantener AUD-1/AUD-2 como revisión humana separada.
+3. No iniciar `NF-1`…`NF-8` hasta cerrar `C0`; no declarar E2E ni producción antes de `E2E.1`.
