@@ -1,6 +1,6 @@
 package me.majhrs16.suite.textformatter;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
@@ -27,8 +27,8 @@ public final class TextFormatters {
     }
 
     /** A logger that does nothing (use platform logger in production). */
-    public static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    public static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) {}
             @Override public void warn(String message, Object... args) {}
             @Override public void error(String message, Object... args) {}
@@ -44,7 +44,7 @@ public final class TextFormatters {
     public static TextFormatter create(ChannelRegistry channels,
                                        TranslationService translation,
                                        me.majhrs16.suite.api.spi.PlaceholderResolver placeholders,
-                                       PluginLogger logger) {
+                                       SuiteLogger logger) {
         Objects.requireNonNull(channels, "channels");
         Objects.requireNonNull(translation, "translation");
         Objects.requireNonNull(logger, "logger");

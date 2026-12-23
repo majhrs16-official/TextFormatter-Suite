@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import me.majhrs16.suite.api.runtime.ResourceTracker;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Resource tracker for one module activation.
@@ -18,12 +18,12 @@ import me.majhrs16.suite.api.spi.PluginLogger;
  */
 public final class DefaultResourceTracker implements ResourceTracker {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final List<Runnable> cleanups = new ArrayList<>();
     private final AtomicBoolean released = new AtomicBoolean();
     private final AtomicReference<Throwable> failure = new AtomicReference<>();
 
-    public DefaultResourceTracker(PluginLogger logger) {
+    public DefaultResourceTracker(SuiteLogger logger) {
         this.logger = Objects.requireNonNull(logger, "logger");
     }
 

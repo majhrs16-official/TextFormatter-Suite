@@ -153,12 +153,12 @@ eje. En la fila `deuda (todo+stubs)` menos es mejor.*
 ### Núcleo y contratos
 | Módulo | Propósito | Estado |
 |--------|-----------|--------|
-| `core-api` | Contratos SPI + modelo de dominio (`Module`, `Message`, `TranslationService`, `SyncSink`, `ActorDirectory`, `TranslatorProvider`, semver, capabilities); reexpone `api.config` de `storage-core` | ✅ Probado |
+| `core-api` | Contratos SPI + modelo de dominio (`Module`, `Message`, `TranslationService`, `SyncConnector`, `ActorDirectory`, `TranslatorProvider`, semver, capabilities); reexpone `api.config` de `storage-core` | ✅ Probado |
 | `storage-core` | Contrato neutral de configuración: `ConfigDocument`, puertos `StorageCodec`/`StorageService`/`ConfigStorage`, `StorageFormat` y `api.config` (secciones, valores, esquema, validación y versión) | ✅ Probado |
 | `storage` | Implementación de persistencia: codecs YAML/JSON estrictos, bootstrap `config/storage/config.yml`, rutas canónicas, escritura atómica, export/import y layout sin doble backend | ✅ Probado (YAML y JSON por consumidor: runtime, `textformatter`, `chattranslator`, `sync-*`, `observability`, `iflow-firewall`, `iflow`, `presets`, `extension-api` e `iflow-32`; E2E real pendiente) |
 | `core-render` | Puertos neutrales de renderizado y entrega con Adventure (`MessageComponentRenderer`, `ChatDelivery`); mantiene `core-api` sin dependencias externas | ✅ Compila (sin tests propios) |
 | `kernel` | Module loading, dependency graph (Tarjan), SPI resolution, `Environment` | ✅ Probado (17 tests) |
-| `logger` | Logger centralizado (niveles, flags DEBUG, integración con `PluginLogger`) | ✅ Probado (20 tests) |
+| `logger` | Logger centralizado (niveles, flags DEBUG, integración con `SuiteLogger`) | ✅ Probado (20 tests) |
 | `host` | Composition root: `PipelineEngine`, `RecipientResolver`, `DeliveryExecutor`, `ConfigLoader` (enum `ConfigPath`), `ConfigValidator` | ✅ Probado |
 | `suite-runtime` | Runtime neutral: resuelve el grafo, carga/activa/desactiva módulos, compone el pipeline, registra comandos y configuración | ✅ Probado (103 tests) |
 | `messages` | i18n centralizado EN/ES, `MessagesCatalog` singleton | ✅ Probado (5 tests) |
@@ -408,7 +408,7 @@ El historial de cambios vive en Git (`git log`). No se mantiene un `CHANGELOG.md
 | **Compatibilidad plataformas** | Código compartido en `core-api`/`host`/módulos funcionales; adaptadores en `host-bukkit`/`host-fabric` implementan `ActorDirectory`, `ChatDelivery`, `PlaceholderResolver` |
 | **Tests** | JUnit 5; tests unitarios en `src/test/java`; tests integración donde aplica; `ModuleLoaderTest` requiere aislamiento classpath |
 | **Documentación APIs** | Javadoc en código; module READMEs en `src/<modulo>/README.md`; ADR en `docs/workdir/ADR.md` para decisiones arquitectónicas |
-| **Errores** | Excepciones checked para errores recuperables; `IllegalStateException`/`SecurityException` para violaciones de contrato; logging SLF4J vía `PluginLogger` SPI |
+| **Errores** | Excepciones checked para errores recuperables; `IllegalStateException`/`SecurityException` para violaciones de contrato; logging SLF4J vía `SuiteLogger` SPI |
 | **Configuración** | Host `config/suite/` y bootstrap/manager en YAML estricto; módulos leen y escriben por `ConfigStorage` con backend YAML/JSON activo (`config/storage/config.yml`), defaults instalados por storage en primer arranque y `config-version: 1.0` obligatorio |
 | **Nuevas funcionalidades** | 1) Definir SPI en `core-api` si es punto de extensión; 2) Implementar en módulo dedicado; 3) Registrar vía ServiceLoader; 4) Wiring en `host`/`host-bukkit`/`host-fabric`; 5) Tests + docs |
 

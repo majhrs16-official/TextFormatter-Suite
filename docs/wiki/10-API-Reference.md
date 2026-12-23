@@ -146,10 +146,10 @@ public interface PlaceholderResolver {
 }
 ```
 
-#### SyncSink
+#### SyncConnector
 
 ```java
-public interface SyncSink {
+public interface SyncConnector {
     String name();
     DeliverySemantics deliverySemantics();
     Ordering ordering();
@@ -167,7 +167,7 @@ public interface SyncSink {
 
 ```java
 public interface SyncListener {
-    void onMessage(SyncSink sink, Message message);
+    void onMessage(SyncConnector sink, Message message);
 }
 ```
 
@@ -184,10 +184,10 @@ public interface ActorDirectory {
 }
 ```
 
-#### PluginLogger
+#### SuiteLogger
 
 ```java
-interface PluginLogger {
+interface SuiteLogger {
     void info(String message, Object... args);
     void warn(String message, Object... args);
     void error(String message, Object... args);
@@ -353,7 +353,7 @@ interface ActorDirectory {
 
 ```java
 final class ConfigLoader {
-    static LoadResult<HostConfig> loadConfig(Path dir, PluginLogger logger);
+    static LoadResult<HostConfig> loadConfig(Path dir, SuiteLogger logger);
 }
 ```
 
@@ -577,7 +577,7 @@ interface Extension {
 interface ExtensionContext {
     PermissionChecker permissions();
     ActorDirectory actors();
-    PluginLogger logger();
+    SuiteLogger logger();
     TranslationService translation();
     UserLanguageStore languages();
     ChannelRegistry channels();
@@ -679,10 +679,10 @@ interface HttpTransport {
 }
 ```
 
-### SyncSink
+### SyncConnector
 
 ```java
-interface SyncSink {
+interface SyncConnector {
     String name();
     DeliverySemantics deliverySemantics();
     Ordering ordering();
@@ -700,7 +700,7 @@ interface SyncSink {
 
 ```java
 interface SyncListener {
-    void onMessage(SyncSink sink, Message message);
+    void onMessage(SyncConnector sink, Message message);
 }
 ```
 

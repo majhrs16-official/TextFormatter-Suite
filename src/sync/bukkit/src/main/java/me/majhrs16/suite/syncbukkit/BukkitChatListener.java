@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.synccommon.EventRules;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
 
@@ -35,7 +35,7 @@ public final class BukkitChatListener implements Listener {
     private final ActorDirectory actors;
     private final SyncBukkitConfig config;
     private final Scheduler scheduler;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final BukkitLocalEnvironment environment;
     private volatile boolean active = true;
 
@@ -43,7 +43,7 @@ public final class BukkitChatListener implements Listener {
                               ActorDirectory actors,
                               SyncBukkitConfig config,
                               Scheduler scheduler,
-                              PluginLogger logger,
+                              SuiteLogger logger,
                               BukkitLocalEnvironment environment) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.actors = Objects.requireNonNull(actors, "actors");

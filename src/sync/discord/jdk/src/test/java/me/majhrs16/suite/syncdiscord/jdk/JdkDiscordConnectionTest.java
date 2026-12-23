@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.discord.DiscordMessage;
 import me.majhrs16.suite.api.discord.DiscordOperation;
 import me.majhrs16.suite.api.discord.DiscordResult;
 import me.majhrs16.suite.api.discord.DiscordSettings;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.transport.Transport;
 import me.majhrs16.suite.transport.TransportException;
 
@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdkDiscordConnectionTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }

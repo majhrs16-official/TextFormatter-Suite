@@ -18,7 +18,7 @@ import me.majhrs16.suite.api.sync.SyncSurface;
  * <p>
  * The SyncBus acts as a unified pipeline that:
  * <ul>
- *   <li>Aggregates all registered {@link SyncSink} implementations (Discord, Telegram, HTTP, TCP/UDP, WebSocket, Velocity)</li>
+ *   <li>Aggregates all registered {@link SyncConnector} implementations (Discord, Telegram, HTTP, TCP/UDP, WebSocket, Velocity)</li>
  *   <li>Fans out outbound messages to all connected sinks</li>
  *   <li>Routes inbound messages from sinks back through the engine via {@link SyncListener}</li>
  *   <li>Provides lifecycle management (start/stop) for all sinks</li>
@@ -41,12 +41,12 @@ public interface SyncBus extends AutoCloseable {
      * @throws IllegalStateException if a sink with the same name is already
      *                               registered or cannot be started
      */
-    void register(SyncSink sink);
+    void register(SyncConnector sink);
 
     /**
      * Unregisters a sink from the bus and stops it.
      *
-     * @param name the sink name (as returned by {@link SyncSink#name()})
+     * @param name the sink name (as returned by {@link SyncConnector#name()})
      * @return true if the sink was found and removed
      */
     boolean unregister(String name);
@@ -54,7 +54,7 @@ public interface SyncBus extends AutoCloseable {
     /**
      * @return all currently registered sinks
      */
-    Collection<SyncSink> sinks();
+    Collection<SyncConnector> sinks();
 
     /**
      * @return the names of all registered sinks
@@ -173,7 +173,7 @@ public interface SyncBus extends AutoCloseable {
      *
      * <p>This is the {@code message.deliver} path of the pipeline. External
      * sinks receive the plain message through their default
-     * {@link SyncSink#deliver(DeliveryEnvelope)}; local sinks deliver every
+     * {@link SyncConnector#deliver(DeliveryEnvelope)}; local sinks deliver every
      * unit and report a {@link me.majhrs16.suite.api.pipeline.DeliverySummary}
      * as the {@link SyncResult.Ok} value.</p>
      *
@@ -211,7 +211,7 @@ public interface SyncBus extends AutoCloseable {
      * Sets the inbound listener that receives messages from all sinks.
      * <p>
      * The listener is called with the sink and message, and its explicit
-     * {@link SyncListener#onMessage(SyncSink, Message)} result is returned to
+     * {@link SyncListener#onMessage(SyncConnector, Message)} result is returned to
      * the connector for ACK/NACK. Inbound messages must carry a
      * {@link Message#origin()}: the bus rejects missing or mismatched origins,
      * deduplicates by origin identity and target world when the sink supports

@@ -8,9 +8,9 @@ import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.HostActionContext;
 import me.majhrs16.suite.api.sync.HostActionHandler;
@@ -51,7 +51,7 @@ class DefaultSyncBusTest {
 
     private static final Principal OFFICIAL = new Principal.Official("suite.test");
 
-    private final PluginLogger logger = new NoopLogger();
+    private final SuiteLogger logger = new NoopLogger();
 
     @Test
     void registersSinksAndRejectsDuplicateNames() {
@@ -748,7 +748,7 @@ class DefaultSyncBusTest {
         DefaultSyncBus bus = new DefaultSyncBus(logger);
         FakeRegistry registry = new FakeRegistry();
         RecordingSink sink = new RecordingSink("discovered");
-        registry.add(SyncSink.class, sink);
+        registry.add(SyncConnector.class, sink);
 
         bus.discoverSinks(registry);
         bus.start();
@@ -759,7 +759,7 @@ class DefaultSyncBusTest {
             bus.discoverSinks(registry);
             assertEquals(1, bus.sinkNames().size(), "discovery must be idempotent by sink name");
 
-            registry.remove(SyncSink.class, sink);
+            registry.remove(SyncConnector.class, sink);
             bus.discoverSinks(registry);
 
             assertTrue(bus.sinkNames().isEmpty(),
@@ -949,7 +949,7 @@ class DefaultSyncBusTest {
         }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
         @Override public void info(String message, Object... args) {}
         @Override public void warn(String message, Object... args) {}
         @Override public void error(String message, Object... args) {}
@@ -957,7 +957,7 @@ class DefaultSyncBusTest {
         @Override public void debug(String message, Object... args) {}
     }
 
-    private static final class DeliveringSink implements SyncSink {
+    private static final class DeliveringSink implements SyncConnector {
         private final String name;
         private final AtomicInteger attempts = new AtomicInteger();
         private volatile DeliveryEnvelope received;
@@ -1011,7 +1011,7 @@ class DefaultSyncBusTest {
         }
     }
 
-    private static final class RecordingSink implements SyncSink {
+    private static final class RecordingSink implements SyncConnector {
         private final String name;
         private final CountDownLatch delivered = new CountDownLatch(1);
         private volatile Message received;
@@ -1034,7 +1034,7 @@ class DefaultSyncBusTest {
         @Override public void setListener(SyncListener listener) { assertNotNull(listener); }
     }
 
-    private static final class CustomSurfaceSink implements SyncSink {
+    private static final class CustomSurfaceSink implements SyncConnector {
         private final String name;
         private final SyncSurface surface;
         private final Function<SyncCall, SyncResult> handler;
@@ -1057,7 +1057,7 @@ class DefaultSyncBusTest {
         @Override public void setListener(SyncListener listener) {}
     }
 
-    private static final class BlockingSink implements SyncSink {
+    private static final class BlockingSink implements SyncConnector {
         private final String name;
         private final CountDownLatch firstSendEntered = new CountDownLatch(1);
         private final CountDownLatch release = new CountDownLatch(1);
@@ -1091,7 +1091,7 @@ class DefaultSyncBusTest {
         }
     }
 
-    private static final class FailingStartSink implements SyncSink {
+    private static final class FailingStartSink implements SyncConnector {
         private final String name;
 
         FailingStartSink(String name) {
@@ -1107,7 +1107,7 @@ class DefaultSyncBusTest {
         @Override public void setListener(SyncListener listener) { }
     }
 
-    private static final class GatedSink implements SyncSink {
+    private static final class GatedSink implements SyncConnector {
         private final String name;
         private final List<String> received = java.util.Collections.synchronizedList(new ArrayList<>());
         private final CountDownLatch firstEntered = new CountDownLatch(1);
@@ -1145,7 +1145,7 @@ class DefaultSyncBusTest {
         }
     }
 
-    private static final class FailingSink implements SyncSink {
+    private static final class FailingSink implements SyncConnector {
         private final String name;
         private final AtomicInteger attempts = new AtomicInteger();
 

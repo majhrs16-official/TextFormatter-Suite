@@ -19,10 +19,10 @@ import me.majhrs16.suite.api.pipeline.PipelineTrace;
 import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.pipeline.StageTrace;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.SyncCall;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
@@ -342,7 +342,7 @@ class SyncStageTest {
         private final List<String> targeted = new ArrayList<>();
         private final java.util.Map<String, SyncResult> results = new java.util.HashMap<>();
         private final List<SyncSurface> surfaces = new ArrayList<>();
-        private final java.util.Map<String, SyncSink> sinkMap = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, SyncConnector> sinkMap = new java.util.LinkedHashMap<>();
         private me.majhrs16.suite.api.pipeline.ParallelMode mode;
 
         void result(String backend, SyncResult result) {
@@ -410,9 +410,9 @@ class SyncStageTest {
             return new SyncResult.Unsupported("not used by this test");
         }
         @Override public List<SyncResult> broadcast(SyncCall call) { return List.of(); }
-        @Override public void register(SyncSink sink) { }
+        @Override public void register(SyncConnector sink) { }
         @Override public boolean unregister(String name) { return false; }
-        @Override public Collection<SyncSink> sinks() {
+        @Override public Collection<SyncConnector> sinks() {
             return java.util.List.copyOf(sinkMap.values());
         }
         @Override public Set<String> sinkNames() {
@@ -435,7 +435,7 @@ class SyncStageTest {
         @Override public void close() { }
     }
 
-    private static final class LocalSink implements SyncSink {
+    private static final class LocalSink implements SyncConnector {
         private final String name;
 
         private LocalSink(String name) {
@@ -471,7 +471,7 @@ class SyncStageTest {
         }
         @Override public PipelineServices services() { return EmptyServices.INSTANCE; }
         @Override public OutputPlan outputs() { return outputs; }
-        @Override public PluginLogger logger() { return NoopLogger.INSTANCE; }
+        @Override public SuiteLogger logger() { return NoopLogger.INSTANCE; }
         @Override public PipelineTrace trace() { return EmptyTrace.INSTANCE; }
         @Override public long planVersion() { return 1L; }
     }
@@ -499,7 +499,7 @@ class SyncStageTest {
         @Override public List<StageTrace> entries() { return List.of(); }
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override public void info(String message, Object... args) { }

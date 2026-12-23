@@ -2,7 +2,7 @@ package me.majhrs16.suite.api.event;
 
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.Actor;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.util.Objects;
 import java.util.UUID;

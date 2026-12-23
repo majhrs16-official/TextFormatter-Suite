@@ -1,7 +1,7 @@
 package me.majhrs16.suite.iflow;
 
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 
 import org.springframework.core.convert.TypeDescriptor;
@@ -38,14 +38,14 @@ public final class RuleExpressionEvaluator implements ExpressionEvaluator {
     private final ExpressionParser parser = new SpelExpressionParser();
     private final PlaceholderResolver placeholders;
     private final TranslationService translation;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     // Bounded LRU cache for compiled expressions
     private final ConcurrentMap<String, Expression> expressionCache = new LruExpressionCache(MAX_CACHE_SIZE);
 
     public RuleExpressionEvaluator(PlaceholderResolver placeholders,
                                     TranslationService translation,
-                                    PluginLogger logger) {
+                                    SuiteLogger logger) {
         this.placeholders = placeholders;
         this.translation = translation;
         this.logger = logger;

@@ -7,7 +7,7 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.loadtest.HostFixture;
 import me.majhrs16.suite.performance.regression.PerformanceBaselineStore;
 import me.majhrs16.suite.performance.regression.PerformanceProbe;
@@ -101,7 +101,7 @@ public final class PerformanceGateMain {
                     .build();
 
             PermissionChecker permissions = (actor, permission) -> true;
-            PluginLogger logger = NoopLogger.INSTANCE;
+            SuiteLogger logger = NoopLogger.INSTANCE;
             try (HostFixture.Pipeline pipeline =
                          HostFixture.bootstrap(configDir, permissions, null, logger)) {
                 current = probe.measureStable(iteration -> pipeline.dispatch(message), warmup, iterations, rounds);
@@ -221,7 +221,7 @@ public final class PerformanceGateMain {
         }
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override public void info(String message, Object... args) { }

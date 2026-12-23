@@ -36,7 +36,7 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PipelineTraceSource;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.sync.ActionAudit;
 import me.majhrs16.suite.api.sync.ProgramGrantStore;
@@ -94,7 +94,7 @@ public final class SuiteRuntime implements AutoCloseable {
     private final Path configRoot;
     private final Path runtimeDir;
     private final PlatformPorts ports;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private PackageManager manager;
     private ManagerBootstrap.Loaded loadedManager;
@@ -127,7 +127,7 @@ public final class SuiteRuntime implements AutoCloseable {
      * @param ports   platform ports implemented by the adapter
      * @param logger  runtime logger
      */
-    public SuiteRuntime(Path dataDir, PlatformPorts ports, PluginLogger logger) {
+    public SuiteRuntime(Path dataDir, PlatformPorts ports, SuiteLogger logger) {
         this.dataDir = Objects.requireNonNull(dataDir, "dataDir").toAbsolutePath().normalize();
         this.managerDir = this.dataDir.resolve("manager");
         this.libraryRoot = managerDir.resolve("library");

@@ -3,7 +3,7 @@ package me.majhrs16.suite.syncdiscord.jda;
 import me.majhrs16.suite.api.discord.DiscordOperation;
 import me.majhrs16.suite.api.discord.DiscordResult;
 import me.majhrs16.suite.api.discord.DiscordSettings;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import org.junit.jupiter.api.Test;
 
@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdaDiscordConnectionTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }

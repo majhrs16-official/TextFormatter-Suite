@@ -3,7 +3,7 @@ package me.majhrs16.suite.iflow;
 import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.config.ConfigVersionException;
 import me.majhrs16.suite.api.message.Direction;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.rule.Rule;
 import me.majhrs16.suite.iflow.rule.TransformOp;
 import me.majhrs16.suite.api.iflow.PolicyTarget;
@@ -39,7 +39,7 @@ public final class RuleConfigLoader {
      * web-editor graph. A document that exists but is invalid fails closed as
      * an empty executable rule set with an explicit diagnostic.
      */
-    public static List<Rule> loadRules(ConfigStorage storage, PluginLogger logger) {
+    public static List<Rule> loadRules(ConfigStorage storage, SuiteLogger logger) {
         Objects.requireNonNull(storage, "storage");
         String source = storage.moduleId() + "/rules";
         Optional<ConfigDocument> document;

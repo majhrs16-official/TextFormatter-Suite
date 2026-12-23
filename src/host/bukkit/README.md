@@ -17,7 +17,7 @@
   - `SpigotPlaceholderResolver` — PlaceholderAPI + placeholders internos.
 - **Runtime bootstrap** — crea `SuiteRuntime`, registra `ChatDelivery`,
   `ActorDirectory`, `PermissionChecker`, `UserLanguageStore`,
-  `PlaceholderResolver`, `PluginLogger` y `PlatformHandle`, y llama a `runtime.start()`.
+  `PlaceholderResolver`, `SuiteLogger` y `PlatformHandle`, y llama a `runtime.start()`.
 - **Default configuration** — `DefaultConfigInstaller` copia los defaults del
   host a `config/suite/` y los de cada módulo a `config/<module>/`; no migra
   archivos de la raíz plana ni sobrescribe configuración existente.

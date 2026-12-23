@@ -1,6 +1,6 @@
 package me.majhrs16.suite.performance.optimization;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.lang.ref.WeakReference;
 import java.util.*;
@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  */
 public final class CacheOptimizer<K, V> {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final int maxSize;
     private final EvictionPolicy policy;
     private final long ttlMillis;
@@ -55,7 +55,7 @@ public final class CacheOptimizer<K, V> {
         this(null, 10000, EvictionPolicy.ADAPTIVE, 3600000); // 1 hour default TTL
     }
 
-    public CacheOptimizer(PluginLogger logger, int maxSize, EvictionPolicy policy, long ttlMillis) {
+    public CacheOptimizer(SuiteLogger logger, int maxSize, EvictionPolicy policy, long ttlMillis) {
         this.logger = logger;
         this.maxSize = maxSize;
         this.policy = policy;

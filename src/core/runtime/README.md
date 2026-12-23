@@ -12,7 +12,7 @@
   `ModuleClassLoader` de cada paquete, ejecuta los `ModuleActivator` y publica
   los servicios en `RuntimeServiceRegistry`, incluido `StorageService`.
 - **Host** — `ModuleHost` y `DefaultModuleContext` entregan a cada módulo su
-  `PluginLogger`, su directorio `config/<module>/`, su `ServiceRegistry` y sus
+  `SuiteLogger`, su directorio `config/<module>/`, su `ServiceRegistry` y sus
   recursos.
 - **Paquetes** — `PackageRuntime` conecta el Manager (`PackageManager` SPI) con la
   activación; aplica los cambios de paquete y conserva el estado. Los paquetes

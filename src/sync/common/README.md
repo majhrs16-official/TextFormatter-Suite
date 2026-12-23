@@ -46,7 +46,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `Message`, `ChannelRegistry`, `MessageDispatch`, `ActorDirectory`, `SyncSink`, `SyncSurface` |
+| `core-api` | Compile | `Message`, `ChannelRegistry`, `MessageDispatch`, `ActorDirectory`, `SyncConnector`, `SyncSurface` |
 | `storage-core` | Compile | `ConfigStorage`, `ConfigDocument` and `ConfigVersion` contract |
 | JDK | Compile | `Path`, `Files` |
 

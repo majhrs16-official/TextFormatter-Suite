@@ -32,7 +32,7 @@ class PresetManagerIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        storage = StorageBootstrap.open(tempDir, new me.majhrs16.suite.api.spi.PluginLogger() {
+        storage = StorageBootstrap.open(tempDir, new me.majhrs16.suite.api.spi.SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

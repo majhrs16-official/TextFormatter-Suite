@@ -38,7 +38,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Router respaldado por una política WebAssembly v3.
@@ -67,7 +67,7 @@ public final class WasmPolicyRouter implements Router, AutoCloseable {
     private final PermissionChecker permissions;
     private final PlaceholderResolver placeholders;
     private final Function<String, Language> languageDetector;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final WasmModuleLoader loader;
     private final WasmPolicyEngine engine;
     private final WasmContract contract;
@@ -88,7 +88,7 @@ public final class WasmPolicyRouter implements Router, AutoCloseable {
                             PermissionChecker permissions,
                             PlaceholderResolver placeholders,
                             Function<String, Language> languageDetector,
-                            PluginLogger logger) {
+                            SuiteLogger logger) {
         this(configDir, channels, permissions, placeholders, languageDetector, logger,
                 new WasmModuleLoader(), new RateLimiter());
     }
@@ -98,7 +98,7 @@ public final class WasmPolicyRouter implements Router, AutoCloseable {
                      PermissionChecker permissions,
                      PlaceholderResolver placeholders,
                      Function<String, Language> languageDetector,
-                     PluginLogger logger,
+                     SuiteLogger logger,
                      WasmModuleLoader loader,
                      RateLimiter rateLimiter) {
         this.configDir = Objects.requireNonNull(configDir, "configDir").toAbsolutePath().normalize();

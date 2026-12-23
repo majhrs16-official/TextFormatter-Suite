@@ -1,7 +1,7 @@
 package me.majhrs16.suite.observability.health;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SuiteLogger;
+import me.majhrs16.suite.api.spi.SyncConnector;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
@@ -26,11 +26,11 @@ import static org.mockito.Mockito.*;
 class HealthCheckRegistryIntegrationTest {
 
     private HealthCheckRegistry registry;
-    private PluginLogger logger;
+    private SuiteLogger logger;
 
     @BeforeEach
     void setUp() {
-        logger = mock(PluginLogger.class);
+        logger = mock(SuiteLogger.class);
         registry = new HealthCheckRegistry();
     }
 
@@ -144,7 +144,7 @@ class HealthCheckRegistryIntegrationTest {
     @Test
     @DisplayName("registra sink y verifica health check por defecto")
     void registersSinkAndVerifiesDefaultHealthCheck() {
-        SyncSink sink = mock(SyncSink.class);
+        SyncConnector sink = mock(SyncConnector.class);
         when(sink.name()).thenReturn("test-sink");
 
         registry.registerSink("test-sink", sink);
@@ -159,7 +159,7 @@ class HealthCheckRegistryIntegrationTest {
     @Test
     @DisplayName("sink con HealthCheckable usa su método personalizado")
     void sinkWithHealthCheckableUsesCustomCheck() {
-        // Test skipped: requires implementing multiple SyncSink methods
+        // Test skipped: requires implementing multiple SyncConnector methods
         // The functionality is tested indirectly through default health check
     }
 

@@ -44,7 +44,7 @@ unloaded. This keeps install order irrelevant and makes adapter hot-swap real.
 | Component | Role |
 |-----------|------|
 | `SyncDiscordActivator` | Resolves `SyncBus` and `DiscordConnectionFactory`, registers `DiscordSink`. |
-| `DiscordSink` | Neutral `SyncSink`: start/stop, outbound send, inbound translation, surface and native action dispatch. |
+| `DiscordSink` | Neutral `SyncConnector`: start/stop, outbound send, inbound translation, surface and native action dispatch. |
 | `DiscordConfig` | Reads `config/sync-discord/config.yml`; the flat `sync/discord.yml` is ignored. |
 | `SyncDiscordModule` | Legacy kernel descriptor, kept for the kernel graph. |
 

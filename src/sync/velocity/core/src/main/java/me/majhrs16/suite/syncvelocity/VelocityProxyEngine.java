@@ -3,7 +3,7 @@ package me.majhrs16.suite.syncvelocity;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.metrics.Metrics;
 import me.majhrs16.suite.api.security.Secret;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.velocity.TransportException;
 import me.majhrs16.suite.api.velocity.VelocityProxyTransport;
 
@@ -37,7 +37,7 @@ import java.util.function.LongSupplier;
  */
 public final class VelocityProxyEngine implements AutoCloseable, VelocityProxyTransport.Listener {
 
-    private static final PluginLogger SILENT = new PluginLogger() {
+    private static final SuiteLogger SILENT = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }
@@ -157,7 +157,7 @@ public final class VelocityProxyEngine implements AutoCloseable, VelocityProxyTr
 
     private final VelocityProxyTransport transport;
     private final VelocityProxyConfig config;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final LongSupplier clock;
     private final VelocityMetrics metrics = new VelocityMetrics();
     private final VelocityFrameCodec codec;
@@ -181,7 +181,7 @@ public final class VelocityProxyEngine implements AutoCloseable, VelocityProxyTr
                                VelocityProxyConfig config,
                                Secret secret,
                                LongSupplier clock,
-                               PluginLogger logger) {
+                               SuiteLogger logger) {
         this.transport = Objects.requireNonNull(transport, "transport");
         this.config = Objects.requireNonNull(config, "config");
         this.logger = logger == null ? SILENT : logger;

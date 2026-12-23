@@ -12,7 +12,7 @@ import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.runtime.PlatformHandle;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
 import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
@@ -46,7 +46,7 @@ public final class SyncBukkitActivator implements ModuleActivator {
                 .contractVersion(SemVer.of(1, 0, 0))
                 .jvmRange(21, 0)
                 .provide(Capability.of("sync-bukkit", SemVer.of(1, 0, 0)))
-                .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+                .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
                 .provide(Capability.of("inworld-signs", SemVer.of(1, 0, 0)))
                 .provide(Capability.of("inworld-containers", SemVer.of(1, 0, 0)))
                 .provide(Capability.of("inworld-books", SemVer.of(1, 0, 0)))
@@ -111,7 +111,7 @@ public final class SyncBukkitActivator implements ModuleActivator {
             HandlerList.unregisterAll(created);
         });
 
-        context.services().register(SyncSink.class,
+        context.services().register(SyncConnector.class,
                 new LocalSyncSink("bukkit", context.services(), environment));
         context.logger().info("sync-bukkit listeners and local sink registered");
     }

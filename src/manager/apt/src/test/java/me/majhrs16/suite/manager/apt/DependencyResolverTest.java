@@ -6,7 +6,7 @@ import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.PackageType;
 import me.majhrs16.suite.manager.spi.Version;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.apt.RepositoryManager.PackageCandidate;
 import me.majhrs16.suite.manager.apt.DependencyResolver.PlanStep;
 import me.majhrs16.suite.manager.apt.DependencyResolver.ResolvedPackage;
@@ -24,8 +24,8 @@ class DependencyResolverTest {
     @TempDir
     Path tempDir;
 
-    private PluginLogger createLogger() {
-        return new PluginLogger() {
+    private SuiteLogger createLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

@@ -1,6 +1,6 @@
 package me.majhrs16.suite.iflow.vm;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.vm.isa.Opcode;
 import me.majhrs16.suite.iflow.vm.isa.ProgramImage;
 import me.majhrs16.suite.iflow.vm.service.HostServiceRegistry;
@@ -38,7 +38,7 @@ class VmConfigLoaderTest {
     @Test
     void loadProgramWithLogger() {
         Path nonExistentDir = Paths.get("/tmp/nonexistent_" + System.currentTimeMillis());
-        PluginLogger logger = new PluginLogger() {
+        SuiteLogger logger = new SuiteLogger() {
             @Override public void info(String message, Object... args) {}
             @Override public void warn(String message, Object... args) {}
             @Override public void error(String message, Object... args) {}

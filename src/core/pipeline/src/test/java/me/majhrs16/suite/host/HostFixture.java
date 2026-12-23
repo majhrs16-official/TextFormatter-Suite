@@ -32,7 +32,7 @@ import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.LocalDelivery;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.sync.SyncResult;
@@ -139,23 +139,23 @@ final class HostFixture {
     }
 
     static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
-                              PluginLogger logger) {
+                              SuiteLogger logger) {
         return bootstrap(configDir, permissions, null, logger, null, null);
     }
 
     static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
-                              PlaceholderResolver placeholders, PluginLogger logger) {
+                              PlaceholderResolver placeholders, SuiteLogger logger) {
         return bootstrap(configDir, permissions, placeholders, logger, null, null);
     }
 
     static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
-                              PlaceholderResolver placeholders, PluginLogger logger,
+                              PlaceholderResolver placeholders, SuiteLogger logger,
                               ChatDelivery delivery) {
         return bootstrap(configDir, permissions, placeholders, logger, delivery, null);
     }
 
     static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
-                              PlaceholderResolver placeholders, PluginLogger logger,
+                              PlaceholderResolver placeholders, SuiteLogger logger,
                               ChatDelivery delivery, ActorDirectory actors) {
         return bootstrap(configDir, permissions, placeholders, logger, delivery, actors,
                 (channels, translation) -> hub(router(configDir, channels, permissions,
@@ -163,7 +163,7 @@ final class HostFixture {
     }
 
     static Pipeline bootstrapWithHub(Path configDir, PermissionChecker permissions,
-                                     PlaceholderResolver placeholders, PluginLogger logger,
+                                     PlaceholderResolver placeholders, SuiteLogger logger,
                                      ChatDelivery delivery, ActorDirectory actors,
                                      IflowHub hub) {
         Objects.requireNonNull(hub, "hub");
@@ -172,7 +172,7 @@ final class HostFixture {
     }
 
     private static Pipeline bootstrap(Path configDir, PermissionChecker permissions,
-                                      PlaceholderResolver placeholders, PluginLogger logger,
+                                      PlaceholderResolver placeholders, SuiteLogger logger,
                                       ChatDelivery delivery, ActorDirectory actors,
                                       BiFunction<ChannelRegistry, TranslationService, IflowHub> hubFactory) {
         ConfigLoader.LoadResult<HostConfig> configResult =
@@ -182,7 +182,7 @@ final class HostFixture {
         }
         HostConfig config = configResult.config();
 
-        PluginLogger storageLogger = logger != null ? logger : new PluginLogger() {
+        SuiteLogger storageLogger = logger != null ? logger : new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}
@@ -262,7 +262,7 @@ final class HostFixture {
 
     private static Router router(Path configDir, ChannelRegistry channels,
                                  PermissionChecker permissions, PlaceholderResolver placeholders,
-                                 TranslationService translation, PluginLogger logger) {
+                                 TranslationService translation, SuiteLogger logger) {
         ProgramImage program = VmConfigLoader.loadProgram(configDir, logger);
         VmPolicyEngine vm = new VmPolicyEngine(channels, permissions, new RateLimiter());
         vm.setProgram(program);

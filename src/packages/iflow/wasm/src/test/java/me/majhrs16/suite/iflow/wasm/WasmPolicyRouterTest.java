@@ -19,7 +19,7 @@ import me.majhrs16.suite.api.iflow.RouteOutcome;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -186,8 +186,8 @@ class WasmPolicyRouterTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

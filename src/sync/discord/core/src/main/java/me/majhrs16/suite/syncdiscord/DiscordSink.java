@@ -11,9 +11,9 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -40,7 +40,7 @@ import java.util.UUID;
  * technology (JDA, JDK WebSocket, a fake in tests) is supplied by a
  * {@link DiscordConnectionFactory}; this package never imports it.</p>
  */
-public final class DiscordSink implements SyncSink {
+public final class DiscordSink implements SyncConnector {
 
     private static final String CHANNEL_CREATE = "channel.create";
     private static final String CHANNEL_DELETE = "channel.delete";
@@ -63,13 +63,13 @@ public final class DiscordSink implements SyncSink {
 
     private final DiscordConnectionFactory factory;
     private final DiscordSettings settings;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private volatile SyncListener listener;
     private volatile DiscordConnection connection;
 
     public DiscordSink(DiscordConnectionFactory factory, DiscordSettings settings,
-                       PluginLogger logger) {
+                       SuiteLogger logger) {
         this.factory = Objects.requireNonNull(factory, "factory");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.logger = Objects.requireNonNull(logger, "logger");
@@ -99,7 +99,7 @@ public final class DiscordSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

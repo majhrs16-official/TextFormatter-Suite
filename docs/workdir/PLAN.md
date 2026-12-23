@@ -98,8 +98,8 @@ Estado verificado:
   `route -> format -> sync`; el stage terminal excluye el sink de origen, fuerza la entrega local y
   usa `deliverTo` con lista explícita no vacía. Dedup/ACK por origen y mundo (o alcance del backend
   sin mundo), NACK explícito por pipeline no listo, backend local ausente/fallido o resultado vacío.
-  `SyncSink` conserva su nombre; el renombrado a `SyncEndpoint` queda para el cambio de nombres
-  acordado, sin alias. El sink `velocity` viejo fue retirado en la fase 1 de ADR-039.
+  `SyncConnector` es el nombre canónico del SPI de conector de borde, sin alias. El sink `velocity`
+  viejo fue retirado en la fase 1 de ADR-039.
 - **Cobertura:** objetivo ≥ 70 % en producción y ≥ 90 % en SPI/API pública. El snapshot y los gaps
   vigentes se regeneran con `tools/project-metrics/`.
 - **Auditoría vigente:** `docs/workdir/AUDITORIA.md` contiene la auditoría agéntica vigente; las
@@ -131,7 +131,7 @@ mantiene posterior a `1.0.0` según ADR-034 y no sustituye el gate automatizado.
 | **C0.2** | Cerrar PL-5: ADR, esquema, protocolo, autorización, telemetría, multi servidor, UI y fallback ZIP | Requiere ADR aceptado y pruebas de fallo | PL-5 |
 | **C0.3** | Cerrar PL-6: ADR y plan de caches, presencia de sync por `HOST`, partición persistente y editor de nodos | Revisión legal ext4/FAT32 y modelo de memoria | PL-6 |
 | **C0.4** | STG-2 completado en código y tests enfocados: consumidores restantes migrados a `ConfigStorage`/`StorageService` con cobertura JSON; E2E real de backend JSON sigue en `E2E.1` | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
-| **C0.5** | Cerrar nomenclatura y deuda contractual: `PluginLogger`→`SuiteLogger`/`Logger`, `SyncSink`→`SyncEndpoint` si se aprueba, nombre/artefacto/WASI/límites de `iflow-wasm` | ADR/plan aprobados; sin aliases ni lectores dobles | §8.3, deuda de `PLAN.md` |
+| **C0.5** | Completado: `SuiteLogger`, `SyncConnector` (capacidad `sync-connector`) e `iflow-wasm` (`iflow-wasm`/`suite-iflow-wasm`, sin WASI, `.wasm` libre, 256 páginas, 4 MiB, 1 memoria, `start` denegado) aplicados sin alias; nombre `IfowWasmModule` corregido | — | §8.3, ADR-033, ADR-043 |
 | **C0.6** | Cerrar auditoría integral de todo el repo usando `AUDITORIA.md` como inventario: incoherencias, stubs/no-ops, completitud razonada por módulo (funciones críticas, UI/UX, estabilidad, consolidación interna y con otros módulos, preparación para escala tipo Hypixel), skill `@consolidar` como base, P0/P1 en cero, AUD-1/AUD-2 manuales, rúbrica con evidencia, ADR/PLAN/docs sincronizados y gate verde | Revisión humana para AUD-1/AUD-2 | §11, ADR-034, ADR-046 |
 | **C0.7** | Verificar filosofía y contexto: sin carga automática de ADR en compactación (C15) y revisión de huecos en `philosophy.md` (casos límite, pragmas, estilos de desarrollo, pautas generales) | Solo lectura de `docs/prompts/`; cualquier cambio exige autorización explícita | §1.3, C15 |
 
@@ -329,10 +329,6 @@ declaran solo al cerrar este ciclo.
 
 ## Decisiones abiertas y deuda
 
-- **Sync:** evaluar `SyncSink` frente a `SyncBackend`/`SyncEndpoint` (prioridad baja); no se renombra
-  sin plan y sin actualizar contratos, tests y documentación.
-- **`iflow-wasm`:** falta decidir nombre/artefacto definitivo, compilador/WASI y límites. El ABI de
-  imports, la validación de exports, el hash y el hot-reload están cerrados en ADR-031/ADR-033.
 - **ChatTranslator CT5:** el panel de backend de traducción sigue diferido con el editor web.
 - **Plataformas:** Spigot/Paper smoke, Fabric probe; `host-velocity`/`sync-velocity-proxy`/
   `sync-velocity-client` compilados con tests automatizados, sin E2E real. Todo lo demás es

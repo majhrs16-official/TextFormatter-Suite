@@ -4,9 +4,9 @@ import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.metrics.Metrics;
 import me.majhrs16.suite.api.security.Secret;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -64,7 +64,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code client.close} closes one connection, and {@code client.subscribe} /
  * {@code client.unsubscribe} manage one connection's subscriptions.</p>
  */
-public final class WebSocketSyncSink implements SyncSink {
+public final class WebSocketSyncSink implements SyncConnector {
 
     private static final int DEFAULT_PORT = 9092;
     private static final String CHAT_PATH = "/ws/chat";
@@ -91,7 +91,7 @@ public final class WebSocketSyncSink implements SyncSink {
     private final int port;
     private final Secret authToken;
     private final String bindAddress;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private volatile WebSocketServer server;
     private volatile SyncListener listener;
     private volatile boolean running = false;
@@ -107,7 +107,7 @@ public final class WebSocketSyncSink implements SyncSink {
     private final Map<String, WebSocket> clientsById = new ConcurrentHashMap<>();
     private final AtomicLong nextClientId = new AtomicLong();
 
-    public WebSocketSyncSink(int port, String authToken, PluginLogger logger) {
+    public WebSocketSyncSink(int port, String authToken, SuiteLogger logger) {
         this(port, authToken, logger, "127.0.0.1");
     }
 
@@ -115,7 +115,7 @@ public final class WebSocketSyncSink implements SyncSink {
      * @param port listen port; {@code 0} binds an ephemeral port and
      *             {@code < 0} falls back to {@value #DEFAULT_PORT}
      */
-    public WebSocketSyncSink(int port, String authToken, PluginLogger logger, String bindAddress) {
+    public WebSocketSyncSink(int port, String authToken, SuiteLogger logger, String bindAddress) {
         this.port = port >= 0 ? port : DEFAULT_PORT;
         this.authToken = Secret.ofNullable(authToken);
         this.logger = logger;
@@ -155,7 +155,7 @@ public final class WebSocketSyncSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

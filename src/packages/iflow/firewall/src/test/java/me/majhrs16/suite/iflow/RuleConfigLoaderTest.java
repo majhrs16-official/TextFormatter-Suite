@@ -35,7 +35,7 @@ class RuleConfigLoaderTest {
 
     private ConfigStorage module() {
         if (storage == null) {
-            storage = StorageBootstrap.open(dir, new me.majhrs16.suite.api.spi.PluginLogger() {
+            storage = StorageBootstrap.open(dir, new me.majhrs16.suite.api.spi.SuiteLogger() {
                 @Override public void info(String message, Object... args) { }
                 @Override public void warn(String message, Object... args) { }
                 @Override public void error(String message, Object... args) { }

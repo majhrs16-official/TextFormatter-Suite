@@ -8,7 +8,7 @@ import me.majhrs16.suite.api.pipeline.DeliverySummary;
  * envelope.
  *
  * <p>The host implements this port with its platform adapter (Bukkit, Fabric);
- * the local {@code SyncSink} resolves it and delegates the envelope. Keeping
+ * the local {@code SyncConnector} resolves it and delegates the envelope. Keeping
  * the port neutral means the sink package selects and identifies the backend,
  * while the adapter owns threading, sounds, redirects and the concrete chat
  * API.</p>

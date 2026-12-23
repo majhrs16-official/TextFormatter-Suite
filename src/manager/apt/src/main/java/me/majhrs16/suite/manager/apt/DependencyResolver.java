@@ -6,7 +6,7 @@ import me.majhrs16.suite.manager.spi.Version;
 import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 import me.majhrs16.suite.manager.core.PackageInstaller;
 import me.majhrs16.suite.manager.spi.PackageEntry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.apt.RepositoryManager.PackageCandidate;
 
@@ -31,7 +31,7 @@ public final class DependencyResolver {
     private final RepositoryManager repoManager;
     private final LocalPackageDatabase localDb;
     private final PackageInstaller installer;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final String currentPlatform;
     private final String currentArch;
     private final String currentOs;
@@ -50,7 +50,7 @@ public final class DependencyResolver {
     static final long MAX_PACKAGE_BYTES = 512L * 1024 * 1024;
 
     public DependencyResolver(RepositoryManager repoManager, LocalPackageDatabase localDb, 
-                              PackageInstaller installer, PluginLogger logger,
+                              PackageInstaller installer, SuiteLogger logger,
                               String currentPlatform, String currentArch, String currentOs, int currentJavaVersion) {
         this.repoManager = repoManager;
         this.localDb = localDb;

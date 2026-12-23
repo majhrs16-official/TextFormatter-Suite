@@ -9,7 +9,7 @@ import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.message.SoundSpec;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
@@ -107,8 +107,8 @@ class E2EPipelineTest {
         return new TranslationService(manager);
     }
 
-    private PluginLogger quietLogger() {
-        return new PluginLogger() {
+    private SuiteLogger quietLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { }
             @Override public void warn(String m, Object... a) { }
             @Override public void error(String m, Object... a) { }

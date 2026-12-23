@@ -3,7 +3,7 @@ package me.majhrs16.suite.synctelegram;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
@@ -161,11 +161,11 @@ class TelegramSinkTest {
         TelegramSink sink = sink(transport);
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
             received.add(message);
             return new SyncResult.Ok(null);
         }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
 
         int delivered = sink.poll();
@@ -196,11 +196,11 @@ class TelegramSinkTest {
         TelegramSink sink = sink(transport);
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
             received.add(message);
             return new SyncResult.Ok(null);
         }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
 
         int delivered = sink.poll();
@@ -218,10 +218,10 @@ class TelegramSinkTest {
             ]}""";
         TelegramSink sink = sink(transport);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
                 return new SyncResult.HostFailure("pipeline not ready");
             }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
 
         IllegalStateException failure = assertThrows(IllegalStateException.class, sink::poll);

@@ -72,6 +72,9 @@ def seedJarTasks = seedModules.collectEntries { module ->
 def seedResourcesDir = layout.buildDirectory.dir('generated/seed-resources')
 def prepareSeedResources = tasks.register('prepareSeedResources') {
     dependsOn seedJarTasks.values()
+    inputs.files(seedJarTasks.values().collect { taskProvider ->
+        taskProvider.flatMap { task -> task.archiveFile }
+    })
     outputs.dir(seedResourcesDir)
     doLast {
         def seedDir = new File(seedResourcesDir.get().asFile, 'META-INF/suite/seed')

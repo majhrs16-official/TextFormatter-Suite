@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -273,8 +273,8 @@ class StorageServiceTest {
                 + "\nconfig-version: 1.0\n");
     }
 
-    private static PluginLogger logger() {
-        return new PluginLogger() {
+    private static SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

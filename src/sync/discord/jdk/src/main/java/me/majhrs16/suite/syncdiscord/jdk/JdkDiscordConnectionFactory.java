@@ -3,7 +3,7 @@ package me.majhrs16.suite.syncdiscord.jdk;
 import me.majhrs16.suite.api.discord.DiscordConnection;
 import me.majhrs16.suite.api.discord.DiscordConnectionFactory;
 import me.majhrs16.suite.api.discord.DiscordSettings;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.transport.HttpTransport;
 
 /**
@@ -17,7 +17,7 @@ public final class JdkDiscordConnectionFactory implements DiscordConnectionFacto
     }
 
     @Override
-    public DiscordConnection create(DiscordSettings settings, PluginLogger logger) {
+    public DiscordConnection create(DiscordSettings settings, SuiteLogger logger) {
         return new JdkDiscordConnection(settings, logger, new HttpTransport());
     }
 }

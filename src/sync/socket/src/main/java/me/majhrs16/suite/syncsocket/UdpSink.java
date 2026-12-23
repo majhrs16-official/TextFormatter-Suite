@@ -3,7 +3,7 @@ package me.majhrs16.suite.syncsocket;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * configured endpoint and bound port without credentials, the latter reports
  * datagram counters since the last successful start.</p>
  */
-public final class UdpSink implements SyncSink {
+public final class UdpSink implements SyncConnector {
 
     private static final int MAX_DATAGRAM = 65_507;
 
@@ -99,7 +99,7 @@ public final class UdpSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

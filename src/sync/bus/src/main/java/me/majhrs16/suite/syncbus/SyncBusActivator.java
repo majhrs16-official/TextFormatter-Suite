@@ -19,7 +19,7 @@ import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionAudit;
 import me.majhrs16.suite.api.sync.ProgramGrantStore;
 import me.majhrs16.suite.api.sync.SyncResult;
@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
  * Runtime activator of the {@code sync-bus} package.
  *
  * <p>Creates the bus, publishes it in the service registry and starts it.
- * Sink packages publish their {@link me.majhrs16.suite.api.spi.SyncSink}
+ * Sink packages publish their {@link me.majhrs16.suite.api.spi.SyncConnector}
  * services instead of looking up the bus; the activator indexes those services
  * at start and refreshes the index on
  * {@link ModuleActivatedEvent}/{@link ModuleDeactivatedEvent}, mirroring the
@@ -67,7 +67,7 @@ public final class SyncBusActivator implements ModuleActivator {
                 () -> registry.find(ActionAudit.class).orElse(null));
         created.setInboundListener(new SyncListener() {
             @Override
-            public SyncResult onMessage(SyncSink sink, Message message) {
+            public SyncResult onMessage(SyncConnector sink, Message message) {
                 MessageDispatch dispatch = registry.find(MessageDispatch.class).orElse(null);
                 if (dispatch == null) {
                     return new SyncResult.HostFailure(
@@ -85,7 +85,7 @@ public final class SyncBusActivator implements ModuleActivator {
             }
 
             @Override
-            public void onDisconnect(SyncSink sink, String reason) {
+            public void onDisconnect(SyncConnector sink, String reason) {
                 context.logger().warn("Sync bus: sink '" + sink.name()
                         + "' disconnected: " + reason);
             }
@@ -173,8 +173,8 @@ public final class SyncBusActivator implements ModuleActivator {
 
     private static Set<String> localBackends(DefaultSyncBus bus) {
         return bus.sinks().stream()
-                .filter(SyncSink::localDelivery)
-                .map(SyncSink::name)
+                .filter(SyncConnector::localDelivery)
+                .map(SyncConnector::name)
                 .collect(Collectors.toSet());
     }
 

@@ -15,7 +15,7 @@ import java.util.Set;
 
 import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.runtime.ModuleState;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.PackageManager;
@@ -46,7 +46,7 @@ public final class PackageRuntime {
 
     private final PackageManager manager;
     private final ModuleHost moduleHost;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Path installRoot;
     private final Path packagesRoot;
     private final Path dependenciesRoot;
@@ -56,7 +56,7 @@ public final class PackageRuntime {
      * @param moduleHost module runtime
      * @param logger     logger for policy warnings
      */
-    public PackageRuntime(PackageManager manager, ModuleHost moduleHost, PluginLogger logger) {
+    public PackageRuntime(PackageManager manager, ModuleHost moduleHost, SuiteLogger logger) {
         this.manager = Objects.requireNonNull(manager, "manager");
         this.moduleHost = Objects.requireNonNull(moduleHost, "moduleHost");
         this.logger = Objects.requireNonNull(logger, "logger");

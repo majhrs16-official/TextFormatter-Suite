@@ -20,7 +20,7 @@ import me.majhrs16.suite.api.runtime.PlatformInfo;
 import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
@@ -121,14 +121,14 @@ class IflowFirewallActivatorTest {
                                ResourceTracker resources) implements ModuleContext {
 
         @Override public String moduleId() { return "iflow-firewall"; }
-        @Override public PluginLogger logger() { return noopLogger(); }
+        @Override public SuiteLogger logger() { return noopLogger(); }
         @Override public EventBus events() { throw new UnsupportedOperationException(); }
         @Override public Scheduler scheduler() { throw new UnsupportedOperationException(); }
         @Override public PlatformInfo platform() { return PlatformInfo.current("test", "1.0"); }
         @Override public void close() { }
 
-        private static PluginLogger noopLogger() {
-            return new PluginLogger() {
+        private static SuiteLogger noopLogger() {
+            return new SuiteLogger() {
                 @Override public void info(String message, Object... args) { }
                 @Override public void warn(String message, Object... args) { }
                 @Override public void error(String message, Object... args) { }

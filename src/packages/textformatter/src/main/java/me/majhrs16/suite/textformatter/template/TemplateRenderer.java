@@ -1,7 +1,7 @@
 package me.majhrs16.suite.textformatter.template;
 
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
@@ -57,7 +57,7 @@ public final class TemplateRenderer {
 
     public TemplateRenderer(TranslationService translation,
                             PlaceholderResolver placeholders,
-                            PluginLogger logger) {
+                            SuiteLogger logger) {
         this.translation = Objects.requireNonNull(translation, "translation");
         this.placeholders = placeholders;
         Objects.requireNonNull(logger, "logger");

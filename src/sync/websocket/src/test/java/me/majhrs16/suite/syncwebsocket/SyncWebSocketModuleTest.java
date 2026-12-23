@@ -19,7 +19,7 @@ class SyncWebSocketModuleTest {
         assertEquals(SemVer.of(1, 0, 0), descriptor.contractVersion());
         assertEquals(17, descriptor.jvmMin());
         assertEquals(0, descriptor.jvmMax());
-        assertTrue(descriptor.provides().contains(Capability.of("sync-sink", SemVer.of(1, 0, 0))));
+        assertTrue(descriptor.provides().contains(Capability.of("sync-connector", SemVer.of(1, 0, 0))));
         assertTrue(descriptor.provides().contains(Capability.of("websocket-server", SemVer.of(1, 0, 0))));
         assertTrue(descriptor.requires().isEmpty());
     }

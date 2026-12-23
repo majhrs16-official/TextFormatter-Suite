@@ -3,7 +3,7 @@ package me.majhrs16.suite.api.pipeline;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.util.Optional;
 
@@ -45,7 +45,7 @@ public interface PipelineContext {
     OutputPlan outputs();
 
     /** @return host logger */
-    PluginLogger logger();
+    SuiteLogger logger();
 
     /** @return trace sink for the current dispatch */
     PipelineTrace trace();

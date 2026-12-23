@@ -1,7 +1,7 @@
 package me.majhrs16.suite.tester;
 
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TestProbe;
 import me.majhrs16.suite.api.spi.TestRunnerFactory;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
@@ -19,7 +19,7 @@ public final class TestServiceFactory implements TestRunnerFactory {
     public TestService create(TestProbe probe,
                               ActorDirectory actorDirectory,
                               UserLanguageStore languageStore,
-                              PluginLogger logger) {
+                              SuiteLogger logger) {
         return new TestService(probe, actorDirectory, languageStore, logger);
     }
 }

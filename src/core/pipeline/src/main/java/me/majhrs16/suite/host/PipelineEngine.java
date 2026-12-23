@@ -17,7 +17,7 @@ import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.pipeline.StageStatus;
 import me.majhrs16.suite.api.pipeline.StageTrace;
 import me.majhrs16.suite.api.render.ComponentRenderedOutput;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.sync.SyncResult;
 

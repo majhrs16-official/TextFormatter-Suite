@@ -5,7 +5,7 @@ import me.majhrs16.suite.observability.health.HealthCheckRegistry;
 import me.majhrs16.suite.observability.metrics.MetricsCollector;
 import me.majhrs16.suite.api.metrics.Metrics;
 import me.majhrs16.suite.api.metrics.MetricsSink;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -23,11 +23,11 @@ public final class Observability {
 
     private final MetricsEndpoint metricsEndpoint;
     private final HealthCheckRegistry healthCheckRegistry;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private volatile boolean started = false;
     private volatile MetricsSink metricsSink;
 
-    public Observability(PluginLogger logger, int metricsPort, String metricsBind,
+    public Observability(SuiteLogger logger, int metricsPort, String metricsBind,
                          HealthCheckRegistry healthCheckRegistry) throws IOException {
         this.logger = logger;
         this.metricsEndpoint = new MetricsEndpoint(logger, metricsPort, "/metrics", metricsBind);
@@ -38,7 +38,7 @@ public final class Observability {
     /**
      * Creates and starts the metrics facade.
      */
-    public static Observability create(PluginLogger logger, int metricsPort, String metricsBind)
+    public static Observability create(SuiteLogger logger, int metricsPort, String metricsBind)
             throws IOException {
         Observability observability = new Observability(
                 logger, metricsPort, metricsBind, new HealthCheckRegistry());
@@ -49,7 +49,7 @@ public final class Observability {
     /**
      * Creates with default ports (9090 metrics, localhost bind).
      */
-    public static Observability createDefault(PluginLogger logger) throws IOException {
+    public static Observability createDefault(SuiteLogger logger) throws IOException {
         String metricsBind = System.getProperty("textformattersuite.metrics.bind", "127.0.0.1");
         return create(logger, 9090, metricsBind);
     }

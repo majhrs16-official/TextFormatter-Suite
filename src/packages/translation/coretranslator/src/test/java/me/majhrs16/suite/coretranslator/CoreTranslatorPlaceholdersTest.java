@@ -17,10 +17,10 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.sync.SyncCall;
 import me.majhrs16.suite.api.sync.SyncResult;
@@ -255,7 +255,7 @@ class CoreTranslatorPlaceholdersTest {
         private Message message;
 
         @Override
-        public void register(SyncSink sink) {
+        public void register(SyncConnector sink) {
         }
 
         @Override
@@ -264,7 +264,7 @@ class CoreTranslatorPlaceholdersTest {
         }
 
         @Override
-        public Collection<SyncSink> sinks() {
+        public Collection<SyncConnector> sinks() {
             return List.of();
         }
 
@@ -380,7 +380,7 @@ class CoreTranslatorPlaceholdersTest {
         }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
 
         @Override
         public void info(String message, Object... args) {

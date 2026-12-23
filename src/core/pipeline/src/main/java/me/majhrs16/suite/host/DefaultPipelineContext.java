@@ -9,7 +9,7 @@ import me.majhrs16.suite.api.pipeline.PipelineServices;
 import me.majhrs16.suite.api.pipeline.PipelineSettings;
 import me.majhrs16.suite.api.pipeline.PipelineTrace;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -53,7 +53,7 @@ final class DefaultPipelineContext implements PipelineContext {
     @Override public PipelineSettings settings() { return environment.settings(); }
     @Override public PipelineServices services() { return environment.services(); }
     @Override public OutputPlan outputs() { return outputs; }
-    @Override public PluginLogger logger() { return environment.logger(); }
+    @Override public SuiteLogger logger() { return environment.logger(); }
     @Override public PipelineTrace trace() { return trace; }
     @Override public long planVersion() { return planVersion; }
 }

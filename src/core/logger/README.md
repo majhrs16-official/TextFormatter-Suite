@@ -34,7 +34,7 @@ stack-trace handling.
 
 ## Related modules
 
-- [core-api](../api/README.md) — `PluginLogger` contract.
+- [core-api](../api/README.md) — `SuiteLogger` contract.
 - [suite-runtime](../runtime) — dependency resolution and classloading.
 - [iflow-16](../../packages/iflow/16/README.md) — legacy 16-bit consumer of this dependency package.
 - [iflow-32](../../packages/iflow/32/README.md) — 32-bit line that also consumes this dependency package.

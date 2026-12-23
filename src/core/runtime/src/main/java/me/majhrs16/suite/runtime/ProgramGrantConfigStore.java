@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.sync.ProgramGrant;
 import me.majhrs16.suite.api.sync.ProgramGrantStore;
 import me.majhrs16.suite.storage.ConfigStorage;
@@ -51,10 +51,10 @@ final class ProgramGrantConfigStore implements ProgramGrantStore {
     private static final String MAX_PAYLOAD_BYTES = "max-payload-bytes";
 
     private final ConfigStorage storage;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private volatile Map<String, ProgramGrant> grants = Map.of();
 
-    private ProgramGrantConfigStore(ConfigStorage storage, PluginLogger logger) {
+    private ProgramGrantConfigStore(ConfigStorage storage, SuiteLogger logger) {
         this.storage = Objects.requireNonNull(storage, "storage");
         this.logger = Objects.requireNonNull(logger, "logger");
     }
@@ -67,7 +67,7 @@ final class ProgramGrantConfigStore implements ProgramGrantStore {
      * @param logger  diagnostic sink
      * @return a store with the last valid snapshot
      */
-    static ProgramGrantConfigStore load(ConfigStorage storage, PluginLogger logger) {
+    static ProgramGrantConfigStore load(ConfigStorage storage, SuiteLogger logger) {
         ProgramGrantConfigStore store = new ProgramGrantConfigStore(storage, logger);
         store.reload();
         return store;

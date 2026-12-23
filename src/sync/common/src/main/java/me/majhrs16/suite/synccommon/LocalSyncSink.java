@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.LocalDelivery;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -47,7 +47,7 @@ import java.util.Set;
  * multiple. Event actions operate on the event bound to the current message,
  * never on an arbitrary platform event.</p>
  */
-public final class LocalSyncSink implements SyncSink {
+public final class LocalSyncSink implements SyncConnector {
 
     private static final String LOCAL_INFO = "local.info";
     private static final String PLAYER_LIST = "player.list";
@@ -102,14 +102,14 @@ public final class LocalSyncSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!backend.equals(call.backend())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (SyncSurface.MESSAGE_SEND.equals(call.action())) {
             return new SyncResult.Unsupported(
                     "local backend '" + backend + "' requires message.deliver");
         }
         if (!NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

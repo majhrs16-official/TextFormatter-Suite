@@ -1,7 +1,7 @@
 package me.majhrs16.suite.syncvelocity;
 
 import me.majhrs16.suite.api.security.Secret;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VelocityConfigTest {
 
     private static final String SECRET = "0123456789abcdef0123456789abcdef";
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }

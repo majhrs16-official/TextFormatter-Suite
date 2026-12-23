@@ -10,11 +10,11 @@ plataforma): los hosts `host-bukkit`/`host-fabric` y sus paquetes
 - `SyncVelocityClientActivator`: instala `defaults/config.yml` si falta, valida
   `config/sync-velocity-client/config.yml` y el secreto (`secret-env` o
   `secret-file`, exactamente uno), exige transporte, directorio de mundos y
-  despacho, y publica el `SyncSink` neutral `velocity`, `VelocityClientEngine`
+  despacho, y publica el `SyncConnector` neutral `velocity`, `VelocityClientEngine`
   y `VelocityMetrics`. Un fallo explícito deja el paquete inactivo y cierra
   recursos; el sink lo arranca el `SyncBus` al descubrirlo.
 - `SyncVelocityClientModule`: descriptor `1.0.0`, contrato `1.0.0`, JVM 17+,
-  provee `sync-sink`.
+  provee `sync-connector`.
 - Motor: registro con reintentos, catálogo de mundos, dedup
   `(origin, remoteMessageId, targetWorld)`, cola acotada, despacho con
   `Direction.world`, `ACK` solo con `READY`, `failed==0`, `discarded==0` y

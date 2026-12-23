@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import me.majhrs16.suite.api.runtime.EventBus;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Event bus shared by every active module.
@@ -20,10 +20,10 @@ import me.majhrs16.suite.api.spi.PluginLogger;
  */
 public final class RuntimeEventBus implements EventBus {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final List<Entry> subscriptions = new CopyOnWriteArrayList<>();
 
-    public RuntimeEventBus(PluginLogger logger) {
+    public RuntimeEventBus(SuiteLogger logger) {
         this.logger = Objects.requireNonNull(logger, "logger");
     }
 

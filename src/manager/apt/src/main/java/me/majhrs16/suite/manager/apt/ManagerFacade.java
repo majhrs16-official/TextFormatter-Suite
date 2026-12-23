@@ -11,7 +11,7 @@ import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
 import me.majhrs16.suite.manager.spi.RepoConfigParser;
 import me.majhrs16.suite.manager.spi.Version;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -29,7 +29,7 @@ import java.util.function.Consumer;
 public final class ManagerFacade implements PackageManager {
 
     private final Path managerDir;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final String platform;
     private final String arch;
     private final String os;
@@ -43,7 +43,7 @@ public final class ManagerFacade implements PackageManager {
     private List<RepositoryConfig> repositories;
     private boolean initialized = false;
 
-    public ManagerFacade(Path managerDir, PluginLogger logger, String platform, String arch, String os, int javaVersion) {
+    public ManagerFacade(Path managerDir, SuiteLogger logger, String platform, String arch, String os, int javaVersion) {
         this.managerDir = managerDir.toAbsolutePath();
         this.logger = logger;
         this.platform = platform;

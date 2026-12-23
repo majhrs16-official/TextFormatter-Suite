@@ -8,7 +8,7 @@ import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.message.Formats;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.pipeline.PipelineStatus;
 import me.majhrs16.suite.api.channel.Channel;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
@@ -42,7 +42,7 @@ class DebugEndpointIntegrationTest {
     private DebugEndpoint debugEndpoint;
     private MessageDispatch dispatcher;
     private ChannelRegistry channels;
-    private PluginLogger logger;
+    private SuiteLogger logger;
     private HttpClient httpClient;
     private String authToken;
 
@@ -50,7 +50,7 @@ class DebugEndpointIntegrationTest {
     void setUp() throws IOException {
         dispatcher = mock(MessageDispatch.class);
         channels = mock(ChannelRegistry.class);
-        logger = mock(PluginLogger.class);
+        logger = mock(SuiteLogger.class);
         authToken = "test-auth-token-12345";
 
         Channel channel = mock(Channel.class);

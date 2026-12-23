@@ -12,7 +12,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.stream.Stream;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Append-only, fsynced journal for one package transaction.
@@ -152,7 +152,7 @@ final class PackageJournal {
     /**
      * Recovers every journal before the runtime or manager continues.
      */
-    static void recoverAll(LocalPackageDatabase database, Path installRoot, PluginLogger logger)
+    static void recoverAll(LocalPackageDatabase database, Path installRoot, SuiteLogger logger)
             throws IOException {
         Path journalDir = database.getJournalDir();
         Files.createDirectories(journalDir);
@@ -184,7 +184,7 @@ final class PackageJournal {
     }
 
     private static void recover(Path journalFile, LocalPackageDatabase database,
-                                Path installRoot, PluginLogger logger) throws IOException {
+                                Path installRoot, SuiteLogger logger) throws IOException {
         Parsed parsed = parse(journalFile);
         if (parsed == null) {
             // A crash can leave an empty file before the header is fsynced.
@@ -232,7 +232,7 @@ final class PackageJournal {
     }
 
     private static void rollbackRecords(List<Record> records, LocalPackageDatabase database,
-                                        Path installRoot, PluginLogger logger) throws IOException {
+                                        Path installRoot, SuiteLogger logger) throws IOException {
         for (int i = records.size() - 1; i >= 0; i--) {
             Record record = records.get(i);
             Path path = PackageLayout.resolve(installRoot, record.path());

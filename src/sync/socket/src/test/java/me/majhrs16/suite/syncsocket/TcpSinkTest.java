@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
@@ -77,11 +77,11 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
             received.add(message);
             return new SyncResult.Ok(null);
         }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
         sink.start();
         int boundPort = sink.inboundPort();
@@ -244,11 +244,11 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, port);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
             received.add(message);
             return new SyncResult.Ok(null);
         }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
         try {
             sink.start();
@@ -285,12 +285,12 @@ class TcpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         TcpSink sink = new TcpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
                 received.add(message);
                 delivered.countDown();
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
         try {
             sink.start();

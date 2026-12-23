@@ -10,7 +10,7 @@ import java.util.Map;
 import me.majhrs16.suite.api.command.CommandRoot;
 import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.config.ConfigVersionException;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.host.config.ConfigLoader;
 import me.majhrs16.suite.host.config.HostPaths;
 
@@ -36,7 +36,7 @@ final class CommandRootConfig {
     private CommandRootConfig() {
     }
 
-    static ConfigLoader.LoadResult<CommandRoot> load(Path dataDir, PluginLogger logger) {
+    static ConfigLoader.LoadResult<CommandRoot> load(Path dataDir, SuiteLogger logger) {
         Path file = HostPaths.suiteCommands(dataDir);
         if (!Files.exists(file)) {
             if (logger != null) {

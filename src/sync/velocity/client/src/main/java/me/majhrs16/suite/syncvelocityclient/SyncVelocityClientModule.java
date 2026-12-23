@@ -14,7 +14,7 @@ public final class SyncVelocityClientModule implements Module {
             .version(SemVer.of(1, 0, 0))
             .contractVersion(SemVer.of(1, 0, 0))
             .jvmRange(17, 0)
-            .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+            .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
             .build();
     }
 }

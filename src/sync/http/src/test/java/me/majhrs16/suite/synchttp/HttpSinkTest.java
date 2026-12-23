@@ -107,11 +107,11 @@ class HttpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         HttpSink sink = new HttpSink("http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncSink s, Message message) {
+            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncConnector s, Message message) {
                 received.add(message);
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncSink s, String reason) {
+            @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncConnector s, String reason) {
             }
         });
         try {
@@ -144,10 +144,10 @@ class HttpSinkTest {
     void inboundEndpointReturnsNackStatusWhenPipelineRejects() throws Exception {
         HttpSink sink = new HttpSink("http://localhost:1/unused", 0, "/hook", "127.0.0.1", null, null);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncSink s, Message message) {
+            @Override public SyncResult onMessage(me.majhrs16.suite.api.spi.SyncConnector s, Message message) {
                 return new SyncResult.HostFailure("local backend absent");
             }
-            @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncSink s, String reason) { }
+            @Override public void onDisconnect(me.majhrs16.suite.api.spi.SyncConnector s, String reason) { }
         });
         try {
             sink.start();

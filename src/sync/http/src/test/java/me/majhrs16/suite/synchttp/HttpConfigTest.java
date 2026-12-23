@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class HttpConfigTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }

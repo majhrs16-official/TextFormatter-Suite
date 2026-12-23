@@ -7,10 +7,10 @@ import me.majhrs16.suite.api.iflow.TlvCodec;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionAudit;
 import me.majhrs16.suite.api.sync.ActionAuditRecord;
 import me.majhrs16.suite.api.sync.HostActionContext;
@@ -107,7 +107,7 @@ public final class DefaultSyncBus implements SyncBus {
     private final Set<String> sinkNamesSnapshot = new CopyOnWriteArraySet<>();
     private volatile Map<String, HostActionHandler> hostHandlers = Map.of();
     private volatile SyncListener inboundListener;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final long asyncTimeoutMillis;
     private final int perSinkQueueCapacity;
     private final Supplier<ProgramGrantStore> grants;
@@ -138,7 +138,7 @@ public final class DefaultSyncBus implements SyncBus {
     private final AtomicLong totalRetries = new AtomicLong(0);
     private final AtomicLong totalDeduped = new AtomicLong(0);
 
-    public DefaultSyncBus(PluginLogger logger) {
+    public DefaultSyncBus(SuiteLogger logger) {
         this(logger, DEFAULT_ASYNC_TIMEOUT_MS, DEFAULT_PER_SINK_QUEUE_CAPACITY,
                 () -> null, () -> null);
     }
@@ -153,7 +153,7 @@ public final class DefaultSyncBus implements SyncBus {
      * @param audit  audit trail supplier; {@code null} result denies every
      *               program action and skips official audit
      */
-    public DefaultSyncBus(PluginLogger logger, Supplier<ProgramGrantStore> grants,
+    public DefaultSyncBus(SuiteLogger logger, Supplier<ProgramGrantStore> grants,
                           Supplier<ActionAudit> audit) {
         this(logger, DEFAULT_ASYNC_TIMEOUT_MS, DEFAULT_PER_SINK_QUEUE_CAPACITY,
                 grants, audit);
@@ -167,7 +167,7 @@ public final class DefaultSyncBus implements SyncBus {
      * so tests can exercise the timeout without waiting the production
      * bound.</p>
      */
-    DefaultSyncBus(PluginLogger logger, long asyncTimeoutMillis) {
+    DefaultSyncBus(SuiteLogger logger, long asyncTimeoutMillis) {
         this(logger, asyncTimeoutMillis, DEFAULT_PER_SINK_QUEUE_CAPACITY,
                 () -> null, () -> null);
     }
@@ -176,11 +176,11 @@ public final class DefaultSyncBus implements SyncBus {
      * Builds a bus with explicit bounds. Package-private for tests that need
      * to fill a sink queue without allocating the production capacity.
      */
-    DefaultSyncBus(PluginLogger logger, long asyncTimeoutMillis, int perSinkQueueCapacity) {
+    DefaultSyncBus(SuiteLogger logger, long asyncTimeoutMillis, int perSinkQueueCapacity) {
         this(logger, asyncTimeoutMillis, perSinkQueueCapacity, () -> null, () -> null);
     }
 
-    DefaultSyncBus(PluginLogger logger, long asyncTimeoutMillis, int perSinkQueueCapacity,
+    DefaultSyncBus(SuiteLogger logger, long asyncTimeoutMillis, int perSinkQueueCapacity,
                    Supplier<ProgramGrantStore> grants, Supplier<ActionAudit> audit) {
         this.logger = Objects.requireNonNull(logger, "logger");
         if (asyncTimeoutMillis <= 0) {
@@ -328,7 +328,7 @@ public final class DefaultSyncBus implements SyncBus {
     }
 
     @Override
-    public void register(SyncSink sink) {
+    public void register(SyncConnector sink) {
         Objects.requireNonNull(sink, "sink");
         String name = sink.name();
         if (name == null || name.isBlank()) {
@@ -355,12 +355,12 @@ public final class DefaultSyncBus implements SyncBus {
         // Set up listener for inbound messages
         sink.setListener(new SyncListener() {
             @Override
-            public SyncResult onMessage(SyncSink s, Message message) {
+            public SyncResult onMessage(SyncConnector s, Message message) {
                 return onInboundMessage(s, message);
             }
 
             @Override
-            public void onDisconnect(SyncSink s, String reason) {
+            public void onDisconnect(SyncConnector s, String reason) {
                 logger.warn("SyncBus: sink '" + s.name() + "' disconnected: " + reason);
             }
         });
@@ -409,7 +409,7 @@ public final class DefaultSyncBus implements SyncBus {
     }
 
     /**
-     * Indexes every {@link SyncSink} and {@link HostActionHandler} published by
+     * Indexes every {@link SyncConnector} and {@link HostActionHandler} published by
      * an active module.
      *
      * <p>Discovery is idempotent by sink name: a sink that is already
@@ -425,7 +425,7 @@ public final class DefaultSyncBus implements SyncBus {
     public void discoverSinks(ServiceRegistry services) {
         Objects.requireNonNull(services, "services");
         Set<String> live = new HashSet<>();
-        for (SyncSink sink : services.findAll(SyncSink.class)) {
+        for (SyncConnector sink : services.findAll(SyncConnector.class)) {
             String name = sink.name();
             live.add(name);
             if (sinks.containsKey(name)) {
@@ -478,7 +478,7 @@ public final class DefaultSyncBus implements SyncBus {
     }
 
     @Override
-    public Collection<SyncSink> sinks() {
+    public Collection<SyncConnector> sinks() {
         return Collections.unmodifiableCollection(
             sinks.values().stream().map(ctx -> ctx.sink).toList());
     }
@@ -896,7 +896,7 @@ public final class DefaultSyncBus implements SyncBus {
         return outcome;
     }
 
-    private SyncResult executeBounded(SyncSink sink, SyncCall call, long timeoutMillis) {
+    private SyncResult executeBounded(SyncConnector sink, SyncCall call, long timeoutMillis) {
         return executeBounded(() -> sink.invoke(call), call, timeoutMillis);
     }
 
@@ -1489,7 +1489,7 @@ public final class DefaultSyncBus implements SyncBus {
         return ctx == null ? 0 : ctx.queue.size();
     }
 
-    private SyncResult onInboundMessage(SyncSink sink, Message message) {
+    private SyncResult onInboundMessage(SyncConnector sink, Message message) {
         if (sink == null) {
             return new SyncResult.InvalidArgument("inbound sink must not be null");
         }
@@ -1516,7 +1516,7 @@ public final class DefaultSyncBus implements SyncBus {
                             + "' cannot enter the pipeline");
         }
 
-        boolean dedupEnabled = sink.deliverySemantics() != SyncSink.DeliverySemantics.BEST_EFFORT;
+        boolean dedupEnabled = sink.deliverySemantics() != SyncConnector.DeliverySemantics.BEST_EFFORT;
         InboundDedupKey dedupKey = dedupEnabled
                 ? new InboundDedupKey(sink.name(), origin.sourceServer(),
                         origin.remoteMessageId(), worldScope(message))
@@ -1627,14 +1627,14 @@ public final class DefaultSyncBus implements SyncBus {
      * Per-sink isolation context with dedicated queue and worker.
      */
     private final class SinkContext {
-        final SyncSink sink;
+        final SyncConnector sink;
         final SyncSurface surface;
         final BlockingQueue<Runnable> queue;
         final ThreadPoolExecutor executor;
         final AtomicBoolean running = new AtomicBoolean(false);
         final Set<CompletableFuture<SyncResult>> pending = ConcurrentHashMap.newKeySet();
 
-        SinkContext(SyncSink sink, SyncSurface surface) {
+        SinkContext(SyncConnector sink, SyncSurface surface) {
             this.sink = sink;
             this.surface = surface;
             this.queue = new LinkedBlockingQueue<>(perSinkQueueCapacity);

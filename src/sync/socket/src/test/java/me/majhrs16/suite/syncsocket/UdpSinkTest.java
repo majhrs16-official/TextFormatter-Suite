@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
@@ -70,11 +70,11 @@ class UdpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         UdpSink sink = new UdpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
             received.add(message);
             return new SyncResult.Ok(null);
         }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
         sink.start();
         try {
@@ -192,12 +192,12 @@ class UdpSinkTest {
         try (DatagramSocket remote = new DatagramSocket(0)) {
             UdpSink sink = new UdpSink("localhost", remote.getLocalPort(), 0);
             sink.setListener(new SyncListener() {
-                @Override public SyncResult onMessage(SyncSink s, Message message) {
+                @Override public SyncResult onMessage(SyncConnector s, Message message) {
                     received.add(message);
                     delivered.countDown();
                     return new SyncResult.Ok(null);
                 }
-                @Override public void onDisconnect(SyncSink s, String reason) { }
+                @Override public void onDisconnect(SyncConnector s, String reason) { }
             });
             try {
                 sink.start();
@@ -263,12 +263,12 @@ class UdpSinkTest {
         CopyOnWriteArrayList<Message> received = new CopyOnWriteArrayList<>();
         UdpSink sink = new UdpSink("localhost", 1, 0);
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink s, Message message) {
+            @Override public SyncResult onMessage(SyncConnector s, Message message) {
                 received.add(message);
                 delivered.countDown();
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink s, String reason) { }
+            @Override public void onDisconnect(SyncConnector s, String reason) { }
         });
         try {
             sink.start();

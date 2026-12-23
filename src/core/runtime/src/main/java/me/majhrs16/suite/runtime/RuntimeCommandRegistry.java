@@ -20,7 +20,7 @@ import me.majhrs16.suite.api.command.CommandResult;
 import me.majhrs16.suite.api.command.CommandRoot;
 import me.majhrs16.suite.api.command.CommandSpec;
 import me.majhrs16.suite.api.command.CommandUsageException;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Runtime implementation of the neutral command registry.
@@ -33,11 +33,11 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 public final class RuntimeCommandRegistry implements CommandRegistry {
 
     private volatile CommandRoot root;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Map<String, Registered> commands = new LinkedHashMap<>();
     private final Map<String, String> aliases = new LinkedHashMap<>();
 
-    public RuntimeCommandRegistry(CommandRoot root, PluginLogger logger) {
+    public RuntimeCommandRegistry(CommandRoot root, SuiteLogger logger) {
         this.root = Objects.requireNonNull(root, "root");
         this.logger = Objects.requireNonNull(logger, "logger");
     }

@@ -14,7 +14,7 @@ import me.majhrs16.suite.api.pipeline.PipelineStatus;
 import me.majhrs16.suite.api.pipeline.PipelineTrace;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TestProbe;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 
@@ -127,8 +127,8 @@ class TestServiceTest {
         }
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

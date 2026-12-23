@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import me.majhrs16.suite.api.config.ConfigVersionException;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
@@ -132,9 +132,9 @@ class IflowConfigTest {
         assertEquals("iflow-firewall", IflowConfig.normalize(" "));
     }
 
-    private static PluginLogger logger() {
+    private static SuiteLogger logger() {
         List<String> messages = new ArrayList<>();
-        return new PluginLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { messages.add(message); }
             @Override public void warn(String message, Object... args) { messages.add(message); }
             @Override public void error(String message, Object... args) { messages.add(message); }

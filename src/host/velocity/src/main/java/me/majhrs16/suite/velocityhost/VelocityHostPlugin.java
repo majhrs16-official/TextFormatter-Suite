@@ -23,7 +23,7 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.velocity.VelocityProxyTransport;
 import me.majhrs16.suite.runtime.DefaultConfigInstaller;
@@ -50,7 +50,7 @@ public final class VelocityHostPlugin {
 
     private final ProxyServer proxy;
     private final Path dataDirectory;
-    private final PluginLogger logger = logger();
+    private final SuiteLogger logger = logger();
 
     private SuiteRuntime runtime;
     private VelocityPlatformPorts ports;
@@ -119,7 +119,7 @@ public final class VelocityHostPlugin {
             created.registerPlatformService(UserLanguageStore.class, languages);
             created.registerPlatformService(PlaceholderResolver.class,
                 new VelocityPlaceholderResolver());
-            created.registerPlatformService(PluginLogger.class, logger);
+            created.registerPlatformService(SuiteLogger.class, logger);
             created.registerPlatformService(PlatformHandle.class,
                 (PlatformHandle) () -> proxy);
             created.registerPlatformService(VelocityProxyTransport.class, createdTransport);
@@ -229,9 +229,9 @@ public final class VelocityHostPlugin {
         return transport;
     }
 
-    private static PluginLogger logger() {
+    private static SuiteLogger logger() {
         System.Logger log = System.getLogger("TextFormatterSuite");
-        return new PluginLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) {
                 log.log(System.Logger.Level.INFO, format(m, a));
             }

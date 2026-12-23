@@ -15,9 +15,9 @@
   - `ActorDirectory` — resolve actors (players, consoles, etc.) by name/UUID
   - `Translator` / `TranslatorProvider` / `TranslatorManager` / `TranslationException` — translation pipeline (Clean Architecture: `host` depends only on these SPIs)
   - `TranslationService` — **legacy** high-level entry point (deprecated; use `TranslatorManager`)
-  - `SyncSink` / `SyncListener` — cross-server message synchronization
+  - `SyncConnector` / `SyncListener` — cross-server message synchronization
   - `PlaceholderResolver` — resolve placeholders in messages
-  - `PluginLogger` — abstract logging
+  - `SuiteLogger` — abstract logging
   - `UserLanguageStore` — persist user language preferences
 - Define **event types** (`MessageEvent`)
 - Versioning via `SemVer`
@@ -53,7 +53,7 @@
 - `gtranslate`/`ltranslate` — publish `TranslatorProvider` in the module `ServiceRegistry`
 - `chattranslator` — consumes providers and rebuilds its `TranslatorManager` on lifecycle events
 - `transport` — uses `Message` for codecs
-- Sync modules — implement `SyncSink`
+- Sync modules — implement `SyncConnector`
 - `observability` — uses `Message`, `Channel`
 - `presets` — uses `Message`, `Channel`
 - `manager-spi`/`manager-core`/`manager-apt` — use the package model and `me.majhrs16.suite.api.ModuleDescriptor`; the duplicate legacy descriptors were removed in F7
@@ -83,7 +83,7 @@
 | `Translator` | SPI: single translation provider; `translate(text, source, target)` |
 | `TranslatorProvider` | SPI: provides `Translator` instances; registered via modules |
 | `TranslatorManager` | SPI: manages multiple providers, fallback chains |
-| `SyncSink` | SPI: send messages to remote servers and publish a sync action surface (HTTP, Discord, TCP, etc.) |
+| `SyncConnector` | SPI: send messages to remote servers and publish a sync action surface (HTTP, Discord, TCP, etc.) |
 | `SyncListener` | SPI: receive messages from remote servers |
 | `SyncSurface` / `SyncActionSpec` / `SyncParamSpec` | Declarative actions published by each sync backend; every surface includes the least common multiple (`backend.info`, `message.send`, `message.deliver`) |
 | `SyncCall` / `SyncResult` | One action invocation and its explicit outcome (`Ok`, `Denied`, `Unsupported`, `InvalidArgument`, `NotFound`, `Conflict`, `RateLimited`, `Timeout`, `HostFailure`) |
@@ -95,7 +95,7 @@
 | `SyncBridgeCodec` | Wire contract of the iFlow sync bridge: `sync_surface`/`sync_invoke` payloads and canonical status names |
 | `DiscordConnection` / `DiscordOperation` / `DiscordResult` | Neutral Discord port: native operations and their explicit adapter outcomes, without JDA or HTTP types |
 | `PlaceholderResolver` | SPI: resolve `{placeholder}` in messages |
-| `PluginLogger` | SPI: abstract logging for platform adapters |
+| `SuiteLogger` | SPI: abstract logging for platform adapters |
 | `UserLanguageStore` | SPI: persist/load user language preferences |
 | `Message` / `ChatMessage` | Core message domain model |
 | `Actor` | Message sender/recipient (player, console, webhook, etc.) |
@@ -105,10 +105,10 @@
 
 ### Sync action surface
 
-`SyncSink.surface()` publishes the actions a backend accepts. Every surface must
+`SyncConnector.surface()` publishes the actions a backend accepts. Every surface must
 contain the least common multiple: `backend.info` (`READ`, 5 s), `message.send`
 (`WRITE`, 15 s) and `message.deliver` (`WRITE`, 15 s, not idempotent). The backend namespace must equal
-`SyncSink.name()`; the bus rejects a backend that does not publish the LCM.
+`SyncConnector.name()`; the bus rejects a backend that does not publish the LCM.
 
 `SyncCall` is the invocation envelope: backend, local action, neutral arguments,
 `Principal`, idempotency key and audit reason. The canonical name is
@@ -145,7 +145,7 @@ cannot execute is never declared as a no-op.
 Platform Adapter (host-bukkit/host-fabric)
        ↓ implements
 ActorDirectory ←──────────────────
-SyncSink ←──────────────────────── sync-http, sync-discord, sync-socket, etc.
+SyncConnector ←──────────────────────── sync-http, sync-discord, sync-socket, etc.
 PlaceholderResolver ←───────────── Platform adapter
 
 Module package (ModuleActivator)
@@ -176,7 +176,7 @@ None — this is a contract library. Entry points are in modules that **implemen
 | `PlatformHandle` | Opaque native handle registered by the host; only platform packages resolve it |
 | `ActorDirectory` | Implement in platform adapter (see `SpigotActorDirectory`, `FabricActorDirectory`) |
 | `TranslationService` / `TranslatorProvider` | Implement in translation module (see `GTranslateProvider`, `LTranslateProvider`) |
-| `SyncSink` | Implement in sync module (see `HttpSink`, `DiscordSink`, `TcpSink`, `UdpSink`); override `surface()`/`invoke()` for native actions and execute every declared action. Declaring an action without executing it is a contract violation |
+| `SyncConnector` | Implement in sync module (see `HttpSink`, `DiscordSink`, `TcpSink`, `UdpSink`); override `surface()`/`invoke()` for native actions and execute every declared action. Declaring an action without executing it is a contract violation |
 | `PlaceholderResolver` | Implement in platform adapter (see `SpigotPlaceholderResolver`, `FabricPlaceholderResolver`) |
 | `MessageRenderer` | Implement in the formatter package (`TextFormatterMessageRenderer`); adapters consume plain text without importing textformatter |
 | `MessageDispatch` / `DispatchOutcome` | Hosts implement dispatch; adapters and diagnostics consume neutral counters and per-target `OutputOutcome` results without importing the pipeline engine or the removed dispatcher types |
@@ -224,6 +224,6 @@ None — this is a contract library. Entry points are in modules that **implemen
 - [gtranslate](../../packages/translation/gtranslate/README.md) — Publishes `TranslatorProvider` (SPI)
 - [ltranslate](../../packages/translation/ltranslate/README.md) — Publishes `TranslatorProvider` (SPI)
 - [iflow-16](../../packages/iflow/16/README.md) — Implements the shared `Router` contract
-- [sync-http](../../sync/http/README.md) — Implements `SyncSink`
+- [sync-http](../../sync/http/README.md) — Implements `SyncConnector`
 - [host-bukkit](../../host/bukkit/README.md) — Implements platform SPIs
 - [host-fabric](../../host/fabric/README.md) — Implements platform SPIs (compila; no probado en servidor real)

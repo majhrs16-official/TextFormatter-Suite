@@ -51,7 +51,7 @@ ChatTranslator original + mucho mayor potencial se llama **TextFormatter Suite**
 - `Translator` → GTranslate / LTranslate (herederos del nombre ChatTranslator).
 - `ChannelFormatter` → módulo TextFormatter (motor `core/template` + Channels).
 - `Router` → hub iFlow y sus backends.
-- `SyncSink` → módulos de borde: Discord / Telegram / HTTP / TCP-UDP.
+- `SyncConnector` → módulos de borde: Discord / Telegram / HTTP / TCP-UDP.
 - `ChannelRegistry` → índice centralizado (storage separado del formato).
 - `Message`: dirección-as-audiencia (`Direction`), `languages()` por mensaje
   (`source`/`target`/`none`) sobreescribiendo el default del canal.
@@ -293,7 +293,7 @@ descubre con `ServiceLoader.load(ModuleActivator.class, moduleClassLoader)`.
 public interface ModuleContext extends AutoCloseable {
     String moduleId();
     Path configDir();
-    PluginLogger logger();
+    SuiteLogger logger();
     ServiceRegistry services();
     EventBus events();
     Scheduler scheduler();
@@ -2154,7 +2154,12 @@ presets, observability, extension-api, tester), `tools/web-editor` y `harness/` 
 performance, example-extension, fixtures). `sync-velocity` viejo se elimina (ADR-039), `inworld`
 migra a sync-bukkit/sync-fabric sin carpeta permanente. Mover directorios no cambia `moduleId`,
 capability ni coordenada de artefacto; los cambios mecánicos se hacen con gate verde separados de
-cambios semánticos.
+cambios semánticos. `PluginLogger` de `core-api` pasa a `SuiteLogger` sin alias ni adaptador;
+`Logger` se descarta por colisión con `java.util.logging` y SLF4J. `SyncSink` pasa a
+`SyncConnector` y su capacidad a `sync-connector`, sin alias; `Sync` sigue nombrando el subsistema
+(`SyncBus`, `SyncResult`, `SyncListener`) y `SyncConnector` el SPI de conector de borde. `iflow-wasm` conserva nombre y
+artefacto `suite-iflow-wasm`; su contrato queda congelado sin WASI, con toolchains libres que emitan
+`.wasm`, 256 páginas (16 MiB), 4 MiB de artefacto, una memoria y `start` denegado (ADR-033).
 
 ---
 
@@ -2194,13 +2199,13 @@ está probado E2E para ellos y su migración queda pendiente.
 
 **Estado:** Aceptada e implementada (2026-12-19). Enmienda ADR-036 y generaliza ADR-039.
 
-**Decisión.** `SyncBus` ya es bidireccional (`SyncSink.setListener`/`SyncListener`/`setInboundListener`)
+**Decisión.** `SyncBus` ya es bidireccional (`SyncConnector.setListener`/`SyncListener`/`setInboundListener`)
 y no se crea otra dirección. Todo ingreso construye `MessageOrigin(sinkBackend, remoteMessageId,
 sourceServer)` y entra al pipeline normal por dispatch explícito. En stage sync se excluye el sink de
 origen y se entrega a destinos efectivos mediante lista explícita y no vacía; lista vacía es fallo.
 Escribir en chat local de Minecraft es entrega local, no reemisión; `outputs` decide solo egress.
 Dedup/ACK se definen por capacidad y origen; sin mundo aplica el alcance explícito del backend. El
-nombre `SyncSink` puede evaluarse para `SyncEndpoint` en el cambio de nombres, sin alias. Detalle:
+SPI se llama `SyncConnector` (C0.5), sin alias. Detalle:
 `docs/prompts/diseno/sync-ingress.md`.
 
 ---

@@ -17,7 +17,7 @@ import java.util.Objects;
  * <p>Lifecycle is explicit ({@link #start()}/{@link #stop()}); outbound
  * deliveries go through the published surface (at least {@code message.send});
  * inbound events are pushed back to the engine by the platform task invoking
- * {@link SyncListener}. Modules advertising the {@code sync-sink} capability
+ * {@link SyncListener}. Modules advertising the {@code sync-connector} capability
  * must provide an implementation bound to this contract.</p>
  *
  * <p>The default {@link #surface()} publishes only the least common multiple
@@ -26,7 +26,7 @@ import java.util.Objects;
  * native actions must override both methods; declaring an action without
  * executing it is a contract violation.</p>
  */
-public interface SyncSink {
+public interface SyncConnector {
 
     /** Delivery reliability semantics for this sink. */
     enum DeliverySemantics {

@@ -16,7 +16,7 @@ import java.util.Set;
 import me.majhrs16.suite.api.iflow.Router;
 import me.majhrs16.suite.api.runtime.ModuleState;
 import me.majhrs16.suite.api.runtime.PlatformInfo;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
@@ -40,7 +40,7 @@ class PackageRuntimeTest {
     @TempDir
     Path tempDir;
 
-    private final PluginLogger logger = FixtureModules.logger();
+    private final SuiteLogger logger = FixtureModules.logger();
 
     @Test
     void installingActivatesAndRemovingDeactivates() throws Exception {

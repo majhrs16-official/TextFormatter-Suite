@@ -14,7 +14,7 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.sync.SyncResult;
@@ -53,7 +53,7 @@ public final class CoreTranslatorPlaceholders {
     private final ActorDirectory actors;
     private final MessageDispatch dispatch;
     private final SyncBus syncBus;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Map<UUID, Map<String, String>> variables = new ConcurrentHashMap<>();
     private final RecentMessages recent = new RecentMessages(MAX_RECENT_MESSAGES);
 
@@ -62,7 +62,7 @@ public final class CoreTranslatorPlaceholders {
                                ActorDirectory actors,
                                MessageDispatch dispatch,
                                SyncBus syncBus,
-                               PluginLogger logger) {
+                               SuiteLogger logger) {
         this.translations = Objects.requireNonNull(translations, "translations");
         this.languages = languages;
         this.actors = actors;

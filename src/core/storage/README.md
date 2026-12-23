@@ -49,7 +49,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `PluginLogger`, runtime SPI types |
+| `core-api` | Compile | `SuiteLogger`, runtime SPI types |
 | `storage-core` | Compile | Canonical model, `api.config`, ports |
 | `org.yaml:snakeyaml:2.2` | Compile | Strict YAML codec |
 | `com.google.code.gson:gson:2.11.0` | Compile | Strict JSON reader/writer |

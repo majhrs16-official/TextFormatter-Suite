@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.MessageRenderer;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.inworld.InWorldService;
 import me.majhrs16.suite.api.inworld.InWorldPlatform;
@@ -53,7 +53,7 @@ public final class FabricInWorldHandler implements InWorldPlatform {
     private final MessageRenderer renderer;
     private final MessageDispatch dispatch;
     private final MinecraftServer server;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final UserLanguageStore languages;
     private final Language defaultLanguage;
 
@@ -61,7 +61,7 @@ public final class FabricInWorldHandler implements InWorldPlatform {
                                 MessageRenderer renderer,
                                 MessageDispatch dispatch,
                                 MinecraftServer server,
-                                PluginLogger logger,
+                                SuiteLogger logger,
                                 UserLanguageStore languages,
                                 Language defaultLanguage) {
         this.handler = Objects.requireNonNull(handler, "handler");

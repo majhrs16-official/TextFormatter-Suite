@@ -26,7 +26,7 @@ import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.render.ComponentRenderedOutput;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.LocalDelivery;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.sync.SyncResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -696,7 +696,7 @@ class PipelineEngineTest {
         @Override public boolean hasSound(String soundName) { return false; }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
         @Override public void info(String message, Object... args) {}
         @Override public void warn(String message, Object... args) {}
         @Override public void error(String message, Object... args) {}

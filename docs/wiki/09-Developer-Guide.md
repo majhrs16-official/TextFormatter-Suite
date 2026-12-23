@@ -318,7 +318,7 @@ public interface ExtensionContext {
     // Core access
     PermissionChecker permissions();
     ActorDirectory actors();
-    PluginLogger logger();
+    SuiteLogger logger();
     TranslationService translation();
     UserLanguageStore languages();
     ChannelRegistry channels();

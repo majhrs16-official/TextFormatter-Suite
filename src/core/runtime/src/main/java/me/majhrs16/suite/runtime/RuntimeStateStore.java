@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import me.majhrs16.suite.api.runtime.ModuleState;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Transient store for runtime module states.
@@ -26,9 +26,9 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 public final class RuntimeStateStore {
 
     private final Path statusFile;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
-    public RuntimeStateStore(Path runtimeDir, PluginLogger logger) {
+    public RuntimeStateStore(Path runtimeDir, SuiteLogger logger) {
         this.statusFile = Objects.requireNonNull(runtimeDir, "runtimeDir")
                 .resolve("modules.status");
         this.logger = Objects.requireNonNull(logger, "logger");

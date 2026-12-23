@@ -1,6 +1,6 @@
 package me.majhrs16.suite.manager.core;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.PackageEntry;
@@ -28,9 +28,9 @@ public final class PackageInstaller {
 
     private final LocalPackageDatabase database;
     private final Path installRoot;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
-    public PackageInstaller(LocalPackageDatabase database, Path installRoot, PluginLogger logger) {
+    public PackageInstaller(LocalPackageDatabase database, Path installRoot, SuiteLogger logger) {
         this.database = database;
         this.installRoot = installRoot.toAbsolutePath().normalize();
         this.logger = logger;

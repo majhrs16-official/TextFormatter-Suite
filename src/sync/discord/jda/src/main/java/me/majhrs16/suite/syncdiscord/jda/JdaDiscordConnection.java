@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.discord.DiscordMessage;
 import me.majhrs16.suite.api.discord.DiscordOperation;
 import me.majhrs16.suite.api.discord.DiscordResult;
 import me.majhrs16.suite.api.discord.DiscordSettings;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -54,13 +54,13 @@ public final class JdaDiscordConnection implements DiscordConnection {
 
     private final char[] token;
     private final long channelId;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private volatile JDA jda;
     private volatile DiscordListener listener;
     private volatile boolean closed;
 
-    public JdaDiscordConnection(DiscordSettings settings, PluginLogger logger) {
+    public JdaDiscordConnection(DiscordSettings settings, SuiteLogger logger) {
         Objects.requireNonNull(settings, "settings");
         if (settings.token().isBlank()) {
             throw new IllegalArgumentException("Discord token must not be blank");

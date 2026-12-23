@@ -12,7 +12,7 @@ import me.majhrs16.suite.api.runtime.PlatformInfo;
 import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Default module context created for one activation attempt.
@@ -24,7 +24,7 @@ final class DefaultModuleContext implements ModuleContext {
 
     private final String moduleId;
     private final Path configDir;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final ServiceRegistry services;
     private final EventBus events;
     private final Scheduler scheduler;
@@ -41,7 +41,7 @@ final class DefaultModuleContext implements ModuleContext {
 
     DefaultModuleContext(String moduleId,
                          Path configDir,
-                         PluginLogger logger,
+                         SuiteLogger logger,
                          RuntimeServiceRegistry services,
                          RuntimeEventBus events,
                          RuntimeScheduler scheduler,
@@ -69,7 +69,7 @@ final class DefaultModuleContext implements ModuleContext {
 
     @Override public String moduleId() { return moduleId; }
     @Override public Path configDir() { return configDir; }
-    @Override public PluginLogger logger() { return logger; }
+    @Override public SuiteLogger logger() { return logger; }
     @Override public ServiceRegistry services() { return services; }
     @Override public EventBus events() { return events; }
     @Override public Scheduler scheduler() { return scheduler; }

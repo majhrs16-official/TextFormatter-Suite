@@ -8,7 +8,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.util.List;
 import java.util.Map;
@@ -28,14 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class InWorldHandler implements InWorldService {
 
     private final ChannelRegistry channels;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private final Map<LocationKey, SignData> signCache = new ConcurrentHashMap<>();
     private final Map<LocationKey, ContainerData> containerCache = new ConcurrentHashMap<>();
     private final Map<String, String> glossary = new ConcurrentHashMap<>();
     private final Map<UUID, RadiusData> radiusCache = new ConcurrentHashMap<>();
 
-    public InWorldHandler(ChannelRegistry channels, PluginLogger logger) {
+    public InWorldHandler(ChannelRegistry channels, SuiteLogger logger) {
         this.channels = Objects.requireNonNull(channels, "channels");
         this.logger = Objects.requireNonNull(logger, "logger");
     }

@@ -19,7 +19,7 @@ import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.pipeline.PipelineStage;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslatorProvider;
@@ -175,7 +175,7 @@ class ChatTranslatorActivatorTest {
                                ResourceTracker resources) implements ModuleContext {
 
         @Override public String moduleId() { return "chattranslator"; }
-        @Override public PluginLogger logger() { return noopLogger(); }
+        @Override public SuiteLogger logger() { return noopLogger(); }
         @Override public EventBus events() {
             return new EventBus() {
                 @Override
@@ -197,8 +197,8 @@ class ChatTranslatorActivatorTest {
         @Override public PlatformInfo platform() { return PlatformInfo.current("test", "1.0"); }
         @Override public void close() { }
 
-        private static PluginLogger noopLogger() {
-            return new PluginLogger() {
+        private static SuiteLogger noopLogger() {
+            return new SuiteLogger() {
                 @Override public void info(String message, Object... args) { }
                 @Override public void warn(String message, Object... args) { }
                 @Override public void error(String message, Object... args) { }

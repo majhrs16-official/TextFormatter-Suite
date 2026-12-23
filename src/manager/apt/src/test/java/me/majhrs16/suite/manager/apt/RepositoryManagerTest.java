@@ -4,7 +4,7 @@ import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
 import me.majhrs16.suite.manager.spi.RepoConfigParser;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,8 +20,8 @@ class RepositoryManagerTest {
     @TempDir
     Path tempDir;
 
-    private PluginLogger createLogger() {
-        return new PluginLogger() {
+    private SuiteLogger createLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

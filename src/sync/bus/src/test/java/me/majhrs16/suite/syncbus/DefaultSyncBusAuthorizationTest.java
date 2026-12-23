@@ -1,9 +1,9 @@
 package me.majhrs16.suite.syncbus;
 
 import me.majhrs16.suite.api.SemVer;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionAudit;
 import me.majhrs16.suite.api.sync.ActionAuditRecord;
 import me.majhrs16.suite.api.sync.ActionKind;
@@ -51,7 +51,7 @@ class DefaultSyncBusAuthorizationTest {
     private static final Principal PROGRAM = new Principal.Program(SHA);
     private static final Principal OFFICIAL = new Principal.Official("suite.test");
 
-    private final PluginLogger logger = new NoopLogger();
+    private final SuiteLogger logger = new NoopLogger();
 
     @Test
     void missingGrantDeniesTheProgram() throws Exception {
@@ -552,7 +552,7 @@ class DefaultSyncBusAuthorizationTest {
         return new SyncSurface(backend, lcm.contractVersion(), actions);
     }
 
-    private static final class SurfaceSink implements SyncSink {
+    private static final class SurfaceSink implements SyncConnector {
         private final String name;
         private final SyncSurface contract;
         private final Function<SyncCall, SyncResult> handler;
@@ -640,7 +640,7 @@ class DefaultSyncBusAuthorizationTest {
         }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
         @Override public void info(String message, Object... args) {}
         @Override public void warn(String message, Object... args) {}
         @Override public void error(String message, Object... args) {}

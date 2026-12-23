@@ -220,10 +220,10 @@ core.
 
 ## Neutral contracts
 
-`SyncSink` declares the transport, lifecycle and published action surface:
+`SyncConnector` declares the transport, lifecycle and published action surface:
 
 ```java
-public interface SyncSink {
+public interface SyncConnector {
     String name();
     DeliverySemantics deliverySemantics();
     Ordering ordering();
@@ -240,9 +240,9 @@ public interface SyncSink {
 `SyncBus` aggregates sinks and executes actions:
 
 ```java
-void register(SyncSink sink);
+void register(SyncConnector sink);
 boolean unregister(String name);
-Collection<SyncSink> sinks();
+Collection<SyncConnector> sinks();
 Set<SyncSurface> surfaces();
 SyncResult invoke(SyncCall call);
 SyncResult invokeHost(SyncCall call, HostActionContext context);

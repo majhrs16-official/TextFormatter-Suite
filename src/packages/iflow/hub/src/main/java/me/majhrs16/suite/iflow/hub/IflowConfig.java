@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.ConfigDocument;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageException;
@@ -40,7 +40,7 @@ public final class IflowConfig {
      * nunca deja de arrancar por una configuración incompleta. Un documento
      * presente con versión ausente o incorrecta falla de forma explícita.
      */
-    public static IflowConfig load(ConfigStorage storage, PluginLogger logger) {
+    public static IflowConfig load(ConfigStorage storage, SuiteLogger logger) {
         Objects.requireNonNull(storage, "storage");
         String source = storage.moduleId() + "/config";
         Optional<ConfigDocument> document;
@@ -100,7 +100,7 @@ public final class IflowConfig {
         };
     }
 
-    private static void warn(PluginLogger logger, String message) {
+    private static void warn(SuiteLogger logger, String message) {
         if (logger != null) {
             logger.warn(message);
         }

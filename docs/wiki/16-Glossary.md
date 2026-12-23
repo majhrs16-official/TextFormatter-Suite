@@ -234,7 +234,7 @@ Sealed outcome of a sync action: `Ok`, `Denied`, `Unsupported`,
 `InvalidArgument`, `NotFound`, `Conflict`, `RateLimited`, `Timeout` or
 `HostFailure`. No failure is a silent no-op.
 
-**SyncSink**
+**SyncConnector**
 SPI for external sinks such as Discord, Telegram, HTTP, TCP/UDP, WebSocket and
 Velocity. It publishes a `SyncSurface` and executes its actions through
 `invoke`.

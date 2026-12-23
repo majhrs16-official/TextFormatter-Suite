@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,11 +26,11 @@ public final class RecipientResolver {
 
     private final ActorDirectory actors;
     private final PermissionChecker permissions;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     public RecipientResolver(ActorDirectory actors,
                              PermissionChecker permissions,
-                             PluginLogger logger) {
+                             SuiteLogger logger) {
         this.actors = Objects.requireNonNull(actors, "actors");
         this.permissions = Objects.requireNonNull(permissions, "permissions");
         this.logger = Objects.requireNonNull(logger, "logger");

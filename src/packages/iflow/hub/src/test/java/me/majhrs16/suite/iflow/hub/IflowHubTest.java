@@ -31,7 +31,7 @@ import me.majhrs16.suite.api.runtime.PlatformInfo;
 import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
 import org.junit.jupiter.api.Test;
@@ -352,8 +352,8 @@ class IflowHubTest {
 
         @Override public String moduleId() { return "iflow"; }
         @Override public Path configDir() { return configDir; }
-        @Override public PluginLogger logger() {
-            return new PluginLogger() {
+        @Override public SuiteLogger logger() {
+            return new SuiteLogger() {
                 @Override public void info(String message, Object... args) { logs.add(message); }
                 @Override public void warn(String message, Object... args) { logs.add(message); }
                 @Override public void error(String message, Object... args) { logs.add(message); }

@@ -2,7 +2,7 @@ package me.majhrs16.suite.manager.apt;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import okhttp3.OkHttpClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ class PackageCacheTest {
 
     private HttpServer server;
 
-    private final PluginLogger logger = new PluginLogger() {
+    private final SuiteLogger logger = new SuiteLogger() {
         @Override public void info(String m, Object... a) { }
         @Override public void warn(String m, Object... a) { }
         @Override public void error(String m, Object... a) { }

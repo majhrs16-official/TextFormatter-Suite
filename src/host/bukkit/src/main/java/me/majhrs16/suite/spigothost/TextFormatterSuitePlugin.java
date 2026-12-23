@@ -13,7 +13,7 @@ import me.majhrs16.suite.api.runtime.PlatformPorts;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageRenderer;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.runtime.DefaultConfigInstaller;
 import me.majhrs16.suite.runtime.SuiteRuntime;
@@ -46,7 +46,7 @@ public final class TextFormatterSuitePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         audiences = BukkitAudiences.create(this);
-        PluginLogger logger = logger();
+        SuiteLogger logger = logger();
         Path folder = getDataFolder().toPath();
         DefaultConfigInstaller.install(folder, getClass()::getResourceAsStream, logger);
 
@@ -89,7 +89,7 @@ public final class TextFormatterSuitePlugin extends JavaPlugin {
         created.registerPlatformService(PermissionChecker.class, ports::hasPermission);
         created.registerPlatformService(UserLanguageStore.class, languages);
         created.registerPlatformService(PlaceholderResolver.class, new SpigotPlaceholderResolver());
-        created.registerPlatformService(PluginLogger.class, logger);
+        created.registerPlatformService(SuiteLogger.class, logger);
         created.registerPlatformService(PlatformHandle.class, (PlatformHandle) () -> this);
 
         try {
@@ -131,7 +131,7 @@ public final class TextFormatterSuitePlugin extends JavaPlugin {
         return runtime;
     }
 
-    private void registerInWorld(SuiteRuntime created, PluginLogger logger,
+    private void registerInWorld(SuiteRuntime created, SuiteLogger logger,
                                  UserLanguageStore languages) {
         InWorldService handler = created.services().find(InWorldService.class).orElse(null);
         MessageRenderer renderer = created.services().find(MessageRenderer.class).orElse(null);
@@ -155,8 +155,8 @@ public final class TextFormatterSuitePlugin extends JavaPlugin {
         }
     }
 
-    private PluginLogger logger() {
-        return new PluginLogger() {
+    private SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { getLogger().info(format(m, a)); }
             @Override public void warn(String m, Object... a) { getLogger().warning(format(m, a)); }
             @Override public void error(String m, Object... a) { getLogger().severe(format(m, a)); }

@@ -1,6 +1,6 @@
 # sync-websocket — WebSocket Sync Server
 
-> **Purpose**: Implements `SyncSink` SPI as a **WebSocket server** for real-time cross-server message sync. Provides endpoints `/ws/chat`, `/ws/events`, `/ws/sync`, `/ws/logs` with subscription management, auth token, rate limiting, and log streaming.
+> **Purpose**: Implements `SyncConnector` SPI as a **WebSocket server** for real-time cross-server message sync. Provides endpoints `/ws/chat`, `/ws/events`, `/ws/sync`, `/ws/logs` with subscription management, auth token, rate limiting, and log streaming.
 
 ---
 
@@ -29,7 +29,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `SyncSink`, `SyncBus`, `SyncListener`, `Message`, `PluginLogger`, `Metrics` facade |
+| `core-api` | Compile | `SyncConnector`, `SyncBus`, `SyncListener`, `Message`, `SuiteLogger`, `Metrics` facade |
 | `sync-common` | Compile | `WebSocketSyncConfig` YAML reader (`DEPENDENCY` package) |
 | `transport` | Compile | `MessageCodec` for JSON encoding (`DEPENDENCY` package) |
 | `org.java-websocket` | Compile | WebSocket server implementation (host classpath until F8) |
@@ -51,17 +51,17 @@
 
 | Component | Role |
 |-----------|------|
-| `WebSocketSyncSink` | `SyncSink` impl: `org.java_websocket.server.WebSocketServer`, subscriptions, auth, rate limiting, surface and native action dispatch |
+| `WebSocketSyncSink` | `SyncConnector` impl: `org.java_websocket.server.WebSocketServer`, subscriptions, auth, rate limiting, surface and native action dispatch |
 | `WebSocketSyncConfig` | Reads `config/sync-websocket/config.yml` |
 | `SyncWebSocketActivator` | Registers/unregisters the sink with the running bus |
-| `SyncWebSocketModule` | Legacy kernel descriptor publishing the `sync-sink` and `websocket-server` capabilities |
+| `SyncWebSocketModule` | Legacy kernel descriptor publishing the `sync-connector` and `websocket-server` capabilities |
 
 ---
 
 ## 6. Data Flow
 
 ```text
-SyncSink.send(message)
+SyncConnector.send(message)
          ↓
 MessageCodec.toJson(message) → JSON string
          ↓
@@ -175,7 +175,7 @@ token and the `stop()` → `start()` restart regression.
 ## 9. Exploration Path
 
 ```
-1. WebSocketSyncSink.java           → SyncSink implementation (server, surface, lifecycle)
+1. WebSocketSyncSink.java           → SyncConnector implementation (server, surface, lifecycle)
 2. WebSocketSyncSink.SyncWebSocketServer → WebSocket server logic (inner class)
 3. WebSocketSyncConfig.java         → Module config schema
 4. SyncWebSocketActivator.java      → Package lifecycle and bus registration
@@ -185,7 +185,7 @@ token and the `stop()` → `start()` restart regression.
 
 ## 10. Related Modules
 
-- [core-api](../../core/api/README.md) — `SyncSink`, `SyncBus`, `SyncListener`, `Message` SPIs, `Metrics` facade
+- [core-api](../../core/api/README.md) — `SyncConnector`, `SyncBus`, `SyncListener`, `Message` SPIs, `Metrics` facade
 - [sync-common](../common/README.md) — YAML reader and config paths (`DEPENDENCY`)
 - [sync-bus](../bus/README.md) — Fan-out bus that owns the sink
 - [transport](../../core/transport/README.md) — `MessageCodec` (for framing)

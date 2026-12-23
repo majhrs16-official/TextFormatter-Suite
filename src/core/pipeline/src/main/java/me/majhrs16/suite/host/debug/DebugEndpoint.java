@@ -13,7 +13,7 @@ import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -47,7 +47,7 @@ public final class DebugEndpoint {
     private final HttpServer server;
     private final MessageDispatch dispatch;
     private final Supplier<ChannelRegistry> channels;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Secret authToken;
     private final int port;
     private volatile boolean running = false;
@@ -58,12 +58,12 @@ public final class DebugEndpoint {
     private final ExecutorService executor;
 
     public DebugEndpoint(MessageDispatch dispatch, Supplier<ChannelRegistry> channels,
-                         PluginLogger logger, String authToken) throws IOException {
+                         SuiteLogger logger, String authToken) throws IOException {
         this(dispatch, channels, logger, authToken, 9091);
     }
 
     public DebugEndpoint(MessageDispatch dispatch, Supplier<ChannelRegistry> channels,
-                         PluginLogger logger, String authToken, int port) throws IOException {
+                         SuiteLogger logger, String authToken, int port) throws IOException {
         this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
         this.channels = Objects.requireNonNull(channels, "channels");
         this.logger = Objects.requireNonNull(logger, "logger");

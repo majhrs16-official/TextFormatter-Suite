@@ -8,7 +8,7 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.host.config.HostConfig;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.Test;

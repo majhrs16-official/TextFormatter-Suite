@@ -21,7 +21,7 @@ import me.majhrs16.suite.api.runtime.PlatformInfo;
 import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -120,14 +120,14 @@ class IflowWasmActivatorTest {
             implements ModuleContext {
 
         @Override public String moduleId() { return "iflow-wasm"; }
-        @Override public PluginLogger logger() { return noopLogger(); }
+        @Override public SuiteLogger logger() { return noopLogger(); }
         @Override public EventBus events() { throw new UnsupportedOperationException(); }
         @Override public Scheduler scheduler() { throw new UnsupportedOperationException(); }
         @Override public PlatformInfo platform() { return PlatformInfo.current("test", "1.0"); }
         @Override public void close() { resources.releaseAll(); }
 
-        private static PluginLogger noopLogger() {
-            return new PluginLogger() {
+        private static SuiteLogger noopLogger() {
+            return new SuiteLogger() {
                 @Override public void info(String message, Object... args) { }
                 @Override public void warn(String message, Object... args) { }
                 @Override public void error(String message, Object... args) { }

@@ -46,7 +46,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `Module`, `PluginLogger` and base domain types |
+| `core-api` | Compile | `Module`, `SuiteLogger` and base domain types |
 | `manager-spi` | Compile | `PackageEntry`, `FileEntry`, `PackageType`, `ManifestParser`, `Version` |
 | `kernel` | Compile | Module loading contracts |
 

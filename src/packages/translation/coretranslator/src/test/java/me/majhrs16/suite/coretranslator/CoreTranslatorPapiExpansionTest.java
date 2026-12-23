@@ -1,6 +1,6 @@
 package me.majhrs16.suite.coretranslator;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,7 +43,7 @@ class CoreTranslatorPapiExpansionTest {
             new NoopLogger());
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
 
         @Override
         public void info(String message, Object... args) {

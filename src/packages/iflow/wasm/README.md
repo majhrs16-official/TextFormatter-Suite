@@ -52,7 +52,7 @@ src/packages/iflow/wasm/
     │   ├── WasmPolicyEngine.java
     │   ├── WasmPolicyRouter.java
     │   ├── IflowWasmActivator.java
-    │   └── IfowWasmModule.java
+    │   └── IflowWasmModule.java
     └── test/java/me/majhrs16/suite/iflow/wasm/
         ├── WasmModuleLoaderTest.java
         ├── WasmTestModule.java

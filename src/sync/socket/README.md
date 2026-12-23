@@ -1,6 +1,6 @@
 # sync-socket — TCP/UDP Sync Sinks
 
-> **Purpose**: Implements `SyncSink` SPI for TCP and UDP transport. Uses length-prefixed JSON framing via `MessageCodec` from `transport` module.
+> **Purpose**: Implements `SyncConnector` SPI for TCP and UDP transport. Uses length-prefixed JSON framing via `MessageCodec` from `transport` module.
 
 ---
 
@@ -26,7 +26,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `SyncSink`, `SyncBus`, `Message` SPIs |
+| `core-api` | Compile | `SyncConnector`, `SyncBus`, `Message` SPIs |
 | `sync-common` | Compile | `SocketConfig` YAML reader (`DEPENDENCY` package) |
 | `transport` | Compile | `MessageCodec` for framing (`DEPENDENCY` package) |
 | `org.json` | Compile | JSON payload handling |
@@ -48,18 +48,18 @@
 
 | Component | Role |
 |-----------|------|
-| `TcpSink` | `SyncSink` impl: TCP client, auto-reconnect, length-prefixed JSON, surface and native action dispatch |
-| `UdpSink` | `SyncSink` impl: UDP datagram, length-prefixed JSON, surface and native action dispatch |
+| `TcpSink` | `SyncConnector` impl: TCP client, auto-reconnect, length-prefixed JSON, surface and native action dispatch |
+| `UdpSink` | `SyncConnector` impl: UDP datagram, length-prefixed JSON, surface and native action dispatch |
 | `MessageCodec` | Frames messages: `[4-byte length][JSON bytes]` |
 | `SyncSocketActivator` | Reads `tcp.yml`/`udp.yml`, registers each usable sink with the bus and unregisters it on stop |
-| `SyncSocketModule` | Legacy kernel descriptor publishing the `sync-sink` capability |
+| `SyncSocketModule` | Legacy kernel descriptor publishing the `sync-connector` capability |
 
 ---
 
 ## 6. Data Flow
 
 ```text
-SyncSink.send(message)
+SyncConnector.send(message)
          ↓
 MessageCodec.encode(message) → byte[] (length + JSON)
          ↓
@@ -157,8 +157,8 @@ metrics for valid, blank and malformed traffic plus counter reset, `Denied` for
 ## 9. Exploration Path
 
 ```
-1. TcpSink.java                 → TCP SyncSink implementation
-2. UdpSink.java                 → UDP SyncSink implementation
+1. TcpSink.java                 → TCP SyncConnector implementation
+2. UdpSink.java                 → UDP SyncConnector implementation
 3. MessageCodec.java            → Framing codec (in transport module)
 4. SyncSocketActivator.java     → Package lifecycle and bus registration
 5. test/TcpSinkTest.java        → Usage examples
@@ -169,7 +169,7 @@ metrics for valid, blank and malformed traffic plus counter reset, `Denied` for
 
 ## 10. Related Modules
 
-- [core-api](../../core/api/README.md) — `SyncSink`, `SyncBus`, `Message` SPIs
+- [core-api](../../core/api/README.md) — `SyncConnector`, `SyncBus`, `Message` SPIs
 - [sync-common](../common/README.md) — YAML reader and config paths (`DEPENDENCY`)
 - [sync-bus](../bus/README.md) — Fan-out bus that owns the sinks
 - [transport](../../core/transport/README.md) — `MessageCodec` (shared)

@@ -1,6 +1,6 @@
 package me.majhrs16.suite.performance.profiling;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
@@ -129,7 +129,7 @@ record ProfilingReport(
  */
 public final class PerformanceProfiler {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final ThreadMXBean threadMXBean;
     private final MemoryMXBean memoryMXBean;
     private final List<GarbageCollectorMXBean> gcMXBeans;
@@ -155,7 +155,7 @@ public final class PerformanceProfiler {
         this(null);
     }
 
-    public PerformanceProfiler(PluginLogger logger) {
+    public PerformanceProfiler(SuiteLogger logger) {
         this.logger = logger;
         this.threadMXBean = ManagementFactory.getThreadMXBean();
         this.memoryMXBean = ManagementFactory.getMemoryMXBean();

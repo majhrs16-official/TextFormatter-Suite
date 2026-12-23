@@ -2,7 +2,7 @@ package me.majhrs16.suite.textformatter.template;
 
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
@@ -52,8 +52,8 @@ class TemplateRendererTest {
         };
     }
 
-    private static PluginLogger logger() {
-        return new PluginLogger() {
+    private static SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { }
             @Override public void warn(String m, Object... a) { }
             @Override public void error(String m, Object... a) { }

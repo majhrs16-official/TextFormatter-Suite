@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.InstallResult;
 import me.majhrs16.suite.manager.spi.ManifestParser;
@@ -39,7 +39,7 @@ public class ManagerBootstrapTest {
     @TempDir
     Path tempDir;
 
-    private final PluginLogger logger = FixtureModules.logger();
+    private final SuiteLogger logger = FixtureModules.logger();
 
     @Test
     void usesEmbeddedSeedWhenNoManagerIsInstalled() throws Exception {
@@ -229,7 +229,7 @@ public class ManagerBootstrapTest {
     /** Public provider reachable through the installed JAR service descriptor. */
     public static final class InstalledProvider implements PackageManagerProvider {
         @Override
-        public PackageManager create(Path managerDir, PluginLogger logger,
+        public PackageManager create(Path managerDir, SuiteLogger logger,
                                      String platform, String arch, String os,
                                      int javaVersion) {
             return new FakeManager(managerDir);

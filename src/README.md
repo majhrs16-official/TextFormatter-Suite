@@ -72,7 +72,7 @@ TextFormatter Suite
 
 | Directory | Responsibility | Depends On | Used By |
 |-----------|----------------|------------|---------|
-| `core-api` | Core interfaces, SPI, domain types and cross-package contracts (Module, Actor, Channel, ChannelRegistry, Router, TranslationService, SyncSink, MessageRenderer, CommandRegistry, etc.) | — | **All modules** |
+| `core-api` | Core interfaces, SPI, domain types and cross-package contracts (Module, Actor, Channel, ChannelRegistry, Router, TranslationService, SyncConnector, MessageRenderer, CommandRegistry, etc.) | — | **All modules** |
 | `kernel` | Module discovery, dependency graph, loading, SPI resolution | `core-api` | `suite-runtime`, `manager-core`, test fixtures |
 | `textformatter` | Template rendering (MiniMessage), placeholders | `core-api` | `host`, `host-bukkit`, `host-fabric` |
 | `iflow` | Hub de selección: descubre `IflowBackend`, publica `IflowHub` y `Router`, aplica `engine`/`fallback-on-unavailable` desde la clave `config` del módulo vía `ConfigStorage` | `core-api`, `storage-core` | `suite-runtime`, `host-bukkit`, `host-fabric` |
@@ -120,7 +120,7 @@ TextFormatter Suite
 
 | Module | Purpose | Main Responsibility | Key Classes | Entry Points | README |
 |--------|---------|---------------------|-------------|--------------|--------|
-| `core-api` | Contracts & SPI | Define all platform-agnostic interfaces and shared contracts | `Module`, `ModuleActivator`, `ServiceRegistry`, `ModuleActivatedEvent`, `ActorDirectory`, `TranslationService`, `SyncSink`, `Message`, `Channel`, `ChannelRegistry`, `Router` | — (no runtime entry) | [core-api/README.md](core/api/README.md) |
+| `core-api` | Contracts & SPI | Define all platform-agnostic interfaces and shared contracts | `Module`, `ModuleActivator`, `ServiceRegistry`, `ModuleActivatedEvent`, `ActorDirectory`, `TranslationService`, `SyncConnector`, `Message`, `Channel`, `ChannelRegistry`, `Router` | — (no runtime entry) | [core-api/README.md](core/api/README.md) |
 | `kernel` | Module system | Load modules, resolve deps, SPI | `ModuleLoader`, `ModuleGraph`, `ModuleDescriptor` | `ModuleLoader.load()` | [kernel/README.md](core/kernel/README.md) |
 | `textformatter` | Formatting engine | Templates, placeholders | `DefaultTextFormatter`, `TemplateRenderer`, `TextFormatterActivator` | `TextFormatterActivator` | [textformatter/README.md](packages/textformatter/README.md) |
 | `iflow-16` | VM legacy 16-bit flat 64KB + SoftMMU 4KB, bytecode `.flow` v2, `HOST` v2, fuel 100K, `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU` | `Iflow16Activator` | [iflow-16/README.md](packages/iflow/16/README.md) |
@@ -231,7 +231,7 @@ TextFormatter Suite
 → src/core/transport/README.md
   → Transport.java, HttpTransport.java, MessageCodec.java
 → src/sync/http/README.md, sync-socket/README.md, sync-discord/README.md, etc.
-  → SyncSink implementations
+  → SyncConnector implementations
 ```
 
 ### Add a New Formatter / Template Feature
@@ -246,8 +246,8 @@ TextFormatter Suite
 ```
 → src/core/transport/README.md
   → Implement Transport interface
-  → Implement SyncSink (core-api SPI)
-  → Create module (e.g., SyncXxxModule) registering SyncSink
+  → Implement SyncConnector (core-api SPI)
+  → Create module (e.g., SyncXxxModule) registering SyncConnector
   → Add to host-bukkit/host-fabric/host-velocity dependencies where applicable
 ```
 
@@ -286,7 +286,7 @@ TextFormatter Suite
 | `ActorDirectory` | Platform adapter registers it in `SuiteRuntime` before `start()` (`SpigotActorDirectory`, `FabricActorDirectory`) |
 | `TranslationService` | `chattranslator` package registers the facade/service; `gtranslate`/`ltranslate` packages register `TranslatorProvider` |
 | `ModuleActivatedEvent` / `ModuleDeactivatedEvent` | `ModuleHost` publishes them; modules subscribe through their scoped `EventBus` |
-| `SyncSink` | Each sync package registers its `SyncSink` implementation |
+| `SyncConnector` | Each sync package registers its `SyncConnector` implementation |
 | `Router` | The active iFlow engine package registers it |
 | `RecipientResolver` / `DeliveryExecutor` | `SuiteRuntime` builds them from the active pipeline |
 | `ConfigValidator` | Removed; each package validates its own configuration |
@@ -316,7 +316,7 @@ TextFormatter Suite
 | `kernel` → `core-api` | `kernel` uses `core-api` SPI | `core-api` must not depend on `kernel` | Module loading mechanism |
 | `host` → core contracts | `host` consumes neutral contracts only | Core modules must not depend on `host` | Feature-free pipeline |
 | Platform adapters → `suite-runtime` | `host-bukkit`/`host-fabric`/`host-velocity` depend on `core-api`/`core-render`/`suite-runtime` | Adapters must not import features, `host`, `kernel` or `manager` | Bootstrap-only adapters |
-| Sync modules → `core-api` + `transport` | Sync modules implement `SyncSink` SPI | `core-api` must not depend on sync modules | Transport abstraction |
+| Sync modules → `core-api` + `transport` | Sync modules implement `SyncConnector` SPI | `core-api` must not depend on sync modules | Transport abstraction |
 | `manager-apt`/`manager-core` → `manager-spi` | Implementations depend on the SPI | SPI must not depend on implementations | Standard API/impl separation |
 
 > ℹ️ **Current boundary**: `host` no longer depends on `kernel` or feature modules. `suite-runtime` owns package discovery and pipeline assembly.
@@ -356,7 +356,7 @@ route stage [iflow] → VM executes `.flow` bytecode, applies rules/transforms/r
          ↓
 format stage [textformatter] → TemplateRenderer + placeholders + <tr> translation via TranslationService (chattranslator)
          ↓
-sync stage [sync-bus] → SyncSink.send() [for each registered sink] → HTTP, Discord, TCP, etc.
+sync stage [sync-bus] → SyncConnector.send() [for each registered sink] → HTTP, Discord, TCP, etc.
          ↓
 Platform-specific delivery → ChatDelivery.deliver()
 ```
@@ -399,7 +399,7 @@ Module.initialize() called in order
 | **Shared channel/routing contracts** | `core-api` | `api/channel/Channel`, `api/channel/ChannelRegistry`, `api/iflow/Router` |
 | **Routing/Rules (VM)** | `iflow-16` / `iflow-32` | `VmPolicyEngine`, `VmInterpreter`, `SoftMMU`, `VmConfigLoader` (v2); `Iflow32Router`, `RomParser`, `Cpu`, `MachineMemory`, `HostAbi` (v3, FLOWROM v4) |
 | **Translation** | `chattranslator` + `gtranslate`/`ltranslate` | `ChatTranslator`/`TranslationService`; `GTranslateProvider`/`LTranslateProvider` implement `TranslatorProvider` |
-| **Sync/Transport** | `transport` + sync modules | `Transport`, `HttpTransport`, `SyncSink` implementations |
+| **Sync/Transport** | `transport` + sync modules | `Transport`, `HttpTransport`, `SyncConnector` implementations |
 | **Observability** | `observability` | `MetricsCollector`, `HealthCheckRegistry`, `MetricsEndpoint` |
 | **Host pipeline / debug** | `host` + `suite-runtime` | `PipelineEngine`, `ConfigLoader`, `DebugEndpoint` (opt-in desde `SuiteRuntime`) |
 | **Presets** | `presets` | `PresetManager`, `Preset` |
@@ -435,7 +435,7 @@ Module.initialize() called in order
 | Understand Spigot integration | `host-bukkit/src/main/java/me/majhrs16/suite/spigothost/TextFormatterSuitePlugin.java` | `SpigotActorDirectory.java`, `SpigotChatDelivery.java` |
 | Understand Fabric integration | `host-fabric/src/main/java/me/majhrs16/suite/fabrichost/TextFormatterSuiteMod.java` | `FabricActorDirectory.java`, `FabricChatDelivery.java` |
 | Understand translation | `gtranslate/src/main/java/me/majhrs16/suite/gtranslate/GTranslateProvider.java` | `core-api/src/main/java/me/majhrs16/suite/api/spi/TranslationService.java` |
-| Understand sync | `transport/src/main/java/me/majhrs16/suite/transport/Transport.java` | Any `sync-*/SyncSink.java` |
+| Understand sync | `transport/src/main/java/me/majhrs16/suite/transport/Transport.java` | Any `sync-*/SyncConnector.java` |
 | Understand config | `host/src/main/java/me/majhrs16/suite/host/config/ConfigLoader.java` | `HostConfig.java`, `HostPaths.java` |
 
 ---

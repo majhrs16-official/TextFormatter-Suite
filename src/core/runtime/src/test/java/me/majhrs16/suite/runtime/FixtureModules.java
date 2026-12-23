@@ -21,7 +21,7 @@ import java.util.zip.ZipOutputStream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Builds real module JARs and distribution ZIPs for runtime tests.
@@ -441,7 +441,7 @@ final class FixtureModules {
                 import me.majhrs16.suite.api.runtime.ModuleActivator;
                 import me.majhrs16.suite.api.runtime.ModuleContext;
                 import me.majhrs16.suite.api.spi.SyncListener;
-                import me.majhrs16.suite.api.spi.SyncSink;
+                import me.majhrs16.suite.api.spi.SyncConnector;
 
                 public final class Activator implements ModuleActivator {
 
@@ -456,14 +456,14 @@ final class FixtureModules {
 
                     @Override
                     public void start(ModuleContext context) {
-                        context.services().register(SyncSink.class, new FixtureSink("SINK_NAME"));
+                        context.services().register(SyncConnector.class, new FixtureSink("SINK_NAME"));
                     }
 
                     @Override
                     public void stop() {
                     }
 
-                    static final class FixtureSink implements SyncSink {
+                    static final class FixtureSink implements SyncConnector {
 
                         private final String name;
 
@@ -525,7 +525,7 @@ final class FixtureModules {
                 import me.majhrs16.suite.api.discord.DiscordSettings;
                 import me.majhrs16.suite.api.runtime.ModuleActivator;
                 import me.majhrs16.suite.api.runtime.ModuleContext;
-                import me.majhrs16.suite.api.spi.PluginLogger;
+                import me.majhrs16.suite.api.spi.SuiteLogger;
 
                 public final class Activator implements ModuleActivator {
 
@@ -553,7 +553,7 @@ final class FixtureModules {
                         @Override public String name() { return "fake"; }
 
                         @Override
-                        public DiscordConnection create(DiscordSettings settings, PluginLogger logger) {
+                        public DiscordConnection create(DiscordSettings settings, SuiteLogger logger) {
                             return new Connection();
                         }
                     }
@@ -765,8 +765,8 @@ final class FixtureModules {
         return zip;
     }
 
-    static PluginLogger logger() {
-        return new PluginLogger() {
+    static SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

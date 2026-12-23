@@ -17,7 +17,7 @@ import me.majhrs16.suite.api.pipeline.PipelineTrace;
 import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.pipeline.StageTrace;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
@@ -207,7 +207,7 @@ class FormatStageTest {
         }
         @Override public PipelineServices services() { return EmptyServices.INSTANCE; }
         @Override public OutputPlan outputs() { return outputs; }
-        @Override public PluginLogger logger() { return NoopLogger.INSTANCE; }
+        @Override public SuiteLogger logger() { return NoopLogger.INSTANCE; }
         @Override public PipelineTrace trace() { return EmptyTrace.INSTANCE; }
         @Override public long planVersion() { return 1L; }
     }
@@ -235,7 +235,7 @@ class FormatStageTest {
         @Override public List<StageTrace> entries() { return List.of(); }
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override public void info(String message, Object... args) { }

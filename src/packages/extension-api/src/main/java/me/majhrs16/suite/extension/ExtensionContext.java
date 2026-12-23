@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.config.ConfigVersion;
@@ -35,7 +35,7 @@ public final class ExtensionContext {
     private final MessageDispatch dispatch;
     private final PermissionChecker permissions;
     private final ActorDirectory actors;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final TranslationService translation;
     private final UserLanguageStore languages;
     private final ChannelRegistry channels;
@@ -45,7 +45,7 @@ public final class ExtensionContext {
     private final ConcurrentHashMap<String, Object> sharedState = new ConcurrentHashMap<>();
 
     public ExtensionContext(MessageDispatch dispatch, PermissionChecker permissions,
-                            ActorDirectory actors, PluginLogger logger,
+                            ActorDirectory actors, SuiteLogger logger,
                             TranslationService translation, UserLanguageStore languages,
                             ChannelRegistry channels, Path dataDirectory, String extensionId,
                             ConfigStorage configStorage) {
@@ -95,7 +95,7 @@ public final class ExtensionContext {
 
     public PermissionChecker permissions() { return permissions; }
     public ActorDirectory actors() { return actors; }
-    public PluginLogger logger() { return logger; }
+    public SuiteLogger logger() { return logger; }
     public TranslationService translation() {
         if (translation == null) {
             throw new IllegalStateException("TranslationService is not available in this extension context");

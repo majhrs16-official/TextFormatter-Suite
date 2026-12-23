@@ -8,9 +8,9 @@ import me.majhrs16.suite.api.discord.DiscordOperation;
 import me.majhrs16.suite.api.discord.DiscordResult;
 import me.majhrs16.suite.api.discord.DiscordSettings;
 import me.majhrs16.suite.api.message.Message;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
 import me.majhrs16.suite.api.sync.SyncResult;
@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DiscordSinkTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }
@@ -70,7 +70,7 @@ class DiscordSinkTest {
         }
 
         @Override public String name() { return name; }
-        @Override public DiscordConnection create(DiscordSettings settings, PluginLogger logger) {
+        @Override public DiscordConnection create(DiscordSettings settings, SuiteLogger logger) {
             return connection;
         }
     }
@@ -79,11 +79,11 @@ class DiscordSinkTest {
         final List<Message> messages = new ArrayList<>();
         final List<String> disconnects = new ArrayList<>();
 
-        @Override public SyncResult onMessage(SyncSink sink, Message message) {
+        @Override public SyncResult onMessage(SyncConnector sink, Message message) {
             messages.add(message);
             return new SyncResult.Ok(null);
         }
-        @Override public void onDisconnect(SyncSink sink, String reason) { disconnects.add(reason); }
+        @Override public void onDisconnect(SyncConnector sink, String reason) { disconnects.add(reason); }
     }
 
     private static Message outbound(String text) {

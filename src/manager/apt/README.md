@@ -55,7 +55,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `PluginLogger` and base domain types |
+| `core-api` | Compile | `SuiteLogger` and base domain types |
 | `manager-spi` | Compile | Manifests, repository config, versions, package metadata |
 | `manager-core` | Compile | `PackageInstaller`, `LocalPackageDatabase`, `PackageJournal` |
 | `gson`, `okhttp` | Compile | Repository/index HTTP and JSON; bundled in `moduleFatJar` for seed/package isolation |

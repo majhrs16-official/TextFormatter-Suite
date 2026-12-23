@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.pipeline.DeliverySummary;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.LocalDelivery;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -39,8 +39,8 @@ class LocalSyncSinkTest {
         assertEquals("bukkit", sink.surface().backend());
         assertTrue(sink.surface().hasLeastCommonMultiple(),
                 "the local sink must publish the full LCM");
-        assertEquals(SyncSink.DeliverySemantics.EXACTLY_ONCE, sink.deliverySemantics());
-        assertEquals(SyncSink.Ordering.GLOBAL, sink.ordering());
+        assertEquals(SyncConnector.DeliverySemantics.EXACTLY_ONCE, sink.deliverySemantics());
+        assertEquals(SyncConnector.Ordering.GLOBAL, sink.ordering());
     }
 
     @Test

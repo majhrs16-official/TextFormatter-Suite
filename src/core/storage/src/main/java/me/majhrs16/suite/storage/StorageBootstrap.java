@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -46,7 +46,7 @@ public final class StorageBootstrap {
      * @param logger  diagnostic sink
      * @return whether a new file was written
      */
-    public static boolean ensureDefault(Path dataDir, PluginLogger logger) {
+    public static boolean ensureDefault(Path dataDir, SuiteLogger logger) {
         Path file = bootstrapFile(dataDir);
         if (Files.exists(file)) {
             return false;
@@ -64,7 +64,7 @@ public final class StorageBootstrap {
      * @return active storage service
      * @throws StorageException when the bootstrap is invalid or the layout is mixed
      */
-    public static StorageService open(Path dataDir, PluginLogger logger) {
+    public static StorageService open(Path dataDir, SuiteLogger logger) {
         ensureDefault(dataDir, logger);
         return new DefaultStorageService(dataDir, readBackend(dataDir));
     }

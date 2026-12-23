@@ -7,7 +7,7 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationException;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
@@ -39,7 +39,7 @@ class SuiteIntegrationTest {
 
     private static HostFixture.Pipeline pipeline;
     private static ChannelRegistry channels;
-    private static PluginLogger logger;
+    private static SuiteLogger logger;
 
     @BeforeAll
     static void setup() throws Exception {
@@ -50,7 +50,7 @@ class SuiteIntegrationTest {
         createDefaultConfigs(tempDir);
 
         // Create mock logger
-        logger = new PluginLogger() {
+        logger = new SuiteLogger() {
             @Override public void info(String m, Object... a) { System.out.println("[INFO] " + String.format(m, a)); }
             @Override public void warn(String m, Object... a) { System.out.println("[WARN] " + String.format(m, a)); }
             @Override public void error(String m, Object... a) { System.err.println("[ERROR] " + String.format(m, a)); }

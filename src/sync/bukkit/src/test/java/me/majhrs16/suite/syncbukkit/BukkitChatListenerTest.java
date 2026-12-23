@@ -23,7 +23,7 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.synccommon.EventRules;
 import me.majhrs16.suite.synccommon.LocalEvent;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
@@ -209,8 +209,8 @@ class BukkitChatListenerTest {
         };
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

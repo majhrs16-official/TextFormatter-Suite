@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.config.ConfigVersionException;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.pipeline.OutputPlan;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -65,7 +65,7 @@ public final class ConfigLoader {
     }
 
     /** Loads {@code config/suite/config.yml}; missing → defaults. */
-    public static LoadResult<HostConfig> loadConfig(Path dir, PluginLogger logger) {
+    public static LoadResult<HostConfig> loadConfig(Path dir, SuiteLogger logger) {
         List<String> errors = new ArrayList<>();
         Path file = HostPaths.suiteConfig(dir);
         if (!Files.exists(file)) {
@@ -264,7 +264,7 @@ public final class ConfigLoader {
         return ParallelMode.INHERIT;
     }
 
-    private static List<HostConfig.Repository> parseRepositories(Map<String, Object> map, PluginLogger logger) {
+    private static List<HostConfig.Repository> parseRepositories(Map<String, Object> map, SuiteLogger logger) {
         List<HostConfig.Repository> repositories = new ArrayList<>();
         Object reposObj = map.get(ConfigPath.REPOSITORIES.key());
         if (!(reposObj instanceof List)) {

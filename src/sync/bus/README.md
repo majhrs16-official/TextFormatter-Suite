@@ -1,14 +1,14 @@
 # sync-bus — Unified Sync Pipeline
 
 > **Purpose**: Central hub that fans out the LCM sync actions
-> (`backend.info`, `message.send`) to every registered `SyncSink`, executes
+> (`backend.info`, `message.send`) to every registered `SyncConnector`, executes
 > native actions per backend and routes inbound sink events back to the engine.
 
 ---
 
 ## 1. Responsibilities
 
-- Register/unregister `SyncSink` implementations by backend namespace.
+- Register/unregister `SyncConnector` implementations by backend namespace.
 - Validate that every sink publishes the least common multiple (`backend.info`,
   `message.send`) and that `surface().backend()` equals `sink.name()`.
 - Execute one action through `invoke(SyncCall)` with surface, argument and
@@ -53,7 +53,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `SyncBus`, `SyncSink`, `SyncListener`, `Message`, `PluginLogger`, `api.sync.*` |
+| `core-api` | Compile | `SyncBus`, `SyncConnector`, `SyncListener`, `Message`, `SuiteLogger`, `api.sync.*` |
 
 ---
 
@@ -101,7 +101,7 @@ pipeline → SyncBus.send(message)
                  ↓
        per-backend queue + worker
                  ↓
-       SyncSink.invoke(SyncCall message.send)
+       SyncConnector.invoke(SyncCall message.send)
                  ↑
        retry with backoff on idempotent HostFailure
                  ↓
@@ -134,7 +134,7 @@ destructive mass operation.
 Inbound flow:
 
 ```text
-SyncSink → SyncListener.onMessage(sink, message)
+SyncConnector → SyncListener.onMessage(sink, message)
                  ↓
        SyncBus.setInboundListener(...) callback
                  ↓
@@ -144,7 +144,7 @@ SyncSink → SyncListener.onMessage(sink, message)
 `start()` is idempotent and starts every registered sink. A sink registered
 after `start()` is started immediately, so a sink package installed later
 becomes live without restarting the host. `stop()` stops sink workers, calls
-`SyncSink.stop()`, wakes the global processor and shuts down the scheduler and
+`SyncConnector.stop()`, wakes the global processor and shuts down the scheduler and
 the invocation executor.
 
 Ordering guarantees:
@@ -167,8 +167,8 @@ Ordering guarantees:
 | Entry Point | Location | Called By |
 |-------------|----------|-----------|
 | `SyncBusActivator` | `SyncBusActivator.java` | Module runtime |
-| `DefaultSyncBus(PluginLogger, Supplier<ProgramGrantStore>, Supplier<ActionAudit>)` | `DefaultSyncBus.java` | `SyncBusActivator` (services resolved on every call) |
-| `register(SyncSink)` | `DefaultSyncBus.java` | Sink packages or `discoverSinks` |
+| `DefaultSyncBus(SuiteLogger, Supplier<ProgramGrantStore>, Supplier<ActionAudit>)` | `DefaultSyncBus.java` | `SyncBusActivator` (services resolved on every call) |
+| `register(SyncConnector)` | `DefaultSyncBus.java` | Sink packages or `discoverSinks` |
 | `start()` / `stop()` | `DefaultSyncBus.java` | Activator lifecycle |
 | `invoke(SyncCall)` | `DefaultSyncBus.java` | Pipeline, features and iFlow bridge |
 | `broadcast(SyncCall)` | `DefaultSyncBus.java` | LCM fan-out (processed actions) |
@@ -179,7 +179,7 @@ Ordering guarantees:
 
 ## 8. Extension Points
 
-- Implement `SyncSink` and register it with the bus, or publish it as a service
+- Implement `SyncConnector` and register it with the bus, or publish it as a service
   and let `discoverSinks` index it.
 - Publish the LCM with the default `surface()`/`invoke()`. A backend with native
   actions overrides both and must execute every action it declares.
@@ -225,7 +225,7 @@ trail, a failing grant store and the `module.<id>.<action>` host capability.
 
 ## 10. Related Modules
 
-- [core-api](../../core/api/README.md) — `SyncSink`, `SyncListener`, `api.sync.*`, `Message`
+- [core-api](../../core/api/README.md) — `SyncConnector`, `SyncListener`, `api.sync.*`, `Message`
 - [sync-discord](../discord/core/README.md) — Discord sink
 - [sync-telegram](../telegram/README.md) — Telegram sink
 - [sync-http](../http/README.md) — HTTP sink

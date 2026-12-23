@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -57,7 +57,7 @@ import java.util.concurrent.TimeUnit;
  * Supports Bearer token and HMAC-SHA256 authentication.
  * </p>
  */
-public final class HttpSink implements SyncSink {
+public final class HttpSink implements SyncConnector {
 
     @Override
     public DeliverySemantics deliverySemantics() {
@@ -146,7 +146,7 @@ public final class HttpSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

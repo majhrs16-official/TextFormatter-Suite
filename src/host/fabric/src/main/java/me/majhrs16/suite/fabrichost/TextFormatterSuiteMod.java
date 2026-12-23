@@ -12,7 +12,7 @@ import me.majhrs16.suite.api.runtime.PlatformPorts;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.MessageRenderer;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.runtime.DefaultConfigInstaller;
 import me.majhrs16.suite.runtime.SuiteRuntime;
@@ -65,7 +65,7 @@ public final class TextFormatterSuiteMod implements ModInitializer {
     private void onServerStarting(MinecraftServer startedServer) {
         server = startedServer;
         Path folder = startedServer.getRunDirectory().resolve("textformatter-suite");
-        PluginLogger logger = logger();
+        SuiteLogger logger = logger();
         DefaultConfigInstaller.install(folder, TextFormatterSuiteMod.class::getResourceAsStream, logger);
 
         UserLanguageStore languages = new YamlUserLanguageStore(folder);
@@ -103,7 +103,7 @@ public final class TextFormatterSuiteMod implements ModInitializer {
         created.registerPlatformService(PermissionChecker.class, createdPorts::hasPermission);
         created.registerPlatformService(UserLanguageStore.class, languages);
         created.registerPlatformService(PlaceholderResolver.class, new FabricPlaceholderResolver());
-        created.registerPlatformService(PluginLogger.class, logger);
+        created.registerPlatformService(SuiteLogger.class, logger);
         created.registerPlatformService(PlatformHandle.class, (PlatformHandle) () -> startedServer);
 
         try {
@@ -147,7 +147,7 @@ public final class TextFormatterSuiteMod implements ModInitializer {
         return runtime;
     }
 
-    private static void registerInWorld(SuiteRuntime created, PluginLogger logger,
+    private static void registerInWorld(SuiteRuntime created, SuiteLogger logger,
                                         UserLanguageStore languages) {
         InWorldService handler = created.services().find(InWorldService.class).orElse(null);
         MessageRenderer renderer = created.services().find(MessageRenderer.class).orElse(null);
@@ -161,8 +161,8 @@ public final class TextFormatterSuiteMod implements ModInitializer {
         inworldHandler.registerListeners();
     }
 
-    private static PluginLogger logger() {
-        return new PluginLogger() {
+    private static SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { LOGGER.info(format(m, a)); }
             @Override public void warn(String m, Object... a) { LOGGER.warn(format(m, a)); }
             @Override public void error(String m, Object... a) { LOGGER.error(format(m, a)); }

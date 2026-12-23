@@ -6,9 +6,9 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.SyncResult;
 
 import org.assertj.core.api.Assertions;
@@ -39,10 +39,10 @@ class DefaultSyncBusIntegrationTest {
         Actor.ActorKind.PLAYER, Language.ES, null);
 
     private DefaultSyncBus bus;
-    private PluginLogger logger;
+    private SuiteLogger logger;
 
     void setUp() {
-        logger = new PluginLogger() {
+        logger = new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}
@@ -78,7 +78,7 @@ class DefaultSyncBusIntegrationTest {
             .build();
     }
 
-    private static class MockSink implements SyncSink {
+    private static class MockSink implements SyncConnector {
         private final String name;
         final AtomicInteger received = new AtomicInteger(0);
         final AtomicReference<Exception> lastError = new AtomicReference<>();
@@ -253,12 +253,12 @@ class DefaultSyncBusIntegrationTest {
         AtomicReference<Message> received = new AtomicReference<>();
         bus.setInboundListener(new SyncListener() {
             @Override
-            public SyncResult onMessage(SyncSink sink, Message message) {
+            public SyncResult onMessage(SyncConnector sink, Message message) {
                 received.set(message);
                 return new SyncResult.Ok(null);
             }
             @Override
-            public void onDisconnect(SyncSink sink, String reason) {
+            public void onDisconnect(SyncConnector sink, String reason) {
             }
         });
 

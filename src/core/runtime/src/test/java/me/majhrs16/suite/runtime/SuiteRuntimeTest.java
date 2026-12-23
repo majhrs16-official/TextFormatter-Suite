@@ -41,10 +41,10 @@ import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.LocalDelivery;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.PresetService;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
@@ -67,7 +67,7 @@ class SuiteRuntimeTest {
     @TempDir
     Path tempDir;
 
-    private final PluginLogger logger = FixtureModules.logger();
+    private final SuiteLogger logger = FixtureModules.logger();
     private final FakePorts ports = new FakePorts();
 
     @Test
@@ -516,7 +516,7 @@ class SuiteRuntimeTest {
             runtime.registerPlatformService(ChatDelivery.class, delivery);
             runtime.registerPlatformService(ActorDirectory.class, new FakeActors());
             runtime.registerPlatformService(PermissionChecker.class, PermissionChecker.ALLOW_ALL);
-            runtime.registerPlatformService(SyncSink.class, new FakeLocalSink(runtime));
+            runtime.registerPlatformService(SyncConnector.class, new FakeLocalSink(runtime));
             runtime.start();
 
             assertTrue(runtime.installLocal(thirdPartyPackage("snakeyaml", "2.3.0"), false)
@@ -587,10 +587,10 @@ class SuiteRuntimeTest {
     @Test
     void exposesAdapterPlatformServicesBeforeModulesActivate() throws Exception {
         try (SuiteRuntime runtime = new SuiteRuntime(tempDir.resolve("data"), ports, logger)) {
-            runtime.registerPlatformService(PluginLogger.class, logger);
+            runtime.registerPlatformService(SuiteLogger.class, logger);
             runtime.start();
 
-            assertTrue(runtime.services().find(PluginLogger.class).isPresent());
+            assertTrue(runtime.services().find(SuiteLogger.class).isPresent());
             assertThrows(IllegalStateException.class,
                 () -> runtime.registerPlatformService(String.class, "late"));
         }
@@ -691,7 +691,7 @@ class SuiteRuntimeTest {
      * {@link LocalDelivery} lazily, exactly like the production
      * {@code LocalSyncSink} published by {@code sync-bukkit}/{@code sync-fabric}.
      */
-    private static final class FakeLocalSink implements SyncSink {
+    private static final class FakeLocalSink implements SyncConnector {
 
         private final SuiteRuntime runtime;
 

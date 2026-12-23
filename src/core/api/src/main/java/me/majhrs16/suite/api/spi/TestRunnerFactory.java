@@ -20,5 +20,5 @@ public interface TestRunnerFactory {
     TestRunner create(TestProbe probe,
                       ActorDirectory actorDirectory,
                       UserLanguageStore languageStore,
-                      PluginLogger logger);
+                      SuiteLogger logger);
 }

@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.SemVer;
 import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.spi.SyncBus;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.transport.HttpTransport;
@@ -15,7 +15,7 @@ import me.majhrs16.suite.transport.HttpTransport;
  * Runtime activator of the {@code sync-telegram} package.
  *
  * <p>Reads {@code config.yml} from the module config directory. A configured
- * token and chat id publish a {@link TelegramSink} as a {@link SyncSink}; an
+ * token and chat id publish a {@link TelegramSink} as a {@link SyncConnector}; an
  * incomplete configuration leaves the package active but without a sink, so an
  * optional edge never blocks the suite. The {@code sync-bus} discovers the
  * published sink, which keeps this package independent from the bus.</p>
@@ -31,7 +31,7 @@ public final class SyncTelegramActivator implements ModuleActivator {
                 .version(SemVer.of(1, 0, 0))
                 .contractVersion(SemVer.of(1, 0, 0))
                 .jvmRange(17, 0)
-                .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+                .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
                 .build();
     }
 
@@ -48,7 +48,7 @@ public final class SyncTelegramActivator implements ModuleActivator {
         }
 
         TelegramSink created = new TelegramSink(config.token(), config.chatId(), new HttpTransport());
-        context.services().register(SyncSink.class, created);
+        context.services().register(SyncConnector.class, created);
         this.bus = context.services().find(SyncBus.class).orElse(null);
         this.sink = created;
         context.logger().info("Telegram sync sink published for chat " + config.chatId());

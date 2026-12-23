@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 import me.majhrs16.suite.api.Capability;
 import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.SemVer;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -195,7 +195,7 @@ class RuntimeContractTest {
 
         @Override public String moduleId() { return moduleId; }
         @Override public Path configDir() { return Path.of("."); }
-        @Override public PluginLogger logger() { return new NoopLogger(); }
+        @Override public SuiteLogger logger() { return new NoopLogger(); }
         @Override public ServiceRegistry services() { return services; }
         @Override public EventBus events() { return events; }
         @Override public Scheduler scheduler() { return scheduler; }
@@ -404,7 +404,7 @@ class RuntimeContractTest {
         @Override public boolean isReleased() { return released.get(); }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
 
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }

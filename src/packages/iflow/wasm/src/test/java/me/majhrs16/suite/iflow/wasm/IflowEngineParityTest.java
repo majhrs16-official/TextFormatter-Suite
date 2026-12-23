@@ -30,7 +30,7 @@ import me.majhrs16.suite.api.message.ColorMode;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.vm.engine.v3.Iflow32Router;
 import me.majhrs16.suite.iflow.vm.host.v3.ProgramIdentity;
 import me.majhrs16.suite.iflow.vm.host.v3.V3HostBridge;
@@ -330,8 +330,8 @@ class IflowEngineParityTest {
                 MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

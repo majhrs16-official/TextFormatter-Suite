@@ -5,10 +5,10 @@ import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.pipeline.DeliveryEnvelope;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.SyncResult;
 
 import org.junit.jupiter.api.AfterEach;
@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultSyncBusIngressTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }
@@ -53,11 +53,11 @@ class DefaultSyncBusIngressTest {
         AtomicInteger calls = new AtomicInteger();
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 calls.incrementAndGet();
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
 
         SyncResult result = sink.deliverInbound(Message.builder().text("local").build());
@@ -71,10 +71,10 @@ class DefaultSyncBusIngressTest {
         InboundSink sink = new InboundSink("discord");
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
 
         Message spoofed = Message.builder()
@@ -104,11 +104,11 @@ class DefaultSyncBusIngressTest {
         AtomicInteger calls = new AtomicInteger();
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 calls.incrementAndGet();
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
         UUID remote = UUID.randomUUID();
         UUID localId = UUID.randomUUID();
@@ -136,12 +136,12 @@ class DefaultSyncBusIngressTest {
         AtomicInteger calls = new AtomicInteger();
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 return calls.incrementAndGet() == 1
                         ? new SyncResult.HostFailure("pipeline not ready")
                         : new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
         UUID remote = UUID.randomUUID();
         Message inbound = inbound("discord", remote, "world", Message.builder().text("hello"));
@@ -159,7 +159,7 @@ class DefaultSyncBusIngressTest {
         AtomicInteger calls = new AtomicInteger();
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 calls.incrementAndGet();
                 entered.countDown();
                 try {
@@ -170,7 +170,7 @@ class DefaultSyncBusIngressTest {
                 }
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
         UUID remote = UUID.randomUUID();
         Message inbound = inbound("velocity", remote, "world", Message.builder().text("hello"));
@@ -198,15 +198,15 @@ class DefaultSyncBusIngressTest {
 
     @Test
     void bestEffortSinkIsNotDeduplicated() throws Exception {
-        InboundSink sink = new InboundSink("udp", SyncSink.DeliverySemantics.BEST_EFFORT);
+        InboundSink sink = new InboundSink("udp", SyncConnector.DeliverySemantics.BEST_EFFORT);
         AtomicInteger calls = new AtomicInteger();
         DefaultSyncBus current = start(sink);
         current.setInboundListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 calls.incrementAndGet();
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
         UUID remote = UUID.randomUUID();
 
@@ -248,7 +248,7 @@ class DefaultSyncBusIngressTest {
                 .build();
     }
 
-    private static final class InboundSink implements SyncSink {
+    private static final class InboundSink implements SyncConnector {
         private final String name;
         private final DeliverySemantics semantics;
         private volatile SyncListener listener;

@@ -10,9 +10,9 @@ import me.majhrs16.suite.api.pipeline.PipelineStatus;
 import me.majhrs16.suite.api.security.Secret;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
 import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
@@ -51,7 +51,7 @@ import java.util.function.Supplier;
  * recovered origin, and acknowledges only real local success. All failure
  * paths are explicit and observable.</p>
  */
-public final class VelocityClientEngine implements SyncSink, AutoCloseable {
+public final class VelocityClientEngine implements SyncConnector, AutoCloseable {
 
     public enum LifecycleState {
         NEW,
@@ -61,7 +61,7 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
         DOWN
     }
 
-    private static final PluginLogger SILENT = new PluginLogger() {
+    private static final SuiteLogger SILENT = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }
@@ -114,7 +114,7 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
     private final VelocityWorldDirectory worldDirectory;
     private final MessageDispatch dispatch;
     private final VelocityClientConfig config;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final LongSupplier clock;
     private final Supplier<Set<String>> localBackends;
     private final VelocityMetrics metrics = new VelocityMetrics();
@@ -152,7 +152,7 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
                                 VelocityClientConfig config,
                                 Secret secret,
                                 LongSupplier clock,
-                                PluginLogger logger,
+                                SuiteLogger logger,
                                 Supplier<Set<String>> localBackends) {
         this.transport = Objects.requireNonNull(transport, "transport");
         this.worldDirectory = Objects.requireNonNull(worldDirectory, "worldDirectory");
@@ -211,7 +211,7 @@ public final class VelocityClientEngine implements SyncSink, AutoCloseable {
     }
 
     // ------------------------------------------------------------------
-    // SyncSink contract
+    // SyncConnector contract
     // ------------------------------------------------------------------
 
     @Override

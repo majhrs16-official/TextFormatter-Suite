@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import me.majhrs16.suite.api.runtime.Scheduler;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Scheduler shared by the runtime, scoped per module.
@@ -26,11 +26,11 @@ import me.majhrs16.suite.api.spi.PluginLogger;
 public final class RuntimeScheduler implements AutoCloseable {
 
     private final ScheduledExecutorService executor;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Map<String, Set<Handle>> tasksByOwner = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> runningByOwner = new ConcurrentHashMap<>();
 
-    public RuntimeScheduler(PluginLogger logger) {
+    public RuntimeScheduler(SuiteLogger logger) {
         this.logger = Objects.requireNonNull(logger, "logger");
         this.executor = Executors.newScheduledThreadPool(1, runnable -> {
             Thread thread = new Thread(runnable, "suite-runtime-scheduler");

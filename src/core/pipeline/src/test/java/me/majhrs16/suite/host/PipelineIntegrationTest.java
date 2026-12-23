@@ -8,7 +8,7 @@ import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.SoundSpec;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.vm.service.HostServiceRegistry;
 
 import net.kyori.adventure.text.Component;
@@ -90,8 +90,8 @@ class PipelineIntegrationTest {
         @Override public Actor console() { return console; }
     }
 
-    private PluginLogger quietLogger() {
-        return new PluginLogger() {
+    private SuiteLogger quietLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { }
             @Override public void warn(String m, Object... a) { }
             @Override public void error(String m, Object... a) { }

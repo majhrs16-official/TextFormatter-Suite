@@ -31,7 +31,7 @@ import me.majhrs16.suite.api.iflow.PolicyTarget;
 import me.majhrs16.suite.api.iflow.RouteOutcome;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageService;
 
@@ -477,7 +477,7 @@ class Iflow32RouterTest {
                 .build();
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override

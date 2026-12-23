@@ -7,7 +7,7 @@ package me.majhrs16.suite.api.spi;
  * Fabric mod, or a plain stdout sink in tests. Debug/level filtering is the
  * implementation's responsibility.</p>
  */
-public interface PluginLogger {
+public interface SuiteLogger {
 
     void info(String message, Object... args);
 

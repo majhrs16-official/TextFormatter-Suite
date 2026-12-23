@@ -2,7 +2,7 @@ package me.majhrs16.suite.textformatter.template;
 
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslatorManager;
 import me.majhrs16.suite.api.spi.TranslationService;
 
@@ -101,8 +101,8 @@ class MiniEscapePropertyTest {
             .build();
     }
 
-    private static PluginLogger logger() {
-        return new PluginLogger() {
+    private static SuiteLogger logger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

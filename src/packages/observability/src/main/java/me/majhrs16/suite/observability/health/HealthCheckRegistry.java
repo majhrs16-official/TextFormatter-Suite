@@ -1,6 +1,6 @@
 package me.majhrs16.suite.observability.health;
 
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -32,9 +32,9 @@ public final class HealthCheckRegistry {
     }
 
     /**
-     * Registers a health check for a SyncSink.
+     * Registers a health check for a SyncConnector.
      */
-    public void registerSink(String name, SyncSink sink) {
+    public void registerSink(String name, SyncConnector sink) {
         register(name, () -> {
             try {
                 // Try to send a test message or just verify sink is responsive

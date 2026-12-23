@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.SemVer;
 
 /**
- * SPI provider for the HTTP sync module: provides the {@code sync-sink}
+ * SPI provider for the HTTP sync module: provides the {@code sync-connector}
  * capability. The {@link HttpSink} instance (endpoint, port, path) is
  * assembled by the host from its borde config.
  */
@@ -18,7 +18,7 @@ public final class SyncHttpModule implements Module {
             .version(SemVer.of(1, 0, 0))
             .contractVersion(SemVer.of(1, 0, 0))
             .jvmRange(17, 0)
-            .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+            .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
             .build();
     }
 }

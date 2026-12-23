@@ -17,7 +17,7 @@
 - **Despachar** — usa el `MessageDispatch` publicado por `SuiteRuntime`; no
   formatea, no enruta y no entrega.
 - **Publicar el sink local** — registra `LocalSyncSink` (`sync-common`) como
-  servicio `SyncSink` con backend `bukkit`; la entrega física la ejecuta el host
+  servicio `SyncConnector` con backend `bukkit`; la entrega física la ejecuta el host
   a través del puerto `LocalDelivery`.
 - **Entorno y eventos** — `BukkitLocalEnvironment` implementa el puerto neutral
   `LocalEnvironment`: jugadores en línea, mensaje privado, expulsión, comando de
@@ -40,7 +40,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `ModuleActivator`, `MessageDispatch`, `PlatformHandle`, `SyncSink` |
+| `core-api` | Compile | `ModuleActivator`, `MessageDispatch`, `PlatformHandle`, `SyncConnector` |
 | `sync-common` | Compile | `SyncEventProcessor`, `EventRules`, `ChannelSelector`, `LocalSyncSink` |
 | `paper-api` | CompileOnly | SDK de Bukkit/Paper |
 | `junit` / `mockito` | Test | Listener, activador y configuración |

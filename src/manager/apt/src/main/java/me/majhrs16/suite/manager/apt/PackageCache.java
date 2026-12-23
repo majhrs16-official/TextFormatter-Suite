@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Content-addressed download cache used by stage 1.
@@ -35,10 +35,10 @@ public final class PackageCache {
     private final Path downloadsDir;
     private final Path operationsDir;
     private final OkHttpClient httpClient;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 
-    public PackageCache(Path managerDir, OkHttpClient httpClient, PluginLogger logger) {
+    public PackageCache(Path managerDir, OkHttpClient httpClient, SuiteLogger logger) {
         this.downloadsDir = managerDir.resolve("library/cache/downloads");
         this.operationsDir = managerDir.resolve("library/cache/operations");
         this.httpClient = httpClient;

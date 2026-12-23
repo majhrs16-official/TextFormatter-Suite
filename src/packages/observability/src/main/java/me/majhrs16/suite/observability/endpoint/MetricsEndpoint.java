@@ -8,7 +8,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import me.majhrs16.suite.observability.metrics.MetricsCollector;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -31,18 +31,18 @@ public final class MetricsEndpoint {
     private final HttpServer server;
     private final ScheduledExecutorService scheduler;
     private final ThreadPoolExecutor boundedExecutor;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private volatile boolean running = false;
 
-    public MetricsEndpoint(PluginLogger logger) throws IOException {
+    public MetricsEndpoint(SuiteLogger logger) throws IOException {
         this(logger, DEFAULT_PORT, DEFAULT_PATH);
     }
 
-    public MetricsEndpoint(PluginLogger logger, int port, String path) throws IOException {
+    public MetricsEndpoint(SuiteLogger logger, int port, String path) throws IOException {
         this(logger, port, path, "127.0.0.1");
     }
 
-    public MetricsEndpoint(PluginLogger logger, int port, String path, String bindAddress) throws IOException {
+    public MetricsEndpoint(SuiteLogger logger, int port, String path, String bindAddress) throws IOException {
         this.logger = logger;
         // Bind to localhost by default for security; can be overridden via system property or parameter
         String effectiveBind = System.getProperty("textformattersuite.metrics.bind", bindAddress);

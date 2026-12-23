@@ -14,7 +14,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.storage.ConfigDocument;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,7 +25,7 @@ class DefaultConfigInstallerTest {
     Path dir;
 
     private final List<String> logs = new ArrayList<>();
-    private final PluginLogger logger = new PluginLogger() {
+    private final SuiteLogger logger = new SuiteLogger() {
         @Override public void info(String message, Object... args) { logs.add(message); }
         @Override public void warn(String message, Object... args) { logs.add(message); }
         @Override public void error(String message, Object... args) { logs.add(message); }

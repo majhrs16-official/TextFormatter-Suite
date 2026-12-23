@@ -1,6 +1,6 @@
 package me.majhrs16.suite.api.discord;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Factory for a concrete {@link DiscordConnection} technology.
@@ -22,5 +22,5 @@ public interface DiscordConnectionFactory {
      * @param logger   module logger
      * @return a connection that is not started yet
      */
-    DiscordConnection create(DiscordSettings settings, PluginLogger logger);
+    DiscordConnection create(DiscordSettings settings, SuiteLogger logger);
 }

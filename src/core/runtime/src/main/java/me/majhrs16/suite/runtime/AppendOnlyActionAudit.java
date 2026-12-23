@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.sync.ActionAudit;
 import me.majhrs16.suite.api.sync.ActionAuditRecord;
 
@@ -30,11 +30,11 @@ final class AppendOnlyActionAudit implements ActionAudit, AutoCloseable {
     private static final char SEPARATOR = '|';
 
     private final Path file;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Object lock = new Object();
     private FileChannel channel;
 
-    AppendOnlyActionAudit(Path file, PluginLogger logger) {
+    AppendOnlyActionAudit(Path file, SuiteLogger logger) {
         this.file = Objects.requireNonNull(file, "file").toAbsolutePath().normalize();
         this.logger = Objects.requireNonNull(logger, "logger");
     }

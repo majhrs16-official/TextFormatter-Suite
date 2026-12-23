@@ -1,6 +1,6 @@
 package me.majhrs16.suite.observability.endpoint;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.observability.health.HealthCheckRegistry;
 import me.majhrs16.suite.observability.metrics.MetricsCollector;
 
@@ -31,12 +31,12 @@ import static org.assertj.core.api.Assertions.*;
 class MetricsEndpointIntegrationTest {
 
     private MetricsEndpoint metricsEndpoint;
-    private PluginLogger logger;
+    private SuiteLogger logger;
     private HttpClient httpClient;
 
     @BeforeEach
     void setUp() throws IOException {
-        logger = new PluginLogger() {
+        logger = new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

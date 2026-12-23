@@ -6,9 +6,9 @@ import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.transport.MessageCodec;
 
 import org.assertj.core.api.Assertions;
@@ -51,11 +51,11 @@ class HttpSinkIntegrationTest {
 
     private WireMockServer wireMock;
     private HttpSink sink;
-    private PluginLogger logger;
+    private SuiteLogger logger;
 
     @BeforeEach
     void setUp() throws Exception {
-        logger = new PluginLogger() {
+        logger = new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}
@@ -102,11 +102,11 @@ class HttpSinkIntegrationTest {
     private static SyncListener acceptingListener() {
         return new SyncListener() {
             @Override
-            public SyncResult onMessage(SyncSink sink, Message message) {
+            public SyncResult onMessage(SyncConnector sink, Message message) {
                 return new SyncResult.Ok(null);
             }
             @Override
-            public void onDisconnect(SyncSink sink, String reason) {
+            public void onDisconnect(SyncConnector sink, String reason) {
             }
         };
     }
@@ -200,13 +200,13 @@ class HttpSinkIntegrationTest {
 
         sink.setListener(new SyncListener() {
             @Override
-            public SyncResult onMessage(SyncSink s, Message message) {
+            public SyncResult onMessage(SyncConnector s, Message message) {
                 received.set(message);
                 latch.countDown();
                 return new SyncResult.Ok(null);
             }
             @Override
-            public void onDisconnect(SyncSink s, String reason) {}
+            public void onDisconnect(SyncConnector s, String reason) {}
         });
 
         int port = sink.inboundPort();

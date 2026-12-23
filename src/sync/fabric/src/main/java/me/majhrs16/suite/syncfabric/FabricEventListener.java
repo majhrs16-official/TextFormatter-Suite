@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.synccommon.EventRules;
 import me.majhrs16.suite.synccommon.SyncEventProcessor;
 
@@ -30,7 +30,7 @@ public final class FabricEventListener {
     private final ActorDirectory actors;
     private final SyncFabricConfig config;
     private final Scheduler scheduler;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final FabricLocalEnvironment environment;
     private final FabricDeathTracker deaths = new FabricDeathTracker();
     private volatile boolean active = true;
@@ -39,7 +39,7 @@ public final class FabricEventListener {
                                ActorDirectory actors,
                                SyncFabricConfig config,
                                Scheduler scheduler,
-                               PluginLogger logger,
+                               SuiteLogger logger,
                                FabricLocalEnvironment environment) {
         this.processor = Objects.requireNonNull(processor, "processor");
         this.actors = Objects.requireNonNull(actors, "actors");

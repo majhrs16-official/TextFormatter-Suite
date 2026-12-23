@@ -1,6 +1,6 @@
 package me.majhrs16.suite.performance.profiling;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
@@ -19,7 +19,7 @@ import java.util.stream.Collectors;
  */
 public final class HotspotDetector {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final ThreadMXBean threadMXBean;
     private final MemoryMXBean memoryMXBean;
     private final List<GarbageCollectorMXBean> gcBeans;
@@ -49,7 +49,7 @@ public final class HotspotDetector {
         this(null, 10_000_000, 10, 100); // 10ms threshold, 10 min samples, 100ms interval
     }
 
-    public HotspotDetector(PluginLogger logger, long hotThresholdNanos, int minSamples, long samplingIntervalMs) {
+    public HotspotDetector(SuiteLogger logger, long hotThresholdNanos, int minSamples, long samplingIntervalMs) {
         this.threadMXBean = ManagementFactory.getThreadMXBean();
         this.memoryMXBean = ManagementFactory.getMemoryMXBean();
         this.gcBeans = ManagementFactory.getGarbageCollectorMXBeans();

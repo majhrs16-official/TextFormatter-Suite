@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Installs suite-owned default resources through the active backend.
@@ -35,7 +35,7 @@ public final class StorageDefaults {
      */
     public static boolean installYaml(StorageService storage, String moduleId, String key,
                                       InputStream yamlSource, String sourceName,
-                                      PluginLogger logger) {
+                                      SuiteLogger logger) {
         ConfigStorage module = storage.module(moduleId);
         if (module.exists(key)) {
             return false;

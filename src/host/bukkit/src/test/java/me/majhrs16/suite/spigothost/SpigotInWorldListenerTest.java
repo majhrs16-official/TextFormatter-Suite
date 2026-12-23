@@ -3,7 +3,7 @@ package me.majhrs16.suite.spigothost;
 import me.majhrs16.suite.api.channel.ChannelRegistry;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.syncbukkit.InWorldHandler;
 
@@ -139,8 +139,8 @@ class SpigotInWorldListenerTest {
         };
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

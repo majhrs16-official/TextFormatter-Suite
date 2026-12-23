@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.host.config.HostPaths;
 import me.majhrs16.suite.storage.StorageBootstrap;
 import me.majhrs16.suite.storage.StorageDefaults;
@@ -44,7 +44,7 @@ public final class DefaultConfigInstaller {
      * @param logger     diagnostic sink
      */
     public static void install(Path dataFolder, Function<String, InputStream> resources,
-                               PluginLogger logger) {
+                               SuiteLogger logger) {
         Objects.requireNonNull(dataFolder, "dataFolder");
         Objects.requireNonNull(resources, "resources");
         Objects.requireNonNull(logger, "logger");
@@ -80,7 +80,7 @@ public final class DefaultConfigInstaller {
 
     private static void installModule(StorageService storage, Path dataFolder,
                                       Function<String, InputStream> resources,
-                                      PluginLogger logger, String resourcePath,
+                                      SuiteLogger logger, String resourcePath,
                                       String moduleId, String key) {
         Path canonical = HostPaths.moduleConfigDir(dataFolder, moduleId)
                 .resolve(key + storage.backend().extension());
@@ -104,7 +104,7 @@ public final class DefaultConfigInstaller {
         }
     }
 
-    private static void install(Function<String, InputStream> resources, PluginLogger logger,
+    private static void install(Function<String, InputStream> resources, SuiteLogger logger,
                                 String resourcePath, Path canonical) {
         if (Files.exists(canonical)) {
             return;

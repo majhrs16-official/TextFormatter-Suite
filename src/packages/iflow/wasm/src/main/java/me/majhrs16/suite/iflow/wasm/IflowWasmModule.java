@@ -9,7 +9,7 @@ import me.majhrs16.suite.api.SemVer;
  * SPI provider for the iFlow Wasm module: provides the {@code iflow-wasm} capability.
  * The iFlow Wasm engine executes WebAssembly policy programs via Chicory runtime.
  */
-public final class IfowWasmModule implements Module {
+public final class IflowWasmModule implements Module {
 
     @Override
     public ModuleDescriptor descriptor() {

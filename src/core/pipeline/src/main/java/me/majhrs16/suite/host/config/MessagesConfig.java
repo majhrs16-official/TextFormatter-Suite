@@ -2,7 +2,7 @@ package me.majhrs16.suite.host.config;
 
 import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.config.ConfigVersionException;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -121,7 +121,7 @@ public final class MessagesConfig {
     }
 
     /** Convenience logger bridge for plugin-side logging of messages.yml keys. */
-    public void log(PluginLogger logger, String key, Object... args) {
+    public void log(SuiteLogger logger, String key, Object... args) {
         logger.info(format(key, args));
     }
 }

@@ -38,7 +38,7 @@ import me.majhrs16.suite.api.iflow.RouteOutcome;
 import me.majhrs16.suite.api.iflow.Router;
 import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
 import me.majhrs16.suite.iflow.config.Iflow32Config;
 import me.majhrs16.suite.iflow.vm.execution.v3.CoreCountConfig;
@@ -140,7 +140,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
     private final ConfigStorage configStorage;
     private final ChannelRegistry channels;
     private final PermissionChecker permissions;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final RateLimiter rateLimiter = new RateLimiter();
     private final Object machineLock = new Object();
     private final ReentrantReadWriteLock lifecycleGate = new ReentrantReadWriteLock();
@@ -171,7 +171,7 @@ public final class Iflow32Router implements Router, AutoCloseable {
                          ConfigStorage configStorage,
                          ChannelRegistry channels,
                          PermissionChecker permissions,
-                         PluginLogger logger) {
+                         SuiteLogger logger) {
         this.configDir = Objects.requireNonNull(configDir, "configDir")
                 .toAbsolutePath().normalize();
         this.configStorage = Objects.requireNonNull(configStorage, "configStorage");

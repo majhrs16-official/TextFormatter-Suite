@@ -24,7 +24,7 @@ import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.message.SoundSpec;
 import me.majhrs16.suite.textformatter.template.MiniEscape;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 import me.majhrs16.suite.api.spi.PlaceholderResolver;
@@ -143,7 +143,7 @@ public class MessageProcessingBenchmark {
         };
 
         // Create mock logger
-        PluginLogger mockLogger = new PluginLogger() {
+        SuiteLogger mockLogger = new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}
@@ -495,7 +495,7 @@ public class MessageProcessingBenchmark {
         Path tempDir = Files.createTempDirectory("benchmark-config");
         Files.createDirectories(tempDir.resolve("config/suite"));
         Files.writeString(tempDir.resolve("config/suite/config.yml"), yaml);
-        ConfigLoader.LoadResult<HostConfig> result = ConfigLoader.loadConfig(tempDir, new PluginLogger() {
+        ConfigLoader.LoadResult<HostConfig> result = ConfigLoader.loadConfig(tempDir, new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

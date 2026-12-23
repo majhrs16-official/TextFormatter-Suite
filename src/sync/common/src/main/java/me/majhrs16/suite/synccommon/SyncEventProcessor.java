@@ -9,7 +9,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.MessageType;
 import me.majhrs16.suite.api.spi.MessageDispatch;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
 
 /**
@@ -26,13 +26,13 @@ public class SyncEventProcessor {
     private final ChannelRegistry channels;
     private final UserLanguageStore languages;
     private final PermissionChecker permissions;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     public SyncEventProcessor(MessageDispatch dispatch,
                               ChannelRegistry channels,
                               UserLanguageStore languages,
                               PermissionChecker permissions,
-                              PluginLogger logger) {
+                              SuiteLogger logger) {
         this.dispatch = Objects.requireNonNull(dispatch, "dispatch");
         this.channels = Objects.requireNonNull(channels, "channels");
         this.languages = Objects.requireNonNull(languages, "languages");

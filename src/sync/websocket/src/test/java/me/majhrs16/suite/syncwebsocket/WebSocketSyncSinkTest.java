@@ -4,9 +4,9 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageType;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncCall;
@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebSocketSyncSinkTest {
 
-    private static final PluginLogger LOGGER = new PluginLogger() {
+    private static final SuiteLogger LOGGER = new SuiteLogger() {
         @Override public void info(String message, Object... args) { }
         @Override public void warn(String message, Object... args) { }
         @Override public void error(String message, Object... args) { }
@@ -205,11 +205,11 @@ class WebSocketSyncSinkTest {
         TestClient client = connect(sink, "/ws/chat");
         AtomicReference<Message> received = new AtomicReference<>();
         sink.setListener(new SyncListener() {
-            @Override public SyncResult onMessage(SyncSink source, Message message) {
+            @Override public SyncResult onMessage(SyncConnector source, Message message) {
                 received.set(message);
                 return new SyncResult.Ok(null);
             }
-            @Override public void onDisconnect(SyncSink source, String reason) { }
+            @Override public void onDisconnect(SyncConnector source, String reason) { }
         });
         try {
             Message outbound = message("inbound");
@@ -226,10 +226,10 @@ class WebSocketSyncSinkTest {
             assertEquals(outbound.id(), received.get().origin().remoteMessageId());
 
             sink.setListener(new SyncListener() {
-                @Override public SyncResult onMessage(SyncSink source, Message message) {
+                @Override public SyncResult onMessage(SyncConnector source, Message message) {
                     return new SyncResult.HostFailure("local backend absent");
                 }
-                @Override public void onDisconnect(SyncSink source, String reason) { }
+                @Override public void onDisconnect(SyncConnector source, String reason) { }
             });
             client.send(frame.toString());
             String rejection = client.messages.poll(5, TimeUnit.SECONDS);

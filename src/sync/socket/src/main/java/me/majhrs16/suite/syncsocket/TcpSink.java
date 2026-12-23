@@ -3,7 +3,7 @@ package me.majhrs16.suite.syncsocket;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * listener accepts TCP connections without sending a message, and rebind the
  * inbound listener in place.</p>
  */
-public final class TcpSink implements SyncSink {
+public final class TcpSink implements SyncConnector {
 
     private static final int SOCKET_TIMEOUT_MS = 30000; // 30 seconds
     private static final int PROBE_TIMEOUT_MS = 4000;
@@ -103,7 +103,7 @@ public final class TcpSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

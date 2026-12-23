@@ -5,7 +5,7 @@ import me.majhrs16.suite.api.discord.DiscordListener;
 import me.majhrs16.suite.api.discord.DiscordOperation;
 import me.majhrs16.suite.api.discord.DiscordResult;
 import me.majhrs16.suite.api.discord.DiscordSettings;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.transport.Transport;
 import me.majhrs16.suite.transport.TransportException;
 
@@ -44,21 +44,21 @@ public final class JdkDiscordConnection implements DiscordConnection {
     private final long channelId;
     private final int intents;
     private final Transport transport;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private volatile DiscordListener listener;
     private volatile JdkDiscordGateway gateway;
     private volatile Thread gatewayThread;
     private volatile boolean closed;
 
-    public JdkDiscordConnection(DiscordSettings settings, PluginLogger logger,
+    public JdkDiscordConnection(DiscordSettings settings, SuiteLogger logger,
                                 Transport transport) {
         this(API_BASE, DEFAULT_GATEWAY, settings.token(), settings.channelId(),
                 INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT, transport, logger);
     }
 
     JdkDiscordConnection(String apiBase, String gatewayUrl, String token, long channelId,
-                         int intents, Transport transport, PluginLogger logger) {
+                         int intents, Transport transport, SuiteLogger logger) {
         this.apiBase = Objects.requireNonNull(apiBase, "apiBase");
         this.gatewayUrl = Objects.requireNonNull(gatewayUrl, "gatewayUrl");
         String tokenValue = Objects.requireNonNull(token, "token");

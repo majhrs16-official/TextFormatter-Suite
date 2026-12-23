@@ -35,7 +35,7 @@ class SyncTelegramModuleTest {
     void providesSyncSinkWithoutRequiringTheBus() {
         ModuleDescriptor descriptor = new SyncTelegramModule().descriptor();
         assertTrue(descriptor.provides().contains(
-            Capability.of("sync-sink", SemVer.of(1, 0, 0))));
+            Capability.of("sync-connector", SemVer.of(1, 0, 0))));
         assertTrue(descriptor.requires().isEmpty());
     }
 

@@ -22,8 +22,8 @@ public interface SyncListener {
      * @param message inbound message including its {@link Message#origin()}
      * @return explicit ingress outcome, never {@code null}
      */
-    SyncResult onMessage(SyncSink sink, Message message);
+    SyncResult onMessage(SyncConnector sink, Message message);
 
     /** The remote connection dropped; {@code reason} may be null. */
-    void onDisconnect(SyncSink sink, String reason);
+    void onDisconnect(SyncConnector sink, String reason);
 }

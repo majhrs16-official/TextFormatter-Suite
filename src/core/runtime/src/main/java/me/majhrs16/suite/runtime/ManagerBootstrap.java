@@ -1,6 +1,6 @@
 package me.majhrs16.suite.runtime;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.FileEntry;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.PackageEntry;
@@ -52,7 +52,7 @@ public final class ManagerBootstrap {
      * @return loaded manager plus its isolated class loader
      * @throws IOException when the selected manager fails verification/loading
      */
-    public static Loaded load(Path managerDir, PluginLogger logger,
+    public static Loaded load(Path managerDir, SuiteLogger logger,
                               String platform, String arch, String os,
                               int javaVersion) throws IOException {
         Path normalizedManagerDir = managerDir.toAbsolutePath().normalize();
@@ -86,7 +86,7 @@ public final class ManagerBootstrap {
     }
 
     private static Loaded loadInstalled(Path managerDir, List<PackageEntry> entries,
-                                        PluginLogger logger, String platform, String arch,
+                                        SuiteLogger logger, String platform, String arch,
                                         String os, int javaVersion) throws IOException {
         requireCompleteManagerSet(entries);
         Path installRoot = managerDir.getParent();
@@ -149,7 +149,7 @@ public final class ManagerBootstrap {
         }
     }
 
-    private static Loaded loadSeed(Path managerDir, PluginLogger logger,
+    private static Loaded loadSeed(Path managerDir, SuiteLogger logger,
                                    String platform, String arch, String os,
                                    int javaVersion) throws IOException {
         Map<String, String> checksums = readSeedChecksums();
@@ -223,7 +223,7 @@ public final class ManagerBootstrap {
     }
 
     private static Loaded createLoaded(String source, List<Path> jars, Path managerDir,
-                                       PluginLogger logger, String platform, String arch,
+                                       SuiteLogger logger, String platform, String arch,
                                        String os, int javaVersion)
             throws IOException {
         URL[] urls = new URL[jars.size()];

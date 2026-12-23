@@ -1,6 +1,6 @@
 package me.majhrs16.suite.performance.optimization;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import java.lang.ref.WeakReference;
 import java.lang.ref.ReferenceQueue;
@@ -19,7 +19,7 @@ import java.util.function.Supplier;
  */
 public final class MemoryOptimizer {
 
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final long maxHeapBytes;
     private final double targetHeapUsagePercent;
     private final double criticalThreshold = 0.85; // 85%
@@ -48,7 +48,7 @@ public final class MemoryOptimizer {
         this(null, Runtime.getRuntime().maxMemory(), 0.75);
     }
 
-    public MemoryOptimizer(PluginLogger logger, long maxHeapBytes, double targetHeapUsagePercent) {
+    public MemoryOptimizer(SuiteLogger logger, long maxHeapBytes, double targetHeapUsagePercent) {
         this.logger = logger;
         this.maxHeapBytes = maxHeapBytes;
         this.targetHeapUsagePercent = Math.max(0.5, Math.min(0.9, targetHeapUsagePercent));

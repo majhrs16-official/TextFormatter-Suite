@@ -12,7 +12,7 @@ import me.majhrs16.suite.api.pipeline.PipelineScope;
 import me.majhrs16.suite.api.pipeline.PipelineStage;
 import me.majhrs16.suite.api.pipeline.StageResult;
 import me.majhrs16.suite.api.spi.SyncBus;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
 
@@ -243,7 +243,7 @@ public final class SyncStage implements PipelineStage {
 
     private Set<String> localBackends() {
         Set<String> local = new LinkedHashSet<>();
-        for (SyncSink sink : bus.sinks()) {
+        for (SyncConnector sink : bus.sinks()) {
             if (sink.localDelivery()) {
                 local.add(sink.name());
             }

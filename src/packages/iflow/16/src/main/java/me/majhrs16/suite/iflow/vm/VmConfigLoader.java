@@ -1,6 +1,6 @@
 package me.majhrs16.suite.iflow.vm;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.vm.isa.ProgramImage;
 import me.majhrs16.suite.iflow.vm.isa.ProgramImageParser;
 
@@ -22,7 +22,7 @@ public final class VmConfigLoader {
      * Loads a VM program from the config directory.
      * Tries to load policy.flow first, falls back to pass-through program.
      */
-    public static ProgramImage loadProgram(Path configDir, PluginLogger logger) {
+    public static ProgramImage loadProgram(Path configDir, SuiteLogger logger) {
         Path nativeProg = configDir.resolve("policy.flow");
         if (Files.exists(nativeProg)) {
             try {
@@ -41,7 +41,7 @@ public final class VmConfigLoader {
         return PassThroughProgram.INSTANCE;
     }
 
-    private static ProgramImage loadNativeProgram(Path path, PluginLogger logger) throws IOException {
+    private static ProgramImage loadNativeProgram(Path path, SuiteLogger logger) throws IOException {
         byte[] data = Files.readAllBytes(path);
         // Parse the real .flow binary: the parser validates the format/ISA/ABI
         // versions, the section bounds against the memory map, and the SHA-256

@@ -1,6 +1,6 @@
 package me.majhrs16.suite.manager.apt;
 
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.RepositoryConfig;
 import me.majhrs16.suite.manager.spi.RepositoryUrlPolicy;
@@ -39,7 +39,7 @@ public final class RepositoryManager {
     private final Path listsDir;
     private final OkHttpClient httpClient;
     private final Gson gson;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     private final Map<String, List<ManifestParser.RemoteIndexEntry>> cachedIndexes = new ConcurrentHashMap<>();
 
@@ -48,7 +48,7 @@ public final class RepositoryManager {
     /** Absolute ceiling for a package, independent of index metadata. */
     static final long MAX_PACKAGE_BYTES = 512L * 1024 * 1024;
 
-    public RepositoryManager(LocalPackageDatabase database, List<RepositoryConfig> repositories, PluginLogger logger) {
+    public RepositoryManager(LocalPackageDatabase database, List<RepositoryConfig> repositories, SuiteLogger logger) {
         this.database = database;
         this.repositories = repositories;
         this.listsDir = database.getListsDir();

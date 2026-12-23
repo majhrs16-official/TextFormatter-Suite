@@ -7,7 +7,7 @@ import me.majhrs16.suite.api.message.Direction;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -77,7 +77,7 @@ class RecipientResolverTest {
         @Override public Actor console() { return Actor.console("Server", Language.EN); }
     }
 
-    private static final class NoopLogger implements PluginLogger {
+    private static final class NoopLogger implements SuiteLogger {
         @Override public void info(String message, Object... args) {}
         @Override public void warn(String message, Object... args) {}
         @Override public void error(String message, Object... args) {}

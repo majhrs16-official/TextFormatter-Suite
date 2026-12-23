@@ -11,7 +11,7 @@ import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageService;
 import me.majhrs16.suite.api.spi.MessageDispatch;
 import me.majhrs16.suite.api.spi.SyncBus;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.velocity.VelocityBackendTransport;
 import me.majhrs16.suite.api.velocity.VelocityWorldDirectory;
 import me.majhrs16.suite.syncvelocity.VelocityClientConfig;
@@ -40,7 +40,7 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
             .version(SemVer.of(1, 0, 0))
             .contractVersion(SemVer.of(1, 0, 0))
             .jvmRange(17, 0)
-            .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+            .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
             .build();
     }
 
@@ -86,7 +86,7 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
             created = new VelocityClientEngine(transport, directory, dispatch, config,
                 secret, System::currentTimeMillis, context.logger(),
                 () -> localBackends(context.services()));
-            context.services().register(SyncSink.class, created);
+            context.services().register(SyncConnector.class, created);
             context.services().register(VelocityClientEngine.class, created);
             context.services().register(VelocityMetrics.class, created.metrics());
             context.resources().onRelease(created::close);
@@ -119,8 +119,8 @@ public final class SyncVelocityClientActivator implements ModuleActivator {
             return Set.of();
         }
         return bus.sinks().stream()
-            .filter(SyncSink::localDelivery)
-            .map(SyncSink::name)
+            .filter(SyncConnector::localDelivery)
+            .map(SyncConnector::name)
             .collect(Collectors.toUnmodifiableSet());
     }
 }

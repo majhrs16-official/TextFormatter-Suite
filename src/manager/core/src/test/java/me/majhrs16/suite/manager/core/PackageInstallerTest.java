@@ -5,7 +5,7 @@ import me.majhrs16.suite.manager.spi.ManifestParser;
 import me.majhrs16.suite.manager.spi.PackageEntry;
 import me.majhrs16.suite.manager.spi.PackageType;
 import me.majhrs16.suite.manager.core.PackageInstaller.InstallException;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,8 +22,8 @@ class PackageInstallerTest {
     @TempDir
     Path tempDir;
 
-    private PluginLogger createLogger() {
-        return new PluginLogger() {
+    private SuiteLogger createLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) { System.out.println("[INFO] " + String.format(m, a)); }
             @Override public void warn(String m, Object... a) { System.out.println("[WARN] " + String.format(m, a)); }
             @Override public void error(String m, Object... a) { System.err.println("[ERROR] " + String.format(m, a)); }

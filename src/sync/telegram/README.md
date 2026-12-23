@@ -1,6 +1,6 @@
 # sync-telegram — Telegram Sync Sink
 
-> **Purpose**: Implements `SyncSink` SPI for Telegram Bot API. Sends formatted messages to Telegram chats.
+> **Purpose**: Implements `SyncConnector` SPI for Telegram Bot API. Sends formatted messages to Telegram chats.
 
 ---
 
@@ -30,7 +30,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `SyncSink`, `SyncBus`, `Message` SPIs |
+| `core-api` | Compile | `SyncConnector`, `SyncBus`, `Message` SPIs |
 | `sync-common` | Compile | `TelegramConfig` YAML reader (`DEPENDENCY` package) |
 | `transport` | Compile | `HttpTransport` for API calls (`DEPENDENCY` package) |
 | `org.json` | Compile | JSON payload handling |
@@ -51,17 +51,17 @@
 
 | Component | Role |
 |-----------|------|
-| `TelegramSink` | `SyncSink` impl: publishes the LCM plus eleven native actions, posts `sendMessage`, long-polls `getUpdates` |
+| `TelegramSink` | `SyncConnector` impl: publishes the LCM plus eleven native actions, posts `sendMessage`, long-polls `getUpdates` |
 | `TelegramApi` | Bot API client over the neutral `Transport`; parses `ok`/`error_code` bodies and zeroes the token buffer on close |
 | `SyncTelegramActivator` | Reads `config.yml`, registers the sink with the bus and unregisters it on stop |
-| `SyncTelegramModule` | Legacy kernel descriptor publishing the `sync-sink` capability |
+| `SyncTelegramModule` | Legacy kernel descriptor publishing the `sync-connector` capability |
 
 ---
 
 ## 6. Data Flow
 
 ```text
-SyncSink.send(message)                 SyncSink.invoke(SyncCall)
+SyncConnector.send(message)                 SyncConnector.invoke(SyncCall)
          ↓                                      ↓
 TelegramSink: {chat_id, text}          TelegramSink: native params
          ↓                                      ↓
@@ -112,7 +112,7 @@ checks that the running bus is empty.
 ## 9. Exploration Path
 
 ```
-1. TelegramSink.java            → SyncSink implementation
+1. TelegramSink.java            → SyncConnector implementation
 2. SyncTelegramActivator.java   → Package lifecycle and bus registration
 3. transport/HttpTransport.java → HTTP client used
 ```
@@ -121,7 +121,7 @@ checks that the running bus is empty.
 
 ## 10. Related Modules
 
-- [core-api](../../core/api/README.md) — `SyncSink`, `SyncBus`, `Message` SPIs
+- [core-api](../../core/api/README.md) — `SyncConnector`, `SyncBus`, `Message` SPIs
 - [sync-common](../common/README.md) — YAML reader and config paths (`DEPENDENCY`)
 - [sync-bus](../bus/README.md) — Fan-out bus that owns the sink
 - [transport](../../core/transport/README.md) — `HttpTransport`

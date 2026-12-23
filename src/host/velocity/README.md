@@ -28,7 +28,7 @@
   - `VelocityPlaceholderResolver` — sin PlaceholderAPI en proxy; devuelve el
     texto sin cambios y declara `available() == false`.
 - **Bootstrap** — registra `ChatDelivery`, `ActorDirectory`, `PermissionChecker`,
-  `UserLanguageStore`, `PlaceholderResolver`, `PluginLogger`, `PlatformHandle` y
+  `UserLanguageStore`, `PlaceholderResolver`, `SuiteLogger`, `PlatformHandle` y
   `VelocityProxyTransport` antes de `runtime.start()`; después registra la raíz
   de comandos neutral.
 - **Configuración** — `DefaultConfigInstaller` instala los defaults base de

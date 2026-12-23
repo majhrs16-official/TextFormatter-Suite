@@ -4,7 +4,7 @@ import java.nio.file.Path;
 
 import me.majhrs16.suite.api.command.CommandRegistry;
 import me.majhrs16.suite.api.config.ConfigRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 /**
  * Module-scoped view of the runtime.
@@ -30,7 +30,7 @@ public interface ModuleContext extends AutoCloseable {
     Path configDir();
 
     /** @return a logger prefixed with the module id. */
-    PluginLogger logger();
+    SuiteLogger logger();
 
     /** @return the service registry scoped to this module. */
     ServiceRegistry services();

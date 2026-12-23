@@ -31,7 +31,7 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleDeactivatedEvent;
 import me.majhrs16.suite.api.runtime.ModuleState;
 import me.majhrs16.suite.api.runtime.PlatformInfo;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.kernel.Environment;
 import me.majhrs16.suite.kernel.ModuleGraph;
 import me.majhrs16.suite.kernel.ResolutionResult;
@@ -62,7 +62,7 @@ public final class ModuleHost implements AutoCloseable {
     private final Path packagesDir;
     private final Path configRoot;
     private final PlatformInfo platform;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final Environment environment;
     private final RuntimeServiceRegistry services;
     private final RuntimeEventBus events;
@@ -82,7 +82,7 @@ public final class ModuleHost implements AutoCloseable {
      * @param platform    neutral platform information exposed to modules
      * @param logger      runtime logger
      */
-    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, PluginLogger logger) {
+    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, SuiteLogger logger) {
         this(libraryRoot, configRoot, platform, logger, null);
     }
 
@@ -93,7 +93,7 @@ public final class ModuleHost implements AutoCloseable {
      * @param logger      runtime logger
      * @param stateStore  optional transient store for runtime states
      */
-    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, PluginLogger logger,
+    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, SuiteLogger logger,
                       RuntimeStateStore stateStore) {
         this(libraryRoot, configRoot, platform, logger, stateStore,
                 new RuntimeCommandRegistry(CommandRoot.suite(), logger),
@@ -109,7 +109,7 @@ public final class ModuleHost implements AutoCloseable {
      * @param commands    runtime-wide command registry
      * @param configs     runtime-wide configuration registry
      */
-    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, PluginLogger logger,
+    public ModuleHost(Path libraryRoot, Path configRoot, PlatformInfo platform, SuiteLogger logger,
                       RuntimeStateStore stateStore, RuntimeCommandRegistry commands,
                       RuntimeConfigRegistry configs) {
         this.packagesDir = Objects.requireNonNull(libraryRoot, "libraryRoot").resolve("packages");
@@ -571,7 +571,7 @@ public final class ModuleHost implements AutoCloseable {
             knownDescriptors.put(moduleId, descriptor);
             Path configDir = configRoot.resolve(moduleId);
             Files.createDirectories(configDir);
-            PluginLogger moduleLogger = new PrefixedLogger(logger, moduleId);
+            SuiteLogger moduleLogger = new PrefixedLogger(logger, moduleId);
             DefaultModuleContext context = new DefaultModuleContext(
                     moduleId, configDir, moduleLogger, services, events, scheduler,
                     commands, configs, platform, () -> closing);
@@ -917,12 +917,12 @@ public final class ModuleHost implements AutoCloseable {
         }
     }
 
-    private static final class PrefixedLogger implements PluginLogger {
+    private static final class PrefixedLogger implements SuiteLogger {
 
-        private final PluginLogger delegate;
+        private final SuiteLogger delegate;
         private final String prefix;
 
-        private PrefixedLogger(PluginLogger delegate, String moduleId) {
+        private PrefixedLogger(SuiteLogger delegate, String moduleId) {
             this.delegate = delegate;
             this.prefix = "[" + moduleId + "] ";
         }

@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.ModuleDescriptor;
 import me.majhrs16.suite.api.SemVer;
 
 /**
- * SPI provider for the WebSocket sync module: provides the {@code sync-sink}
+ * SPI provider for the WebSocket sync module: provides the {@code sync-connector}
  * capability with WebSocket support for real-time synchronization.
  */
 public final class SyncWebSocketModule implements Module {
@@ -17,7 +17,7 @@ public final class SyncWebSocketModule implements Module {
             .version(SemVer.of(1, 0, 0))
             .contractVersion(SemVer.of(1, 0, 0))
             .jvmRange(17, 0)
-            .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+            .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
             .provide(Capability.of("websocket-server", SemVer.of(1, 0, 0)))
             .build();
     }

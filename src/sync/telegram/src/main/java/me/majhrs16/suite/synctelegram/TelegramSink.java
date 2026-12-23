@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.message.MessageOrigin;
 import me.majhrs16.suite.api.spi.SyncListener;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.api.sync.ActionKind;
 import me.majhrs16.suite.api.sync.Principal;
 import me.majhrs16.suite.api.sync.SyncActionSpec;
@@ -40,7 +40,7 @@ import java.util.UUID;
  * {@link Principal.Program}; {@link Principal.Official} only reaches the
  * LCM. Every Telegram failure is mapped to an explicit {@link SyncResult}.</p>
  */
-public final class TelegramSink implements SyncSink {
+public final class TelegramSink implements SyncConnector {
 
     private static final String CHAT_TITLE_SET = "chat.title.set";
     private static final String CHAT_DESCRIPTION_SET = "chat.description.set";
@@ -85,7 +85,7 @@ public final class TelegramSink implements SyncSink {
     public SyncResult invoke(SyncCall call) {
         Objects.requireNonNull(call, "call");
         if (!name().equals(call.backend()) || !NATIVE_ACTIONS.contains(call.action())) {
-            return SyncSink.super.invoke(call);
+            return SyncConnector.super.invoke(call);
         }
         if (call.principal() instanceof Principal.Official) {
             return new SyncResult.Denied(

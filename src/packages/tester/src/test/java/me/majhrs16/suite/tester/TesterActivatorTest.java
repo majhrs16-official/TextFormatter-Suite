@@ -7,7 +7,7 @@ import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TestProbe;
 import me.majhrs16.suite.api.spi.TestRunnerFactory;
 
@@ -69,7 +69,7 @@ class TesterActivatorTest {
     private record FakeContext(Path configDir, ServiceRegistry services) implements ModuleContext {
 
         @Override public String moduleId() { return "tester"; }
-        @Override public PluginLogger logger() { return noopLogger(); }
+        @Override public SuiteLogger logger() { return noopLogger(); }
         @Override public EventBus events() { throw new UnsupportedOperationException(); }
         @Override public Scheduler scheduler() { throw new UnsupportedOperationException(); }
         @Override public ResourceTracker resources() { throw new UnsupportedOperationException(); }
@@ -77,8 +77,8 @@ class TesterActivatorTest {
         @Override public void close() { }
     }
 
-    private static PluginLogger noopLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger noopLogger() {
+        return new SuiteLogger() {
             @Override public void info(String message, Object... args) { }
             @Override public void warn(String message, Object... args) { }
             @Override public void error(String message, Object... args) { }

@@ -355,7 +355,7 @@ public interface ModuleActivator {
 public interface ModuleContext extends AutoCloseable {
     String moduleId();
     Path configDir();
-    PluginLogger logger();
+    SuiteLogger logger();
     ServiceRegistry services();
     EventBus events();
     Scheduler scheduler();

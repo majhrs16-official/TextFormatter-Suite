@@ -1,7 +1,7 @@
 package me.majhrs16.suite.host;
 
 import me.majhrs16.suite.api.message.Language;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.textformatter.TextFormatters;
 import me.majhrs16.suite.textformatter.template.Template;
 import me.majhrs16.suite.textformatter.template.TemplateContext;
@@ -26,8 +26,8 @@ class CrossLanguageGoldenTest {
     private static final PlainTextComponentSerializer PLAIN =
         PlainTextComponentSerializer.plainText();
 
-    private me.majhrs16.suite.api.spi.PluginLogger quietLogger() {
-        return new me.majhrs16.suite.api.spi.PluginLogger() {
+    private me.majhrs16.suite.api.spi.SuiteLogger quietLogger() {
+        return new me.majhrs16.suite.api.spi.SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

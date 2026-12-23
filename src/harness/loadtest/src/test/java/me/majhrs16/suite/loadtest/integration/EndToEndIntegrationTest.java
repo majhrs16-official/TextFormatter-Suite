@@ -20,7 +20,7 @@ import me.majhrs16.suite.iflow.vm.engine.VmPolicyEngine;
 import me.majhrs16.suite.iflow.vm.isa.Opcode;
 import me.majhrs16.suite.iflow.vm.isa.ProgramImage;
 import me.majhrs16.suite.host.config.HostConfig;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 import me.majhrs16.suite.api.spi.Translator;
 import me.majhrs16.suite.api.spi.TranslatorManager;
@@ -61,7 +61,7 @@ class EndToEndIntegrationTest {
 
     private static HostFixture.Pipeline host;
     private static ChannelRegistry channels;
-    private static PluginLogger logger;
+    private static SuiteLogger logger;
     private static Path tempDir;
 
     @BeforeAll
@@ -70,7 +70,7 @@ class EndToEndIntegrationTest {
         createDefaultConfigs(tempDir);
 
         // Create mock logger
-        logger = new PluginLogger() {
+        logger = new SuiteLogger() {
             @Override public void info(String m, Object... a) { System.out.println("[INFO] " + String.format(m, a)); }
             @Override public void warn(String m, Object... a) { System.out.println("[WARN] " + String.format(m, a)); }
             @Override public void error(String m, Object... a) { System.err.println("[ERROR] " + String.format(m, a)); }

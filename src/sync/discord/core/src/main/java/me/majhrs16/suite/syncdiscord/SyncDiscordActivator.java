@@ -11,9 +11,9 @@ import me.majhrs16.suite.api.runtime.ModuleActivator;
 import me.majhrs16.suite.api.runtime.ModuleContext;
 import me.majhrs16.suite.api.runtime.ModuleDeactivatedEvent;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.SyncBus;
-import me.majhrs16.suite.api.spi.SyncSink;
+import me.majhrs16.suite.api.spi.SyncConnector;
 import me.majhrs16.suite.storage.ConfigStorage;
 import me.majhrs16.suite.storage.StorageService;
 
@@ -25,7 +25,7 @@ import java.util.List;
  * <p>The package activates even when no transport adapter is installed yet:
  * it subscribes to module lifecycle events and attaches the sink as soon as a
  * {@link DiscordConnectionFactory} appears. The attached sink is published as
- * a {@link SyncSink} service so the {@code sync-bus} can discover it; when a
+ * a {@link SyncConnector} service so the {@code sync-bus} can discover it; when a
  * bus is already present the activator also registers it directly, because the
  * bus may have processed the adapter's activation event before this listener
  * ran. When the selected adapter is deactivated, the sink is unregistered so
@@ -39,10 +39,10 @@ public final class SyncDiscordActivator implements ModuleActivator {
     private SyncBus bus;
     private ServiceRegistry services;
     private EventBus events;
-    private PluginLogger logger;
+    private SuiteLogger logger;
     private DiscordConfig config;
     private DiscordConnectionFactory factory;
-    private SyncSink sink;
+    private SyncConnector sink;
     private ServiceRegistry.Registration sinkRegistration;
     private EventBus.Subscription activatedSubscription;
     private EventBus.Subscription deactivatedSubscription;
@@ -53,7 +53,7 @@ public final class SyncDiscordActivator implements ModuleActivator {
                 .version(SemVer.of(1, 0, 0))
                 .contractVersion(SemVer.of(1, 0, 0))
                 .jvmRange(17, 0)
-                .provide(Capability.of("sync-sink", SemVer.of(1, 0, 0)))
+                .provide(Capability.of("sync-connector", SemVer.of(1, 0, 0)))
                 .build();
     }
 
@@ -120,7 +120,7 @@ public final class SyncDiscordActivator implements ModuleActivator {
                 selected,
                 new DiscordSettings(config.token(), config.channelId()),
                 logger);
-        ServiceRegistry.Registration registration = services.register(SyncSink.class, created);
+        ServiceRegistry.Registration registration = services.register(SyncConnector.class, created);
         try {
             registerWithBus(created);
         } catch (RuntimeException failure) {
@@ -134,7 +134,7 @@ public final class SyncDiscordActivator implements ModuleActivator {
         logger.info("Discord sync sink registered with adapter " + selected.name());
     }
 
-    private void registerWithBus(SyncSink created) {
+    private void registerWithBus(SyncConnector created) {
         if (bus == null || bus.sinkNames().contains(created.name())) {
             return;
         }

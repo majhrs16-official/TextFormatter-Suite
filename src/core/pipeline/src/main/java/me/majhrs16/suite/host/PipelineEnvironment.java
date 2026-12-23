@@ -6,7 +6,7 @@ import me.majhrs16.suite.api.pipeline.OutputPlan;
 import me.majhrs16.suite.api.pipeline.PipelineServices;
 import me.majhrs16.suite.api.pipeline.PipelineSettings;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TranslationService;
 
 import java.util.Objects;
@@ -29,7 +29,7 @@ public record PipelineEnvironment(
         PipelineSettings settings,
         PipelineServices services,
         OutputPlan outputs,
-        PluginLogger logger,
+        SuiteLogger logger,
         boolean parallel
 ) {
 

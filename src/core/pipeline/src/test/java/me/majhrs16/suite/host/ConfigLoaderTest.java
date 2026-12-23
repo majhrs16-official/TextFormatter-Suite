@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.config.ConfigVersion;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.pipeline.OutputPlan;
 import me.majhrs16.suite.api.pipeline.ParallelMode;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.host.config.ConfigLoader;
 import me.majhrs16.suite.host.config.HostConfig;
 import me.majhrs16.suite.storage.DefaultStorageService;
@@ -30,8 +30,8 @@ class ConfigLoaderTest {
     @TempDir
     Path dir;
 
-    private static PluginLogger quietLogger() {
-        return new PluginLogger() {
+    private static SuiteLogger quietLogger() {
+        return new SuiteLogger() {
             @Override public void info(String m, Object... a) {}
             @Override public void warn(String m, Object... a) {}
             @Override public void error(String m, Object... a) {}

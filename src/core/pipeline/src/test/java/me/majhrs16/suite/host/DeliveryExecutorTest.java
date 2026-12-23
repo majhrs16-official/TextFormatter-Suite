@@ -11,7 +11,7 @@ import me.majhrs16.suite.api.pipeline.DeliverySummary;
 import me.majhrs16.suite.api.pipeline.DeliveryUnit;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.render.ComponentRenderedOutput;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import net.kyori.adventure.text.Component;
 import org.junit.jupiter.api.Test;
 
@@ -152,7 +152,7 @@ class DeliveryExecutorTest {
         }
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override public void info(String message, Object... args) { }

@@ -43,7 +43,7 @@ import me.majhrs16.suite.api.runtime.ResourceTracker;
 import me.majhrs16.suite.api.runtime.Scheduler;
 import me.majhrs16.suite.api.runtime.ServiceRegistry;
 import me.majhrs16.suite.api.spi.ActorDirectory;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.iflow.Iflow16Activator;
 import me.majhrs16.suite.iflow.Iflow32Activator;
 import me.majhrs16.suite.iflow.hub.IflowActivator;
@@ -255,7 +255,7 @@ class Iflow32PipelineAcceptanceTest {
 
         @Override public String moduleId() { return moduleId; }
         @Override public Path configDir() { return configDir; }
-        @Override public PluginLogger logger() { return NoopLogger.INSTANCE; }
+        @Override public SuiteLogger logger() { return NoopLogger.INSTANCE; }
         @Override public ServiceRegistry services() { return services; }
         @Override public EventBus events() { return events; }
         @Override public Scheduler scheduler() {
@@ -271,7 +271,7 @@ class Iflow32PipelineAcceptanceTest {
         }
     }
 
-    private enum NoopLogger implements PluginLogger {
+    private enum NoopLogger implements SuiteLogger {
         INSTANCE;
 
         @Override public void info(String message, Object... args) { }

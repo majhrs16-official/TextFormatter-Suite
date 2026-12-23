@@ -4,7 +4,7 @@ import me.majhrs16.suite.api.message.Actor;
 import me.majhrs16.suite.api.message.Language;
 import me.majhrs16.suite.api.spi.ActorDirectory;
 import me.majhrs16.suite.api.spi.DispatchOutcome;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.api.spi.TestProbe;
 import me.majhrs16.suite.api.spi.TestRunner;
 import me.majhrs16.suite.api.spi.UserLanguageStore;
@@ -42,7 +42,7 @@ public final class TestService implements TestRunner {
     private final TestProbe probe;
     private final ActorDirectory actorDirectory;
     private final UserLanguageStore languageStore;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     // Test state
     private final AtomicInteger messagesSent = new AtomicInteger(0);
@@ -53,7 +53,7 @@ public final class TestService implements TestRunner {
     public TestService(TestProbe probe,
                        ActorDirectory actorDirectory,
                        UserLanguageStore languageStore,
-                       PluginLogger logger) {
+                       SuiteLogger logger) {
         this.probe = probe;
         this.actorDirectory = actorDirectory;
         this.languageStore = languageStore;

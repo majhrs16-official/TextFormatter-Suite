@@ -14,7 +14,7 @@ import me.majhrs16.suite.api.pipeline.RenderedOutput;
 import me.majhrs16.suite.api.render.ChatDelivery;
 import me.majhrs16.suite.api.render.ComponentRenderedOutput;
 import me.majhrs16.suite.api.spi.LocalDelivery;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 
 import net.kyori.adventure.text.Component;
 
@@ -40,14 +40,14 @@ public final class DeliveryExecutor implements LocalDelivery, AutoCloseable {
     private final ChatDelivery delivery;
     private final Optional<ChannelRegistry> channels;
     private final boolean soundEnabled;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
     private final ScheduledExecutorService sleepScheduler;
     private final BoundedRateLimitQueue rateLimitQueue;
 
     public DeliveryExecutor(ChatDelivery delivery,
                             ChannelRegistry channels,
                             boolean soundEnabled,
-                            PluginLogger logger) {
+                            SuiteLogger logger) {
         this(delivery, channels, soundEnabled, logger,
                 BoundedRateLimitQueue.DEFAULT_CAPACITY);
     }
@@ -55,7 +55,7 @@ public final class DeliveryExecutor implements LocalDelivery, AutoCloseable {
     public DeliveryExecutor(ChatDelivery delivery,
                             ChannelRegistry channels,
                             boolean soundEnabled,
-                            PluginLogger logger,
+                            SuiteLogger logger,
                             int rateLimitQueueCapacity) {
         this.delivery = Objects.requireNonNull(delivery, "delivery");
         this.channels = Optional.ofNullable(channels);

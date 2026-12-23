@@ -1,7 +1,7 @@
 package me.majhrs16.suite.manager.apt;
 
 import me.majhrs16.suite.api.runtime.ModuleState;
-import me.majhrs16.suite.api.spi.PluginLogger;
+import me.majhrs16.suite.api.spi.SuiteLogger;
 import me.majhrs16.suite.manager.core.LocalPackageDatabase;
 import me.majhrs16.suite.manager.core.PackageInstaller;
 import me.majhrs16.suite.manager.spi.InstallResult;
@@ -30,10 +30,10 @@ public final class AptInstaller {
     private final DependencyResolver resolver;
     private final PackageInstaller installer;
     private final PackageCache cache;
-    private final PluginLogger logger;
+    private final SuiteLogger logger;
 
     public AptInstaller(DependencyResolver resolver, PackageInstaller installer,
-                        LocalPackageDatabase database, PluginLogger logger) {
+                        LocalPackageDatabase database, SuiteLogger logger) {
         this.resolver = resolver;
         this.installer = installer;
         this.logger = logger;

@@ -1,6 +1,6 @@
 # sync-http — HTTP Webhook Sync Sink
 
-> **Purpose**: Implements `SyncSink` SPI from `core-api` for HTTP webhook synchronization (outbound webhooks + inbound REST endpoint). Uses the JDK `HttpClient` for outbound calls and `transport.MessageCodec` for the wire format.
+> **Purpose**: Implements `SyncConnector` SPI from `core-api` for HTTP webhook synchronization (outbound webhooks + inbound REST endpoint). Uses the JDK `HttpClient` for outbound calls and `transport.MessageCodec` for the wire format.
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 1. Responsibilities (All Sync Modules)
 
-- **Implement `SyncSink`** — `send(message) → void`, `start()`, `stop()`
+- **Implement `SyncConnector`** — `send(message) → void`, `start()`, `stop()`
 - **Publish the action surface** — `surface()` returns the LCM plus the native actions the backend can actually execute; `invoke()` executes them or returns an explicit `SyncResult`
 - **Implement `SyncListener`** (optional) — inbound messages for the bus
 - **Package registration** — `SyncXxxActivator` resolves `SyncBus` from the service registry and registers its sink
@@ -41,7 +41,7 @@
 
 | Dependency | Type | Reason |
 |------------|------|--------|
-| `core-api` | Compile | `SyncSink`, `SyncBus`, `SyncListener`, `Message` SPIs |
+| `core-api` | Compile | `SyncConnector`, `SyncBus`, `SyncListener`, `Message` SPIs |
 | `sync-common` | Compile | YAML reader and config paths (`DEPENDENCY` package) |
 | `transport` | Compile | `HttpTransport`, `MessageCodec` (most modules) |
 | `org.json` | Compile | JSON payload handling |
@@ -68,10 +68,10 @@
 ### sync-http
 | Component | Role |
 |-----------|------|
-| `HttpSink` | Implements `SyncSink`: send JSON to the webhook, expose the inbound endpoint, publish the LCM plus `webhook.send`/`endpoint.info` and execute them |
+| `HttpSink` | Implements `SyncConnector`: send JSON to the webhook, expose the inbound endpoint, publish the LCM plus `webhook.send`/`endpoint.info` and execute them |
 | `HttpConfig` | Reads `config/sync-http/config.yml` |
 | `SyncHttpActivator` | Registers/unregisters `HttpSink` with the running bus |
-| `SyncHttpModule` | Legacy kernel descriptor publishing the `sync-sink` capability |
+| `SyncHttpModule` | Legacy kernel descriptor publishing the `sync-connector` capability |
 
 #### Native actions (`sync-http`)
 
@@ -111,15 +111,15 @@ not reuse closed resources. `send(Message)` keeps throwing
 ### sync-socket
 | Component | Role |
 |-----------|------|
-| `TcpSink` | Implements `SyncSink`: TCP client with `MessageCodec` framing |
-| `UdpSink` | Implements `SyncSink`: UDP datagram with `MessageCodec` |
+| `TcpSink` | Implements `SyncConnector`: TCP client with `MessageCodec` framing |
+| `UdpSink` | Implements `SyncConnector`: UDP datagram with `MessageCodec` |
 | `MessageCodec` | Frames messages for TCP/UDP (length-prefixed JSON) |
 | `SyncTcpUdpModule` | Registers both sinks |
 
 ### sync-discord
 | Component | Role |
 |-----------|------|
-| `JdaDiscordSink` | Implements `SyncSink`: sends to Discord channel via JDA |
+| `JdaDiscordSink` | Implements `SyncConnector`: sends to Discord channel via JDA |
 | `DiscordGateway` | Manages JDA connection, reconnection, event handling |
 | `DiscordSink` | Base interface for Discord sinks |
 | `SyncDiscordModule` | Registers sink, starts gateway |
@@ -127,19 +127,19 @@ not reuse closed resources. `send(Message)` keeps throwing
 ### sync-telegram
 | Component | Role |
 |-----------|------|
-| `TelegramSink` | Implements `SyncSink`: sends via Telegram Bot API |
+| `TelegramSink` | Implements `SyncConnector`: sends via Telegram Bot API |
 | `SyncTelegramModule` | Registers sink |
 
 ### sync-websocket
 | Component | Role |
 |-----------|------|
-| `WebSocketSink` | Implements `SyncSink`: WebSocket client |
+| `WebSocketSink` | Implements `SyncConnector`: WebSocket client |
 | `SyncWebSocketModule` | Registers sink |
 
 ### sync-velocity
 | Component | Role |
 |-----------|------|
-| `VelocitySink` | Implements `SyncSink`: sends via Velocity proxy plugin message channel |
+| `VelocitySink` | Implements `SyncConnector`: sends via Velocity proxy plugin message channel |
 | `SyncVelocityModule` | Registers sink |
 
 ---
@@ -149,9 +149,9 @@ not reuse closed resources. `send(Message)` keeps throwing
 ```text
 PipelineEngine.dispatch()
          ↓ (after formatting & translation)
-For each registered SyncSink:
+For each registered SyncConnector:
          ↓
-SyncSink.send(formattedMessage)
+SyncConnector.send(formattedMessage)
          ↓
 Module-specific transport:
   - HttpSink: POST outboundUrl
@@ -221,7 +221,7 @@ restart that recreates the client and executor.
 
 | Extension Point | How to Extend |
 |-----------------|---------------|
-| New transport | Create new `sync-xxx` module, implement `SyncSink`, register via `Module` |
+| New transport | Create new `sync-xxx` module, implement `SyncConnector`, register via `Module` |
 | Custom `MessageCodec` | Implement `MessageCodec` in `transport` module |
 | Custom authentication | Add auth headers in sink's `send()` (HTTP) or connection handshake (WS/TCP) |
 | Inbound sync | Implement `SyncListener` and register inbound handler |
@@ -232,7 +232,7 @@ restart that recreates the client and executor.
 
 ### sync-http
 ```
-1. HttpSink.java              → SyncSink implementation
+1. HttpSink.java              → SyncConnector implementation
 2. HttpConfig.java            → Module config schema
 3. SyncHttpActivator.java     → Package lifecycle and bus registration
 4. transport/MessageCodec.java → Wire format used by send()
@@ -240,21 +240,21 @@ restart that recreates the client and executor.
 
 ### sync-socket
 ```
-1. TcpSink.java / UdpSink.java → SyncSink implementations
+1. TcpSink.java / UdpSink.java → SyncConnector implementations
 2. MessageCodec.java           → Framing codec
 3. SyncTcpUdpModule.java       → Module registration
 ```
 
 ### sync-discord
 ```
-1. JdaDiscordSink.java         → SyncSink implementation
+1. JdaDiscordSink.java         → SyncConnector implementation
 2. DiscordGateway.java         → JDA connection management
 3. SyncDiscordModule.java      → Module registration
 ```
 
 ### sync-telegram / sync-websocket / sync-velocity
 ```
-1. *Sink.java                  → SyncSink implementation
+1. *Sink.java                  → SyncConnector implementation
 2. Sync*Module.java            → Module registration
 ```
 
@@ -262,7 +262,7 @@ restart that recreates the client and executor.
 
 ## 10. Related Modules
 
-- [core-api](../../core/api/README.md) — Defines `SyncSink`, `SyncListener`, `Message`
+- [core-api](../../core/api/README.md) — Defines `SyncConnector`, `SyncListener`, `Message`
 - [transport](../../core/transport/README.md) — `HttpTransport`, `MessageCodec`
 - [host](../../core/pipeline/README.md) — Collects sinks, loads sync config
 - [kernel](../../core/kernel/README.md) — Loads sync modules
