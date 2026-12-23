@@ -109,7 +109,7 @@ Estado verificado:
 
 | ID | Estado | Siguiente acción | Bloqueo | Referencia |
 |---|---|---|---|---|
-| **PL-4 — decisiones** | Editor web implementado, incluidos v2, `FLOWROM` v4 y `.wasm`; exclusiones v3 resueltas | Recalibrar límites anti-bomba | Requiere datos reales | ADR-036, ADR-047, PL-4 |
+| **PL-4 — editor web** | Implementado, incluidos v2, `FLOWROM` v4 y `.wasm`; límites anti-bomba congelados | — | Ninguno | ADR-036, ADR-047, PL-4 |
 | **PL-5 — config en vivo** | ADR-048 aceptado; implementación pendiente | Implementar contrato neutral, esquema, protocolo incremental y pruebas de fallo | Implementación y pruebas de `C0.2` | ADR-048, PL-5 |
 | **PL-6 — caches/persistencia** | Etapa 1 en curso | Cerrar coherencia, ext4/FAT32 y editor de nodos | Revisión legal y modelo de memoria | Propuesta PL-6 |
 | **AUD-1/AUD-2** | Pendientes | Revisión manual función por función | Humano; no la ejecuta un agente | `AUDITORIA.md` |
@@ -127,12 +127,12 @@ mantiene posterior a `1.0.0` según ADR-034 y no sustituye el gate automatizado.
 
 | ID | Trabajo | Dependencia / bloqueo | Referencia |
 |---|---|---|---|
-| **C0.1** | Cerrar PL-4: medir límites anti-bomba con meta-paquete sintético y congelar o pedir corpus real | Medición sintética hecha; falta decisión sobre validez del dato sintético | PL-4, ADR-036 |
+| **C0.1** | Completado: límites anti-bomba congelados a 10.000 entradas, 48 MiB totales, 8 MiB por archivo y ratio 4:1 sobre 1 MiB, a partir del ≈2× del meta-paquete sintético | — | PL-4, ADR-036 |
 | **C0.2** | Cerrar PL-5: implementar y probar ADR-048 (esquema `mirrors.yml`, protocolo incremental, autorización plural, telemetría, multi servidor, frames de 16 bits, UI directa y fallback ZIP) | ADR-048 aceptado; faltan implementación y pruebas de fallo | ADR-048, PL-5 |
 | **C0.3** | Cerrar PL-6: ADR y plan de caches, presencia de sync por `HOST`, partición persistente y editor de nodos | Revisión legal ext4/FAT32 y modelo de memoria | PL-6 |
 | **C0.4** | STG-2 completado en código y tests enfocados: consumidores restantes migrados a `ConfigStorage`/`StorageService` con cobertura JSON; E2E real de backend JSON sigue en `E2E.1` | Contrato `storage` vigente (ADR-044) | §6.3, ADR-044 |
 | **C0.5** | Completado: `SuiteLogger`, `SyncConnector` (capacidad `sync-connector`) e `iflow-wasm` (`iflow-wasm`/`suite-iflow-wasm`, sin WASI, `.wasm` libre, 256 páginas, 4 MiB, 1 memoria, `start` denegado) aplicados sin alias; nombre `IfowWasmModule` corregido | — | §8.3, ADR-033, ADR-043 |
-| **C0.6** | Auditoría agéntica reemplazada en `f1a94999` sin P0/P1 de código en lo inspeccionado; pendientes AUD-1/AUD-2 manuales, PL-4/PL-5/PL-6 y E2E de `E2E.1` | Revisión humana para AUD-1/AUD-2 y decisiones abiertas | §11, ADR-034, ADR-046 |
+| **C0.6** | Auditoría agéntica reemplazada en `f1a94999` sin P0/P1 de código en lo inspeccionado; pendientes AUD-1/AUD-2 manuales, implementación PL-5/PL-6 y E2E de `E2E.1` | Revisión humana para AUD-1/AUD-2 y decisiones abiertas | §11, ADR-034, ADR-046 |
 | **C0.7** | Verificación read-only completada: C15 sin carga automática de ADR y huecos no bloqueantes de `philosophy.md` documentados en `AUDITORIA.md`; sin cambios en `docs/prompts/` | Cambios en `docs/prompts/` requieren autorización explícita si se decide aplicarlos | §1.3, C15 |
 
 **Criterio de salida de `C0`:** todas las filas cerradas con evidencia, `./gradlew build
@@ -176,21 +176,20 @@ aliases, tests nuevos y de regresión verdes, documentación de módulo/wiki act
 verde y estado E2E declarado. Un proveedor o plataforma sin evidencia real queda **desconocido**,
 nunca `probado` por usar dobles.
 
-## PL-4 — decisiones abiertas del editor
+## PL-4 — editor web y límites anti-bomba
 
 El editor web importa/exporta la suite completa, gestiona ROM, valida YAML y conserva archivos
 opacos. Soporta `.flow` v2 de `iflow-16`, `FLOWROM` v4 de `iflow-32` (ADR-047) y `.wasm` v1;
 detecta el tipo de `.flow` por ruta o magic, y desensambla solo el código de usuario en v2 y los
 segmentos `PROGRAM` en v4, excluyendo firmware, BIOS, bootloader, kernel y datos del listado.
-Queda una decisión:
 
-- **Límites anti-bomba:** baseline provisional de 100.000 entradas, 1 GiB total, 256 MiB por archivo
-  y ratio 500:1 solo por encima de 1 MiB. Medición sintética (2026-12-22) sobre 32 paquetes
-  `*-1.0.0.zip` fusionados y expandidos: 4.427 archivos, 23.017.086 bytes sin comprimir, ZIP de
-  14.707.018 bytes, ratio 1,57; entrada máxima 3.425.076 bytes; ratio máximo sobre 1 MiB 1,11.
-  El lector web actual acepta el ZIP sintético. Sigue siendo evidencia sintética, no corpus real:
-  los límites no se congelan hasta decisión explícita del responsable. Los límites viven en
-  código, no en YAML.
+- **Límites anti-bomba congelados (`C0.1`, 2026-12-22):** 10.000 entradas, 48 MiB totales
+  (50.331.648 bytes), 8 MiB por archivo (8.388.608 bytes) y ratio 4:1 solo por encima de 1 MiB.
+  Base aceptada: meta-paquete sintético de 32 paquetes `*-1.0.0.zip` fusionados y expandidos con
+  4.427 archivos, 23.017.086 bytes sin comprimir, ZIP de 14.707.018 bytes, ratio 1,57, entrada
+  máxima 3.425.076 bytes y ratio máximo sobre 1 MiB 1,11. Límites ≈2× el peor caso sintético.
+  Viven en código (`src/tools/web-editor/js/zip.js` y fallback de `suiteArchive.js`), no en YAML;
+  el E2E real de navegador/servidor sigue en `E2E.1`.
 
 Los grafos desde ROM están resueltos: el proceso inverso usa desensamblado y CFG, no metadatos de
 grafo dentro de la ROM.

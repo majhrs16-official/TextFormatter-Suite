@@ -235,6 +235,17 @@ assertThrows(() => mutable.set('manager/library/packages/x.jar', 'x'), /excluded
 assertThrows(() => mutable.set('manager/repo.yml', 'x'), /outside/, 'set rejects files outside the selection');
 
 console.log('\n--- limits ---');
+assertEq(
+  Archive.fromEntries([]).limits,
+  {
+    maxEntries: 10000,
+    maxTotalBytes: 48 * 1024 * 1024,
+    maxEntryBytes: 8 * 1024 * 1024,
+    maxCompressionRatio: 4,
+    ratioThresholdBytes: 1024 * 1024,
+  },
+  'suite archive uses the PL-4 frozen limits'
+);
 const limited = new Archive.SuiteArchive(new Map(), {
   limits: { maxEntries: 1, maxEntryBytes: 4, maxTotalBytes: 5 },
 });

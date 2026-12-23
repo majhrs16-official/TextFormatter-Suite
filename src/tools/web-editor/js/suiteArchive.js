@@ -24,9 +24,9 @@
   const EXCLUDED_SUFFIXES = ['.jar', '.log', '.tmp'];
 
   const FALLBACK_LIMITS = Object.freeze({
-    maxEntries: 100000,
-    maxTotalBytes: 1024 * 1024 * 1024,
-    maxEntryBytes: 256 * 1024 * 1024,
+    maxEntries: 10000,
+    maxTotalBytes: 48 * 1024 * 1024,
+    maxEntryBytes: 8 * 1024 * 1024,
   });
 
   class SuiteArchiveError extends Error {

@@ -300,7 +300,7 @@ const maxCount = patchU32(
   0xffff
 );
 assertThrows(
-  () => new Zip.Reader(maxCount),
+  () => new Zip.Reader(maxCount, { limits: { maxEntries: 100000 } }),
   /truncated central directory/,
   'does not treat a plain 0xFFFF entry count as ZIP64'
 );
@@ -317,6 +317,17 @@ assertThrows(
 );
 
 console.log('\n--- limits ---');
+assertEq(
+  Zip.DEFAULT_LIMITS,
+  {
+    maxEntries: 10000,
+    maxTotalBytes: 48 * 1024 * 1024,
+    maxEntryBytes: 8 * 1024 * 1024,
+    maxCompressionRatio: 4,
+    ratioThresholdBytes: 1024 * 1024,
+  },
+  'PL-4 frozen anti-bomb limits match the accepted synthetic baseline'
+);
 assertThrows(
   () =>
     new Zip.Reader(

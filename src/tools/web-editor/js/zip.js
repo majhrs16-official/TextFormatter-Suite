@@ -715,11 +715,13 @@
   // Lector
   // ---------------------------------------------------------------------------
 
+  // Límites anti-bomba congelados (PL-4, 2026-12-22): ~2× el peor caso del
+  // meta-paquete sintético de 32 paquetes 1.0.0. Viven en código, no en YAML.
   const DEFAULT_LIMITS = Object.freeze({
-    maxEntries: 100000,
-    maxTotalBytes: 1024 * 1024 * 1024,
-    maxEntryBytes: 256 * 1024 * 1024,
-    maxCompressionRatio: 500,
+    maxEntries: 10000,
+    maxTotalBytes: 48 * 1024 * 1024,
+    maxEntryBytes: 8 * 1024 * 1024,
+    maxCompressionRatio: 4,
     ratioThresholdBytes: 1024 * 1024,
   });
 
