@@ -9,8 +9,8 @@ import me.majhrs16.suite.api.iflow.TlvCodec;
  *
  * <p>The journal owns these entries until the host commits the unit. A
  * committed write is applied through
- * {@link HostBridge#applyPropertyWrites(java.util.List)} so the host can make
- * the batch atomic.</p>
+ * {@link HostBridge#commitRouteDecision(int, int, int, String, String, java.util.List)}
+ * together with the unit decision so the pair is atomic.</p>
  */
 public record PropertyWrite(int pident,
                             int mident,

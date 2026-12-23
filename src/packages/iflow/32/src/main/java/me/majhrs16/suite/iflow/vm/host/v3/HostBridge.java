@@ -46,7 +46,7 @@ public interface HostBridge {
     /**
      * Adds a provisional write to the unit journal after validation. This is
      * implemented by the per-unit context; the shared bridge only receives the
-     * committed batch through {@link #applyPropertyWrites(List)}.
+     * committed batch through {@link #commitRouteDecision}.
      */
     void propertyWrite(int pident, int mident, String scope, String property,
                        TlvCodec.TlvValue value) throws HostServiceException;
@@ -58,13 +58,6 @@ public interface HostBridge {
     void validatePropertyWrite(int pident, int mident, String scope, String property,
                                TlvCodec.TlvValue value) throws HostServiceException;
 
-    /**
-     * Applies the committed write set of one message. The implementation must
-     * make the batch atomic or fail without applying any entry; the VM cannot
-     * roll back a partially applied host mutation.
-     */
-    void applyPropertyWrites(List<PropertyWrite> writes) throws HostServiceException;
-
     boolean propertyExists(int pident, int mident, String scope, String property)
             throws HostServiceException;
 
@@ -74,6 +67,17 @@ public interface HostBridge {
 
     void routeDecision(int pident, int mident, int target,
                        String reason, String error) throws HostServiceException;
+
+    /**
+     * Commits one unit's route decision and, only for a {@code DELIVER}
+     * target, its provisional property writes as a single atomic operation.
+     * Implementations must either apply both decision and writes or neither:
+     * a failure must leave the unit's message and decision unchanged. The
+     * caller passes an empty write list for non-delivery targets.
+     */
+    void commitRouteDecision(int pident, int mident, int target,
+                             String reason, String error,
+                             List<PropertyWrite> writes) throws HostServiceException;
 
     TlvCodec.TlvValue transformApply(int pident, int mident, String kind,
                                      TlvCodec.TlvValue input)

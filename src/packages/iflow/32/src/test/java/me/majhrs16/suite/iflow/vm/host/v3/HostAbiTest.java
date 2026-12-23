@@ -22,7 +22,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import me.majhrs16.suite.api.SemVer;
+import me.majhrs16.suite.api.channel.ChannelRegistry;
+import me.majhrs16.suite.api.iflow.PermissionChecker;
 import me.majhrs16.suite.api.iflow.TlvCodec;
+import me.majhrs16.suite.api.message.Actor;
+import me.majhrs16.suite.api.message.Message;
 import me.majhrs16.suite.api.sync.SyncBridgeCodec;
 import me.majhrs16.suite.api.sync.SyncResult;
 import me.majhrs16.suite.api.sync.SyncSurface;
@@ -320,6 +324,36 @@ class HostAbiTest {
     }
 
     @Test
+    void failedDeliveryDecisionDoesNotApplyWrites() throws Exception {
+        V3HostBridge bridge = new V3HostBridge(
+                ChannelRegistry.empty(), PermissionChecker.ALLOW_ALL, () -> null,
+                Map.of(PIDENT, new ProgramIdentity("a".repeat(64), Set.of(
+                        HostAbi.CAP_PROPERTY_WRITE, HostAbi.CAP_ROUTE_DECISION))));
+        Actor actor = Actor.unknown("sender");
+        Message original = Message.builder()
+                .sender(actor)
+                .channel("chat")
+                .text("original")
+                .build();
+        bridge.open(MIDENT, original, actor, Actor.unknown("recipient"));
+        bridge.routeDecision(PIDENT, MIDENT, HostAbi.TARGET_CANCEL_EVENT, "prelatched", null);
+        abi = new HostAbi(bridge);
+        abi.beginExecution(MIDENT);
+
+        assertEquals(HostStatus.OK, call(HostServiceId.PROPERTY_WRITE,
+                propertyWriteArguments("message", "content", "changed"),
+                PIDENT, MIDENT, RESULT_CAPACITY).status());
+        assertEquals(HostStatus.OK, call(HostServiceId.ROUTE_DECISION,
+                decisionArguments(HostAbi.TARGET_DELIVER, "ok", null),
+                PIDENT, MIDENT, RESULT_CAPACITY).status());
+
+        assertThrows(HostServiceException.class, () -> abi.commitExecution(MIDENT));
+
+        assertEquals("original", bridge.message(MIDENT).orElseThrow().text());
+        assertTrue(bridge.decision(MIDENT).isEmpty());
+    }
+
+    @Test
     void concurrentMessagesKeepSeparateOverlaysAndCommitIndependently() throws Exception {
         int otherMident = MIDENT + 1;
         abi.beginExecution(otherMident);
@@ -460,6 +494,22 @@ class HostAbiTest {
         HostResult result = abi.call(call);
 
         assertEquals(HostStatus.FAULT, result.status());
+    }
+
+    @Test
+    void partialResultWriteOnFaultLeavesBufferUntouched() {
+        int lastRamByte = (int) (fixture.memory.physical().ramEnd() - 1);
+        writeByte(lastRamByte, 0xAA);
+        bridge.properties.put("world.name", TlvCodec.stringValue("Arena"));
+        HostCall call = new HostCall(0, me.majhrs16.suite.iflow.vm.isa.v3.Privilege.SUPERVISOR,
+                HostServiceId.PROPERTY_READ, 0, ARGUMENTS,
+                writeArguments(propertyArguments("world", "name")),
+                lastRamByte, RESULT_CAPACITY, fixture.memory, PIDENT, MIDENT);
+
+        HostResult result = abi.call(call);
+
+        assertEquals(HostStatus.FAULT, result.status());
+        assertEquals(0xAA, fixture.memory.read(lastRamByte, MemorySize.BYTE));
     }
 
     @Test
@@ -704,20 +754,25 @@ class HostAbiTest {
         }
 
         @Override
-        public void applyPropertyWrites(List<PropertyWrite> writes)
+        public void commitRouteDecision(int pident, int mident, int target,
+                                        String reason, String error,
+                                        List<PropertyWrite> writes)
                 throws HostServiceException {
             if (applyError != null) {
                 throw applyError;
             }
-            Map<String, TlvCodec.TlvValue> staged = new LinkedHashMap<>();
-            for (PropertyWrite write : writes) {
-                staged.put(write.scope() + "." + write.property(), write.value());
+            if (target == HostAbi.TARGET_DELIVER) {
+                Map<String, TlvCodec.TlvValue> staged = new LinkedHashMap<>();
+                for (PropertyWrite write : writes) {
+                    staged.put(write.scope() + "." + write.property(), write.value());
+                }
+                properties.putAll(staged);
+                appliedWrites += writes.size();
+                if (!writes.isEmpty()) {
+                    lastWritten = writes.get(writes.size() - 1).value();
+                }
             }
-            properties.putAll(staged);
-            appliedWrites += writes.size();
-            if (!writes.isEmpty()) {
-                lastWritten = writes.get(writes.size() - 1).value();
-            }
+            routeDecision(pident, mident, target, reason, error);
         }
 
         @Override

@@ -98,6 +98,30 @@ public final class CoreMemory
     }
 
     @Override
+    public void verifyWritable(int address, int length) {
+        if (length < 0) {
+            throw new IllegalArgumentException("length must be >= 0");
+        }
+        for (int index = 0; index < length; index++) {
+            long current = Integer.toUnsignedLong(address) + index;
+            if (current > 0xFFFF_FFFFL) {
+                throw MemoryFault.busError(address, "access crosses the 32-bit space");
+            }
+            int virtualAddress = (int) current;
+            if (machine.physical().isMmio(virtualAddress)) {
+                throw MemoryFault.alignment(virtualAddress,
+                        "MMIO requires a 32-bit access");
+            }
+            int physicalAddress = translateBytes(
+                    virtualAddress, MemorySize.BYTE, Mmu.Access.WRITE)[0];
+            if (!machine.physical().isRam(physicalAddress)) {
+                throw MemoryFault.store(virtualAddress,
+                        "physical target is not writable RAM");
+            }
+        }
+    }
+
+    @Override
     public int readByte(int address) {
         if (machine.physical().isMmio(address)) {
             throw MachineFault.instructionFault(address,

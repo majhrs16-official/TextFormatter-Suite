@@ -309,8 +309,11 @@ class ProgramLoaderTest {
         }
 
         @Override
-        public void applyPropertyWrites(List<PropertyWrite> writes) {
+        public void commitRouteDecision(int pident, int mident, int target,
+                                        String reason, String error,
+                                        List<PropertyWrite> writes) {
             appliedWrites = List.copyOf(writes);
+            routeDecision(pident, mident, target, reason, error);
         }
 
         @Override

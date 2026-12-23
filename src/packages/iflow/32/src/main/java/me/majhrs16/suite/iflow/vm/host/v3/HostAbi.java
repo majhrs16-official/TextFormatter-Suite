@@ -356,13 +356,12 @@ public final class HostAbi implements HostHandler {
             return new HostResult(HostStatus.LIMIT, bytes.length);
         }
         try {
+            if (bytes.length > 0) {
+                call.memory().verifyWritable(call.resultAddress(), bytes.length);
+            }
             for (int index = 0; index < bytes.length; index++) {
-                long address = Integer.toUnsignedLong(call.resultAddress()) + index;
-                if (address > 0xFFFF_FFFFL) {
-                    return error(HostStatus.FAULT);
-                }
-                call.memory().write((int) address, me.majhrs16.suite.iflow.vm.isa.v3.MemorySize.BYTE,
-                        bytes[index]);
+                call.memory().write(call.resultAddress() + index,
+                        me.majhrs16.suite.iflow.vm.isa.v3.MemorySize.BYTE, bytes[index]);
             }
         } catch (MemoryFault fault) {
             return error(HostStatus.FAULT);

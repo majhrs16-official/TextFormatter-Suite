@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +71,7 @@ class V3HostBridgeTest {
                 () -> bridge.routeDecision(1, 7, 1, "second", null));
         assertEquals(HostStatus.CONFLICT, conflict.status());
         assertTrue(conflict.getMessage().contains("DECISION_CONFLICT"));
-        assertEquals(0, bridge.decision(7).orElseThrow().target());
+        assertTrue(bridge.decision(7).isEmpty());
     }
 
     @Test
@@ -92,7 +93,31 @@ class V3HostBridgeTest {
                 null, null);
 
         assertTrue(second instanceof SyncResult.Conflict, second.toString());
-        assertEquals("private", bridge.message(7).orElseThrow().channel());
+        assertEquals("chat", bridge.message(7).orElseThrow().channel());
+        HostServiceException rejected = assertThrows(HostServiceException.class,
+                () -> bridge.routeDecision(1, 7, 0, "deliver", null));
+        assertEquals(HostStatus.CONFLICT, rejected.status());
+    }
+
+    @Test
+    void permissionCheckRequiresAKnownChannel() throws HostServiceException {
+        AtomicInteger checks = new AtomicInteger();
+        ChannelRegistry channels = ChannelRegistry.builder()
+                .register(Channel.builder("chat").build())
+                .build();
+        V3HostBridge bridge = new V3HostBridge(channels,
+                (actor, permission) -> {
+                    checks.incrementAndGet();
+                    return "allowed".equals(permission);
+                }, () -> null,
+                Map.of(1, new ProgramIdentity("a".repeat(64), Set.of())));
+        bridge.open(7, message("hello"), Actor.unknown("emitter"), Actor.unknown("recipient"));
+
+        assertTrue(bridge.permissionCheck(1, 7, "actor", "chat", "allowed"));
+        assertEquals(1, checks.get());
+        assertFalse(bridge.permissionCheck(1, 7, "actor", "unknown", "allowed"));
+        assertFalse(bridge.permissionCheck(1, 7, "actor", "", "allowed"));
+        assertEquals(1, checks.get());
     }
 
     @Test

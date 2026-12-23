@@ -318,7 +318,8 @@ class WasmPolicyEngineTest {
 
         assertEquals(new SyncResult.Ok(null), first);
         assertTrue(second instanceof SyncResult.Conflict, second.toString());
-        assertEquals("private", session.message().channel());
+        assertEquals("chat", session.message().channel());
+        assertEquals(PolicyAction.ERROR, session.outcome().action());
     }
 
     @Test

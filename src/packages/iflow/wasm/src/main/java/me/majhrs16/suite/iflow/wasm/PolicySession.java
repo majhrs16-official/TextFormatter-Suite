@@ -214,6 +214,10 @@ public final class PolicySession {
      */
     public SyncResult syncInvoke(SyncBridgeCodec.InvokeRequest invoke) {
         Objects.requireNonNull(invoke, "invoke");
+        if (invalidated) {
+            return new SyncResult.Conflict(
+                    "DECISION_CONFLICT: la unidad de routing fue invalidada");
+        }
         SyncBus bus = syncBus.get();
         if (bus == null) {
             return new SyncResult.Unsupported("el puente sync no está instalado");
@@ -252,13 +256,20 @@ public final class PolicySession {
                 || !(ok.value() instanceof Message updated)) {
             return result;
         }
+        if (invalidated) {
+            return new SyncResult.Conflict(
+                "DECISION_CONFLICT: la unidad de routing fue invalidada");
+        }
         if (updated != message) {
             boolean alreadyMutated = !Objects.equals(
                 request.message().channel(), message.channel());
             boolean changesChannel = !Objects.equals(message.channel(), updated.channel());
             if (alreadyMutated && changesChannel) {
+                invalidated = true;
+                decision = null;
+                message = originalMessage;
                 return new SyncResult.Conflict(
-                    "el canal ya se mutó en esta unidad de routing");
+                    "DECISION_CONFLICT: el canal ya se mutó en esta unidad de routing");
             }
             message = updated;
         }

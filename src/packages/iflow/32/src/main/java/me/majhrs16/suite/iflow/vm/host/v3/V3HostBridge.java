@@ -38,8 +38,8 @@ import me.majhrs16.suite.api.sync.SyncSurface;
  * <p>The bridge is not the per-unit journal. {@link #propertyWrite} is
  * implemented by {@link HostContext}; if called directly it fails instead of
  * pretending to store a write. Committed writes arrive through
- * {@link #applyPropertyWrites(List)} and are applied as one batch. A host
- * action may return a working {@link Message} (for example
+ * {@link #commitRouteDecision} together with the unit decision as one atomic
+ * operation. A host action may return a working {@link Message} (for example
  * {@code textformatter.channel.set}); the bridge applies it to the unit so
  * read-your-writes holds and the unit still commits or aborts as a whole.</p>
  *
@@ -55,16 +55,23 @@ public final class V3HostBridge implements HostBridge {
 
     private static final class Unit {
         private volatile Message message;
-        private final String originalChannel;
+        private final Message originalMessage;
         private final Actor emitter;
         private final Actor recipient;
         private volatile Decision decision;
+        private volatile boolean invalidated;
 
         private Unit(Message message, Actor emitter, Actor recipient) {
             this.message = Objects.requireNonNull(message, "message");
-            this.originalChannel = message.channel();
+            this.originalMessage = message;
             this.emitter = Objects.requireNonNull(emitter, "emitter");
             this.recipient = Objects.requireNonNull(recipient, "recipient");
+        }
+
+        private void invalidateLocked() {
+            invalidated = true;
+            decision = null;
+            message = originalMessage;
         }
     }
 
@@ -166,7 +173,13 @@ public final class V3HostBridge implements HostBridge {
     @Override
     public void validatePropertyWrite(int pident, int mident, String scope, String property,
                                       TlvCodec.TlvValue value) throws HostServiceException {
-        requireUnit(mident);
+        Unit unit = requireUnit(mident);
+        synchronized (unit) {
+            if (unit.invalidated) {
+                throw HostServiceException.conflict(
+                        "DECISION_CONFLICT: the unit was invalidated");
+            }
+        }
         HostProperties.Writability writability = HostProperties.writability(scope, property);
         if (writability == HostProperties.Writability.UNKNOWN) {
             throw HostServiceException.notFound(
@@ -180,27 +193,53 @@ public final class V3HostBridge implements HostBridge {
     }
 
     @Override
-    public void applyPropertyWrites(List<PropertyWrite> writes) throws HostServiceException {
-        Map<Integer, Message.Builder> pending = new LinkedHashMap<>();
-        Map<Integer, Unit> targets = new LinkedHashMap<>();
-        for (PropertyWrite write : writes) {
-            Unit unit = units.get(write.mident());
-            if (unit == null) {
-                throw HostServiceException.notFound(
-                        "no open message unit: " + write.mident());
-            }
-            Message.Builder builder = pending.get(write.mident());
-            if (builder == null) {
-                builder = unit.message.toBuilder();
-                pending.put(write.mident(), builder);
-                targets.put(write.mident(), unit);
-            }
-            applyToBuilder(builder, write);
+    public void commitRouteDecision(int pident, int mident, int target,
+                                    String reason, String error,
+                                    List<PropertyWrite> writes)
+            throws HostServiceException {
+        if (target < HostAbi.TARGET_DELIVER || target > HostAbi.TARGET_ERROR) {
+            throw HostServiceException.invalidArgument("unknown route target: " + target);
         }
-        // Every builder is complete before the first assignment: the batch is
-        // all-or-nothing for the host, which cannot roll back a partial apply.
-        for (Map.Entry<Integer, Message.Builder> entry : pending.entrySet()) {
-            targets.get(entry.getKey()).message = entry.getValue().build();
+        Objects.requireNonNull(writes, "writes");
+        if (target != HostAbi.TARGET_DELIVER && !writes.isEmpty()) {
+            throw HostServiceException.invalidArgument(
+                    "property writes require a DELIVER decision");
+        }
+        for (PropertyWrite write : writes) {
+            if (write.mident() != mident) {
+                throw HostServiceException.invalidArgument(
+                        "write MIDENT does not match the decision unit");
+            }
+        }
+        Unit unit = requireUnit(mident);
+        synchronized (unit) {
+            if (unit.invalidated) {
+                throw HostServiceException.conflict(
+                        "DECISION_CONFLICT: the unit was invalidated");
+            }
+            if (unit.decision != null) {
+                unit.invalidateLocked();
+                throw HostServiceException.conflict(
+                        "DECISION_CONFLICT: the unit already has a ROUTE_DECISION");
+            }
+            Message.Builder builder = null;
+            if (target == HostAbi.TARGET_DELIVER && !writes.isEmpty()) {
+                builder = unit.message.toBuilder();
+                for (PropertyWrite write : writes) {
+                    if (!HostProperties.SCOPE_MESSAGE.equals(write.scope())) {
+                        throw HostServiceException.denied(
+                                "scope is read-only: " + write.scope());
+                    }
+                    applyToBuilder(builder, write);
+                }
+            }
+            // Build and validate before touching the unit: the decision and
+            // its write set are visible together or not at all.
+            Message committed = builder == null ? null : builder.build();
+            if (committed != null) {
+                unit.message = committed;
+            }
+            unit.decision = new Decision(target, reason, error);
         }
     }
 
@@ -213,7 +252,10 @@ public final class V3HostBridge implements HostBridge {
     @Override
     public boolean permissionCheck(int pident, int mident, String actor,
                                    String channel, String permission) {
-        if (actor == null || actor.isBlank() || permission == null || permission.isBlank()) {
+        if (actor == null || actor.isBlank()
+                || channel == null || channel.isBlank()
+                || permission == null || permission.isBlank()
+                || !channels.has(channel)) {
             return false;
         }
         return permissions.has(Actor.unknown(actor), permission);
@@ -227,7 +269,10 @@ public final class V3HostBridge implements HostBridge {
             throw HostServiceException.invalidArgument("unknown route target: " + target);
         }
         synchronized (unit) {
-            if (unit.decision != null) {
+            if (unit.invalidated || unit.decision != null) {
+                if (!unit.invalidated) {
+                    unit.invalidateLocked();
+                }
                 throw HostServiceException.conflict(
                         "DECISION_CONFLICT: the unit already has a ROUTE_DECISION");
             }
@@ -267,6 +312,12 @@ public final class V3HostBridge implements HostBridge {
             return new SyncResult.Unsupported("the program has no verified HOST identity");
         }
         Unit unit = requireUnit(mident);
+        synchronized (unit) {
+            if (unit.invalidated) {
+                return new SyncResult.Conflict(
+                        "DECISION_CONFLICT: the unit was invalidated");
+            }
+        }
         Map<String, Object> javaArgs = new LinkedHashMap<>();
         args.asMap().forEach((key, value) ->
                 javaArgs.put(key, SyncBridgeCodec.decodeValue(value)));
@@ -294,7 +345,8 @@ public final class V3HostBridge implements HostBridge {
 
     /**
      * Applies a working message returned by a host action. A second channel
-     * change in the same unit is a conflict and does not overwrite the first.
+     * change in the same unit is a {@code DECISION_CONFLICT} and rejects the
+     * whole unit instead of delivering a partial mutation.
      */
     private static SyncResult applyActionValue(Unit unit, SyncResult result) {
         if (!(result instanceof SyncResult.Ok ok)
@@ -302,13 +354,18 @@ public final class V3HostBridge implements HostBridge {
             return result;
         }
         synchronized (unit) {
+            if (unit.invalidated) {
+                return new SyncResult.Conflict(
+                        "DECISION_CONFLICT: the unit was invalidated");
+            }
             boolean alreadyMutated = !Objects.equals(
-                    unit.originalChannel, unit.message.channel());
+                    unit.originalMessage.channel(), unit.message.channel());
             boolean changesChannel = !Objects.equals(
                     unit.message.channel(), updated.channel());
             if (alreadyMutated && changesChannel) {
+                unit.invalidateLocked();
                 return new SyncResult.Conflict(
-                        "the channel was already mutated in this routing unit");
+                        "DECISION_CONFLICT: the channel was already mutated in this unit");
             }
             unit.message = updated;
         }

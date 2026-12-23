@@ -208,7 +208,7 @@ que en las líneas VM (`TlvCodec` y `SyncBridgeCodec` de `core-api`), y los esta
   host y no un sink.
 - **Mutación:** una acción que devuelve `Ok(Message)` actualiza el mensaje de trabajo de la sesión y
   el guest recibe `OK` con `result = null`. Una segunda mutación de canal en la misma unidad es
-  `CONFLICT` y no se aplica.
+  `CONFLICT`, invalida la unidad, restaura el mensaje original y no se aplica.
 - **Buffers:** la salida se escribe completa o devuelve `BUFFER_TOO_SMALL`; con `outCap >= 4` se
   escribe la longitud requerida en little-endian para reintentar.
 

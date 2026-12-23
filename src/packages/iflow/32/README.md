@@ -32,9 +32,10 @@
   abre un `HostContext` por `MIDENT` y `MessageJournal` conserva el write set provisional y el
   latch único de `ROUTE_DECISION` hasta el commit o aborto de la unidad. `V3HostBridge` resuelve el
   vocabulario `scope`/`property` de `docs/prompts/diseno/iflow-32-contract.md` §7.14 contra la
-  unidad abierta, aplica el write set como lote atómico y traduce `ROUTE_DECISION` a la decisión
-  del host. Solo las políticas (`PIDENT 1..0xFFFFFFFE`) se registran en el bridge; el bus
-  (`PIDENT 0`) no recibe capacidades y cualquier `HOST` suyo se deniega; `0xFFFFFFFF` es inválido.
+  unidad abierta, confirma la decisión y su write set como una sola operación atómica y valida que
+  el canal consultado en `PERMISSION_CHECK` exista en el catálogo. Solo las políticas
+  (`PIDENT 1..0xFFFFFFFE`) se registran en el bridge; el bus (`PIDENT 0`) no recibe capacidades y
+  cualquier `HOST` suyo se deniega; `0xFFFFFFFF` es inválido.
 - `engine/v3`: `Iflow32Router` implementa `Router`; carga `policy.flow` con al menos dos
   `PROGRAM` (bus primero, políticas `1..0xFFFFFFFE` después), arranca el kernel una vez por recarga,
   publica cada mensaje en el mailbox y mapea `DELIVER`→`LOG`, `CANCEL_EVENT`→`DROP` y
@@ -58,7 +59,9 @@
 - El tiempo de pared consumido dentro de `HOST` no se cobra al quantum ni al watchdog. La acción
   queda acotada por su propio timeout; `TIMEOUT` solo describe esa acción, no la VM.
 - No hay fuel, gas ni presupuesto total de ejecución en el ABI v3. `LIMIT` solo significa capacidad
-  insuficiente del buffer de resultado. La admisión, la cola y el backoff son política del guest.
+  insuficiente del buffer de resultado. Antes de escribir un resultado, `HostAbi` verifica que todo
+  el buffer sea escribible para no dejar bytes parciales si una página posterior falla. La
+  admisión, la cola y el backoff son política del guest.
 - Cuando el vCPU está en `HALT`, el motor avanza el reloj virtual hasta el siguiente deadline en vez
   de hacer busy-wait; el timer dispara la IRQ 0 y despierta la CPU.
 - El timer compara `CMP` con `RDTIME` en orden unsigned, de acuerdo con el contador de 64 bits.
@@ -70,11 +73,13 @@
 - `PROPERTY_WRITE` valida la propiedad en el `HostBridge` y la guarda en el overlay; las lecturas
   posteriores de la misma unidad la ven (*read-your-writes*), pero otra unidad no la ve antes del
   commit.
-- `DELIVER` aplica el write set comprometido como lote y después registra la decisión. `CANCEL_EVENT`
-  y `ERROR` registran la decisión sin aplicar escrituras; sin decisión, el journal se descarta.
-- Una segunda decisión en la misma unidad devuelve `CONFLICT`. Las operaciones de una unidad se
-  serializan por `MIDENT`; el commit usa además el lock de mutaciones globales del host, sin tomar
-  un `machineLock` para ejecutar guest.
+- `DELIVER` compromete el write set y registra la decisión en una sola operación atómica.
+  `CANCEL_EVENT` y `ERROR` registran la decisión sin aplicar escrituras; sin decisión, el journal
+  se descarta.
+- Una segunda decisión o una segunda mutación de canal en la misma unidad devuelve `CONFLICT` e
+  invalida la unidad: se restaura el mensaje original y no se entrega nada. Las operaciones de una
+  unidad se serializan por `MIDENT`; el commit usa además el lock de mutaciones globales del host,
+  sin tomar un `machineLock` para ejecutar guest.
 - Si el host rechaza la validación o el lote, el journal no publica escrituras y la unidad se cierra
   de forma explícita.
 

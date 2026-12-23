@@ -123,9 +123,10 @@ final class HostContext implements HostBridge {
     }
 
     @Override
-    public void applyPropertyWrites(List<PropertyWrite> writes)
-            throws HostServiceException {
-        delegate.applyPropertyWrites(writes);
+    public void commitRouteDecision(int pident, int mident, int target,
+                                    String reason, String error,
+                                    List<PropertyWrite> writes) throws HostServiceException {
+        delegate.commitRouteDecision(pident, mident, target, reason, error, writes);
     }
 
     void commit(HostBridge target) throws HostServiceException {
@@ -140,15 +141,16 @@ final class HostContext implements HostBridge {
                 return;
             }
             int targetCode = decision.getAsInt();
+            int decisionPident = journal.decisionPident();
+            int decisionMident = journal.decisionMident();
             if (targetCode == HostAbi.TARGET_DELIVER) {
-                target.applyPropertyWrites(journal.writes());
-                target.routeDecision(journal.decisionPident(), journal.decisionMident(),
-                        targetCode, journal.decisionReason(), journal.decisionError());
+                target.commitRouteDecision(decisionPident, decisionMident, targetCode,
+                        journal.decisionReason(), journal.decisionError(), journal.writes());
                 journal.commit();
                 return;
             }
-            target.routeDecision(journal.decisionPident(), journal.decisionMident(),
-                    targetCode, journal.decisionReason(), journal.decisionError());
+            target.commitRouteDecision(decisionPident, decisionMident, targetCode,
+                    journal.decisionReason(), journal.decisionError(), List.of());
             journal.abort();
         } catch (HostServiceException | RuntimeException error) {
             journal.abort();

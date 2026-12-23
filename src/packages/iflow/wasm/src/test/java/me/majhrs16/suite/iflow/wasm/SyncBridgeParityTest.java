@@ -482,6 +482,14 @@ class SyncBridgeParityTest {
         }
 
         @Override
+        public void verifyWritable(int address, int length) {
+            long unsigned = Integer.toUnsignedLong(address);
+            if (length < 0 || unsigned + length > bytes.length) {
+                throw MemoryFault.store(address, "escritura fuera de la memoria de prueba");
+            }
+        }
+
+        @Override
         public void write(int address, MemorySize size, int value) {
             long unsigned = Integer.toUnsignedLong(address);
             int width = size.bytes();

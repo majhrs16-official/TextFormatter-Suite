@@ -879,6 +879,11 @@ class CpuTest {
         }
 
         @Override
+        public void verifyWritable(int address, int length) {
+            check(address, length);
+        }
+
+        @Override
         public void write(int address, MemorySize size, int value) {
             check(address, size.bytes());
             for (int index = 0; index < size.bytes(); index++) {

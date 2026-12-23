@@ -172,6 +172,11 @@ public final class MachineMemory
     }
 
     @Override
+    public void verifyWritable(int address, int length) {
+        defaultCore.verifyWritable(address, length);
+    }
+
+    @Override
     public int readByte(int address) {
         return defaultCore.readByte(address);
     }

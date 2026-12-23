@@ -15,6 +15,15 @@ public interface DataMemory {
     void write(int address, MemorySize size, int value);
 
     /**
+     * Verifies that every byte in {@code [address, address + length)} can be
+     * written from the current privilege and translation state without
+     * modifying memory, MMIO or any device state. Throws {@link MemoryFault}
+     * when any byte would fail; callers use this before a multi-byte result
+     * write so a late fault cannot leave a partial buffer.
+     */
+    void verifyWritable(int address, int length);
+
+    /**
      * Orders memory, MMIO and DMA accesses before and after the fence.
      */
     void fence();
